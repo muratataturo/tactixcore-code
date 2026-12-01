@@ -86,7 +86,14 @@
 
 ## Antigravity の自チーム映像レビュー
 
-`run soccer-ownteam --runner antigravity` では次の入力を使います。
+映像レビューでは、チーム ID と映像をコマンドで直接指定できます。試合 ID は実行ごとに自動で発行されます。
+
+```bash
+tactixcore-code run soccer-ownteam --team-id my-team \
+  --video "path/to/match.mp4" --allow-antigravity-media
+```
+
+従来の `--runner antigravity --team my-team --game match-01 --input FILE` も使えます。入力 JSON は、チーム・試合 ID や映像の場所を渡す設定ファイルです。
 
 ```json
 {
