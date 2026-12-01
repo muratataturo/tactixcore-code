@@ -15,6 +15,7 @@ const help = `Usage
   tactixcore-code pi --prompt TEXT --skill SKILL --playground PATH --team ID --game ID --analysis-input FILE
   tactixcore-code skills list
   tactixcore-code sessions list | inspect SESSION_ID | path SESSION_ID
+  tactixcore-code run soccer-ownteam --team-id ID --video URL_OR_MP4 --allow-antigravity-media [--dry-run]
   tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--dry-run]
   tactixcore-code web-search --query PUBLIC_QUERY [--env-file PATH]
   tactixcore-code web-fetch --url PUBLIC_HTTPS_URL

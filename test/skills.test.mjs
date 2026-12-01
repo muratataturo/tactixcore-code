@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, realpathSyn
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { executeAnalysis, planAnalysis } from '../src/analysis.mjs';
+import { runAnalysisCommand } from '../src/analysis-cli.mjs';
 import { createWebTools, fetchPublic, isPublicAddress, searchPublic } from '../src/web.mjs';
 import { Trace } from '../src/telemetry.mjs';
 import { runPi } from '../src/pi.mjs';
@@ -86,6 +87,38 @@ test('Antigravity own-team review requires authorized media and produces a scope
   assert.equal(output[0].runner, 'antigravity');
   assert.equal(output[0].report, 'engine/index.html');
   assert.match(output[0].directory, /own-team-match-review[/\\]code-test-team-test-game-/);
+});
+
+test('direct own-team CLI accepts MP4, Veo and YouTube and issues a new game ID', async t => {
+  const skill = 'soccer-ownteam';
+  const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');
+  const outside = mkdtempSync(join(tmpdir(), 'direct-video-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  const mp4 = join(outside, 'match with spaces.MP4');
+  writeFileSync(mp4, 'placeholder');
+  const sources = [mp4, 'https://app.veo.co/matches/sample/', 'https://youtu.be/example', 'https://www.youtube.com/watch?v=example'];
+  const output = [];
+  const args = [skill, '--team-id', scope.team_id, '--dry-run', '--allow-antigravity-media'];
+  const context = { env: { TACTIXCORE_PLAYGROUND: dir }, out: line => output.push(JSON.parse(line)), err: assert.fail };
+  for (const source of sources) {
+    assert.equal(await runAnalysisCommand('run', [...args, '--video', source], context), 0);
+  }
+  assert.equal(new Set(output.flatMap(row => row.game_ids)).size, sources.length);
+  for (const row of output) {
+    assert.equal(row.team_id, scope.team_id);
+    assert.equal(row.runner, 'antigravity');
+    assert.equal(row.coverage, 'sampled-video');
+    assert.match(row.game_ids[0], /^match-[a-f0-9-]{36}$/);
+  }
+  const options = { playground: dir, team: scope.team_id, video: mp4, allowAntigravityMedia: true,
+    ownKit: 'Red shirt', teamName: 'Example club' };
+  const plan = planAnalysis(skill, options);
+  assert.deepEqual(plan.args.slice(1, 7), ['--input', realpathSync(mp4), '--team-name', 'Example club', '--own-kit', 'Red shirt']);
+  assert.throws(() => planAnalysis(skill, { ...options, input: file('input.json', scope) }), /--video alone/);
+  assert.throws(() => planAnalysis(skill, { ...options, game: scope.game_id }), /--video alone/);
+  assert.throws(() => planAnalysis(skill, { ...options, allowAntigravityMedia: false }), /--allow-antigravity-media/);
+  assert.throws(() => planAnalysis(skill, { ...options, video: 'https://youtu.be.invalid/example' }), /HTTPS Veo or YouTube/);
+  assert.throws(() => planAnalysis('soccer-opponent', options), /available for soccer-ownteam/);
 });
 
 test('Antigravity uses the comprehensive runner for a scoped prepared bundle', t => {

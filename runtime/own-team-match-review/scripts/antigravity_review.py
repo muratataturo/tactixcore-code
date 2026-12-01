@@ -105,7 +105,7 @@ def review_batch(agy, run, folder, scenes, own_kit):
         "シェル、ブラウザー、検索、書き込みは使わない。全シーンをclip ID順に1件ずつ返す。"
         "observationは確認できる配置や動き。interpretationは観察と区別した自チームの戦術解釈。"
         "practiceは練習で確認できる行動と成功条件。根拠が弱い場合はunclearにしてpracticeは空にする。"
-        "チーム、ボール、攻撃方向を断定できる場合だけ記述する。"
+        "チーム、ボール、攻撃方向を断定できる場合だけ記述する。自チームを識別できないときは両チームに共通する映像上の観察にとどめ、強みや課題を帰属させずunclearにする。"
         "フレーム間の接触、得点、選手名、集計値は推定しない。\n"
         + json.dumps({"own_kit": own_kit, "images": references}, ensure_ascii=False)
     )

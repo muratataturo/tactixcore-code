@@ -2,7 +2,11 @@ import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { analysisSkills, executeAnalysis, planAnalysis } from './analysis.mjs';
 
-const help = 'Usage: tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--runner adk|antigravity] [--dry-run]';
+const help = [
+  'Usage: tactixcore-code run soccer-ownteam --team-id ID --video URL_OR_MP4 --allow-antigravity-media',
+  '       [--playground PATH] [--team-name NAME] [--own-kit DESCRIPTION] [--dry-run]',
+  '       tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--runner adk|antigravity] [--dry-run]'
+].join('\n');
 export const bundledSkills = [...Object.keys(analysisSkills), 'web-search', 'web-fetch'];
 export function readBundledSkill(name) {
   if (!bundledSkills.includes(name)) throw new Error('Unknown bundled skill');
@@ -28,6 +32,8 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     ({ values, positionals } = parseArgs({
       args, allowPositionals: true, options: {
         playground: { type: 'string' }, team: { type: 'string' }, game: { type: 'string' },
+        'team-id': { type: 'string' }, video: { type: 'string' },
+        'team-name': { type: 'string' }, 'own-kit': { type: 'string' }, 'allow-antigravity-media': { type: 'boolean' },
         input: { type: 'string' }, runner: { type: 'string' }, opponent: { type: 'string' }, player: { type: 'string' },
         'dry-run': { type: 'boolean' }, 'otlp-endpoint': { type: 'string' }, help: { type: 'boolean' }
       }
@@ -40,13 +46,22 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     out(help);
     return 0;
   }
-  if (positionals.length !== 1 || !values.input) {
+  if (positionals.length !== 1 || (values.input === undefined && values.video === undefined)) {
     err(help);
     return 2;
   }
   try {
+    if (values.team !== undefined && values['team-id'] !== undefined && values.team !== values['team-id']) {
+      throw new Error('--team and --team-id must identify the same team');
+    }
     const plan = planAnalysis(positionals[0], {
-      ...values, env, playground: values.playground ?? env.TACTIXCORE_PLAYGROUND
+      ...values,
+      env,
+      team: values['team-id'] ?? values.team,
+      teamName: values['team-name'],
+      ownKit: values['own-kit'],
+      allowAntigravityMedia: values['allow-antigravity-media'],
+      playground: values.playground ?? env.TACTIXCORE_PLAYGROUND ?? (values.video !== undefined ? process.cwd() : undefined)
     });
     if (values['dry-run']) {
       out(JSON.stringify({
@@ -56,12 +71,13 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
       }));
       return 0;
     }
+    if (values.video !== undefined) err(`Game ID: ${plan.game}`);
     return await executeAnalysis(plan, {
       env, out, err, endpoint: values['otlp-endpoint'] ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
     });
   } catch (error) {
     const detail = error?.message ? ` (${error.message})` : '';
-    err(`Analysis inputs are invalid or unavailable${detail}. Check skill, scope, manifest, and Python environment.`);
+    err(`Analysis inputs are invalid or unavailable${detail}. Check the command options and input source.`);
     return 1;
   }
 }

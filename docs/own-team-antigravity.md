@@ -1,6 +1,6 @@
 # Antigravity CLI による自チーム分析
 
-TactixCore Code 0.7.0 には、MP4・Veo・YouTube から始める映像レビューと、監査済みの素材から組み立てる詳細版があります。どちらも `run soccer-ownteam --runner antigravity` で実行します。詳細版を選ぶには入力 JSON に `review_bundle` を追加します。
+TactixCore Code 0.7.1 から、チーム ID と MP4・Veo・YouTube の映像を直接指定してレビューを開始できます。試合 ID は自動で発行されます。監査済みの素材から組み立てる詳細版には、素材の場所を記した入力 JSON を使います。
 
 | 入力 | 実行する処理 | 成果物 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ TactixCore Code 0.7.0 には、MP4・Veo・YouTube から始める映像レビ�
 Node.js 22.19.0 以上、Python 3.11 以上、データを置く Playground ディレクトリを用意します。Antigravity ランナーの Python スクリプトと HTML テンプレートは npm パッケージに含まれます。
 
 ```bash
-npm install -g 'github:muratataturo/tactixcore-code#v0.7.0'
+npm install -g 'github:muratataturo/tactixcore-code#v0.7.1'
 tactixcore-code --version
 tactixcore-code skills show soccer-ownteam
 cd /path/to/tactixcore-playground
@@ -28,36 +28,34 @@ command -v python3 ffmpeg ffprobe agy
 agy models
 ```
 
-モデル一覧に `gemini-4-neon-low` が表示されることを確認します。映像レビューで Google Antigravity に送られる入力は抽出した静止画、元映像での時刻、自チームの識別情報です。送信権限を確認した素材でのみ `allow_antigravity_media` を `true` に設定します。準備済み詳細版の組み立てはローカルで完結します。
+モデル一覧に `gemini-4-neon-low` が表示されることを確認します。映像レビューで Google Antigravity に送られる入力は抽出した静止画、元映像での時刻、自チームの識別情報です。送信権限を確認した素材で `--allow-antigravity-media` を指定します。準備済み詳細版の組み立てはローカルで完結します。
 
 ## 2. 映像からレビューを作成する
 
-Playground 内に `ownteam-antigravity.json` を作成し、以下の ID、チームの識別情報、映像パスを実データに置き換えます。MP4 は Playground または Studio キャッシュの許可範囲内に配置します。Veo や YouTube を使う場合は `video` に HTTPS の試合・動画 URL を入れます。
-
-```json
-{
-  "schema": 1,
-  "skill": "soccer-ownteam",
-  "team_id": "example-team",
-  "game_id": "example-match-01",
-  "team_name": "自チーム名",
-  "own_kit": "自チームは紫のシャツ。相手はオレンジ。",
-  "video": "videos/example-match-01.mp4",
-  "allow_antigravity_media": true
-}
-```
+`--team-id` に自チームの ID、`--video` に映像を指定します。3つの入力方法のうち、使う映像に合うコマンドを実行します。
 
 ```bash
-tactixcore-code run soccer-ownteam --runner antigravity \
-  --team example-team --game example-match-01 \
-  --input ownteam-antigravity.json --dry-run
+# Veo
+tactixcore-code run soccer-ownteam --team-id example-team \
+  --video 'https://app.veo.co/matches/example-match-01/' --allow-antigravity-media
 
-tactixcore-code run soccer-ownteam --runner antigravity \
-  --team example-team --game example-match-01 \
-  --input ownteam-antigravity.json > ownteam-result.json
+# YouTube
+tactixcore-code run soccer-ownteam --team-id example-team \
+  --video 'https://www.youtube.com/watch?v=VIDEO_ID' --allow-antigravity-media
+
+# ローカル MP4
+tactixcore-code run soccer-ownteam --team-id example-team \
+  --video "$PWD/videos/example match.mp4" --allow-antigravity-media > ownteam-result.json
 ```
 
-`--dry-run` では入力とスコープを確認します。実行後の `coverage` は `sampled-video` です。レビューは抽出した場面に限られるため、試合全体のイベント件数には使えません。
+- ローカル MP4 はカレントディレクトリからの相対パスか絶対パスで指定できます。
+- 実行場所が Playground の外なら、`--playground /path/to/tactixcore-playground` または環境変数 `TACTIXCORE_PLAYGROUND` で成果物の保存先を指定します。どちらも省くとカレントディレクトリが保存先の基準になります。
+- 自チームの識別には `--own-kit '自チームは紫のシャツ。相手はオレンジ。'`、レポートで使う表示名には `--team-name '自チーム名'` を追加できます。映像から自チームを識別できない場面は判定保留にします。
+- 実行ごとに `match-<UUID>` を発行します。進行中は標準エラー、完了後は結果 JSON の `game_ids[0]` と実行フォルダーの `tactixcore-run.json` で確認できます。
+- `--dry-run` は入力を検証し、一時的な試合 ID を表示します。ダウンロードや静止画の送信は行いません。
+- 実行後の `coverage` は `sampled-video` です。所見の根拠は抽出した場面です。
+
+入力 JSON は CLI にチーム・試合・映像の情報を渡す設定ファイルです。映像の直接指定では CLI がこの情報を組み立てます。既存の設定ファイルを使う場合は [分析入力と成果物](analysis-inputs.md#antigravity-の自チーム映像レビュー) を参照してください。
 
 ## 3. 詳細版を作成する
 

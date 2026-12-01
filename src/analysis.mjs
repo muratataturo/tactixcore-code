@@ -4,7 +4,7 @@ import {
   realpathSync, statSync, readFileSync, mkdirSync, writeFileSync, accessSync,
   constants, createReadStream, readdirSync, existsSync, openSync, closeSync
 } from 'node:fs';
-import { resolve, join, relative, sep } from 'node:path';
+import { resolve, join, relative, sep, extname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { profileDirectory } from './profile.mjs';
 import { Trace } from './telemetry.mjs';
@@ -78,6 +78,35 @@ function supportedReviewUrl(value) {
   return url.href;
 }
 
+function directReviewInput(skill, team, options) {
+  if (skill !== 'soccer-ownteam' || (options.runner !== undefined && options.runner !== 'antigravity')) {
+    throw new Error('--video is available for soccer-ownteam with Antigravity');
+  }
+  if (options.input !== undefined || options.game !== undefined) {
+    throw new Error('Use --video alone or use --input with --game');
+  }
+  if (options.allowAntigravityMedia !== true) {
+    throw new Error('Pass --allow-antigravity-media to authorize sending sampled stills to Antigravity');
+  }
+  const source = label(options.video, 4096);
+  let video;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source)) {
+    video = supportedReviewUrl(source);
+  } else {
+    video = realpathSync(resolve(source));
+    if (extname(video).toLowerCase() !== '.mp4' || !statSync(video).isFile()) {
+      throw new Error('--video requires a regular MP4 file or a supported HTTPS URL');
+    }
+  }
+  const data = {
+    schema: 1, skill, team_id: team, game_id: 'match-' + randomUUID(),
+    team_name: label(options.teamName ?? team),
+    own_kit: label(options.ownKit ?? '自チームのユニフォーム指定なし'),
+    allow_antigravity_media: true, video
+  };
+  return { data, sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex') };
+}
+
 function loadJson(path, max = 4 * 1024 * 1024) {
   if (statSync(path).size > max) throw new Error('Input JSON is too large');
   const bytes = readFileSync(path);
@@ -114,20 +143,29 @@ export function planAnalysis(skill, options) {
   const root = realpathSync(options.playground);
   const inputRoots = resolveAllowedInputRoots(root, { env: options.env, studioCacheDir: options.studioCacheDir });
   const team = id(options.team);
-  const game = id(options.game);
-  const { data, sha256 } = loadJson(insideAny(inputRoots, options.input, 'file'));
+  const direct = options.video !== undefined;
+  if (!direct && [options.teamName, options.ownKit, options.allowAntigravityMedia].some(value => value !== undefined)) {
+    throw new Error('--team-name, --own-kit, and --allow-antigravity-media require --video');
+  }
+  const { data, sha256 } = direct
+    ? directReviewInput(skill, team, options)
+    : loadJson(insideAny(inputRoots, options.input, 'file'));
+  const game = direct ? data.game_id : id(options.game);
   if (data.schema !== 1 || data.team_id !== team || data.game_id !== game || data.skill !== skill) {
     throw new Error('Manifest scope mismatch');
   }
-  if (options.runner === 'antigravity') {
+  if (direct || options.runner === 'antigravity') {
     if (skill !== 'soccer-ownteam') throw new Error('Antigravity is supported only for soccer-ownteam');
     const comprehensive = data.review_bundle !== undefined;
     if (!comprehensive && data.allow_antigravity_media !== true) {
       throw new Error('Set allow_antigravity_media to true for footage authorized to be sent to Antigravity');
     }
     const engine = fileURLToPath(new URL('../runtime/own-team-match-review/', import.meta.url));
-    const video = label(data.video, 2048);
-    const input = /^https:\/\//i.test(video) ? supportedReviewUrl(video) : insideAny(inputRoots, video, 'file');
+    let input = data.video;
+    if (!direct) {
+      const video = label(input, 2048);
+      input = /^https:\/\//i.test(video) ? supportedReviewUrl(video) : insideAny(inputRoots, video, 'file');
+    }
     const output = ':native-output:';
     const reportParent = join(root, 'temp', 'artifacts', 'runs', 'own-team-match-review');
     const script = comprehensive ? 'finalize_antigravity_review.py' : 'antigravity_review.py';
