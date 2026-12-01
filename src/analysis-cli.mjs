@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { analysisSkills, executeAnalysis, planAnalysis } from './analysis.mjs';
 
 const help = [
-  'Usage: tactixcore-code run soccer-ownteam --team-id ID --video URL_OR_MP4 --allow-antigravity-media',
-  '       [--playground PATH] [--team-name NAME] [--own-kit DESCRIPTION] [--dry-run]',
+  'Usage: tactixcore-code run own-team-match-review --team-id ID --video URL_OR_MP4',
+  '       [--playground PATH] [--review-bundle DIR] [--sample --allow-antigravity-media] [--team-name NAME] [--own-kit DESCRIPTION] [--dry-run]',
   '       tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--runner adk|antigravity] [--dry-run]'
 ].join('\n');
-export const bundledSkills = [...Object.keys(analysisSkills), 'web-search', 'web-fetch'];
+const ownTeamSkill = 'own-team-match-review';
+export const bundledSkills = [...Object.keys(analysisSkills), ownTeamSkill, 'web-search', 'web-fetch'];
 export function readBundledSkill(name) {
   if (!bundledSkills.includes(name)) throw new Error('Unknown bundled skill');
   return readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), 'utf8');
@@ -32,7 +33,8 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     ({ values, positionals } = parseArgs({
       args, allowPositionals: true, options: {
         playground: { type: 'string' }, team: { type: 'string' }, game: { type: 'string' },
-        'team-id': { type: 'string' }, video: { type: 'string' },
+        'team-id': { type: 'string' }, video: { type: 'string' }, sample: { type: 'boolean' },
+        'review-bundle': { type: 'string' },
         'team-name': { type: 'string' }, 'own-kit': { type: 'string' }, 'allow-antigravity-media': { type: 'boolean' },
         input: { type: 'string' }, runner: { type: 'string' }, opponent: { type: 'string' }, player: { type: 'string' },
         'dry-run': { type: 'boolean' }, 'otlp-endpoint': { type: 'string' }, help: { type: 'boolean' }
@@ -54,12 +56,14 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     if (values.team !== undefined && values['team-id'] !== undefined && values.team !== values['team-id']) {
       throw new Error('--team and --team-id must identify the same team');
     }
-    const plan = planAnalysis(positionals[0], {
+    const skill = positionals[0] === ownTeamSkill ? 'soccer-ownteam' : positionals[0];
+    const plan = planAnalysis(skill, {
       ...values,
       env,
       team: values['team-id'] ?? values.team,
       teamName: values['team-name'],
       ownKit: values['own-kit'],
+      reviewBundle: values['review-bundle'],
       allowAntigravityMedia: values['allow-antigravity-media'],
       playground: values.playground ?? env.TACTIXCORE_PLAYGROUND ?? (values.video !== undefined ? process.cwd() : undefined)
     });
