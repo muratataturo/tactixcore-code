@@ -33,7 +33,7 @@ def checked(root, relative):
     return path
 
 
-def report_html(bundle, report_data_path, *, require_reference=False):
+def report_html(bundle, report_data_path, reference_template, *, require_reference=False):
     layout_name = "report_layout.json"
     if not (bundle / layout_name).exists():
         if require_reference:
@@ -44,11 +44,11 @@ def report_html(bundle, report_data_path, *, require_reference=False):
         layout.get("report_data_sha256") != sha(report_data_path)
     ):
         raise ValueError("Reference layout must match the audited report data hash")
-    template = (Path(__file__).parent.parent / "templates/comprehensive_reference.html").read_text(encoding="utf-8")
+    template = reference_template.read_text(encoding="utf-8")
     bindings = layout.get("bindings")
     expected = set(SLOT.findall(template))
     if not isinstance(bindings, dict) or set(bindings) != expected:
-        raise ValueError("Reference layout bindings must match the template slots")
+        raise ValueError("Reference layout bindings must match the current template slots. Update report_layout.json for this skill revision.")
     if not all(isinstance(value, str) or type(value) is int for value in bindings.values()):
         raise ValueError("Reference layout bindings must contain strings or integers")
     return SLOT.sub(lambda part: str(bindings[part[1]]), template)
@@ -62,6 +62,8 @@ def main():
     parser.add_argument("--game-id", required=True)
     parser.add_argument("--source-ref", required=True)
     parser.add_argument("--require-reference-layout", action="store_true")
+    parser.add_argument("--reference-template", type=Path,
+                        default=Path(__file__).parent.parent / "templates/comprehensive_reference.html")
     args = parser.parse_args()
     bundle = args.review_bundle.resolve(strict=True)
     report_data_path = checked(bundle, "report_data.json")
@@ -105,7 +107,7 @@ def main():
                      f"{directory}/viewer/assets/{sid}.json", f"tactical_lab/api/scenes/{sid}.json"):
             checked(bundle, path)
 
-    html = report_html(bundle, report_data_path, require_reference=args.require_reference_layout)
+    html = report_html(bundle, report_data_path, args.reference_template, require_reference=args.require_reference_layout)
     output = args.run_dir.resolve()
     output.mkdir(mode=0o700)
     for name in ASSET_DIRS:

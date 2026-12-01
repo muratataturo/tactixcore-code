@@ -1,6 +1,6 @@
 # Antigravity CLI による自チーム分析
 
-TactixCore Code 0.8.0 では、`run own-team-match-review --team-id ID --video SOURCE` が自チーム分析スキルの詳細レポートを生成します。チームと映像が一致する監査済みバンドルを Playground から探し、試合 ID と根拠を使って9タブの参照レイアウトを表示します。
+TactixCore Code 0.8.1 では、`run own-team-match-review --team-id ID --video SOURCE` が自チーム分析スキルの詳細レポートを生成します。チームと映像が一致する監査済みバンドルを Playground から探し、試合 ID と根拠を使って9タブの参照レイアウトを表示します。
 
 | 入力 | 実行する処理 | 成果物 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ TactixCore Code 0.8.0 では、`run own-team-match-review --team-id ID --video S
 Node.js 22.19.0 以上、Python 3.11 以上、データを置く Playground ディレクトリを用意します。Antigravity ランナーの Python スクリプトと HTML テンプレートは npm パッケージに含まれます。
 
 ```bash
-npm install -g 'github:muratataturo/tactixcore-code#v0.8.0'
+npm install -g 'github:muratataturo/tactixcore-code#v0.8.1'
 tactixcore-code --version
 tactixcore-code skills show soccer-ownteam
 cd /path/to/tactixcore-playground
@@ -95,9 +95,19 @@ tactixcore-code run own-team-match-review --team-id example-team \
   --video 'https://app.veo.co/matches/example-match-01/' > ownteam-result.json
 ```
 
-CLI は `temp/artifacts/runs/own-team-match-review/` の直下にあるバンドルを検索します。試合 ID は `report_data.json` から読み取ります。同じチームと映像に複数のバンドルがある場合は、`--review-bundle DIR` で選択します。直接指定では同梱の参照テンプレート用の `report_layout.json` を使います。URL から取り込んだ動画を MP4 のパスで指定する場合は、バンドルの `source/match.mp4` と同じ実ファイルを指定します。 `source/meta.json` の `input` は `report_data.json` の `source` と一致させます。
+CLI は `temp/artifacts/runs/own-team-match-review/` の直下にあるバンドルを検索します。試合 ID は `report_data.json` から読み取ります。同じチームと映像に複数のバンドルがある場合は、`--review-bundle DIR` で選択します。直接指定では実行時に選んだ参照テンプレート用の `report_layout.json` を使います。URL から取り込んだ動画を MP4 のパスで指定する場合は、バンドルの `source/match.mp4` と同じ実ファイルを指定します。 `source/meta.json` の `input` は `report_data.json` の `source` と一致させます。
 
 実行後の `coverage` は `comprehensive-review` です。元の監査バンドルに対するリンクをレポートから参照するため、バンドルは同じパスに保持します。
+
+### Playground のスキルを更新する
+
+詳細版は実行ごとに Playground の `.agents/skills/own-team-match-review/` を確認します。
+
+- `skills show own-team-match-review --playground PATH` はそこでの `SKILL.md` を表示します。
+- `templates/comprehensive_reference.html` の変更は次回の詳細版生成から反映されます。
+- `cli-contract.json` に `{"schema":"own-team-match-review-cli/v1"}` がある場合、スキルの `scripts/finalize_antigravity_review.py` を実行します。このスクリプトは `--review-bundle`、`--team-id`、`--game-id`、`--source-ref`、`--reference-template`、`--require-reference-layout`、`--run-dir` を受け取り、指定先に `index.html` と `evidence.json` を生成します。
+- ローカルのスキルや CLI 契約がない環境では該当する同梱ファイルを使います。対応していない契約はエラーになります。
+- 結果の `skill_revision` と `engine_entrypoint_sha256` で使用したファイルの出所とハッシュを確認できます。テンプレートの `@@KEY@@` を変更した場合はバンドルの `report_layout.json` も更新します。分析工程を変更した場合は、実行スクリプトとバンドルの作成手順に反映します。
 
 ## 4. ブラウザーで確認する
 
