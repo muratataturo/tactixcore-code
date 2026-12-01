@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { analysisSkills, executeAnalysis, planAnalysis } from './analysis.mjs';
 
-const help = 'Usage: tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--dry-run]';
+const help = 'Usage: tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--runner adk|antigravity] [--dry-run]';
 export const bundledSkills = [...Object.keys(analysisSkills), 'web-search', 'web-fetch'];
 export function readBundledSkill(name) {
   if (!bundledSkills.includes(name)) throw new Error('Unknown bundled skill');
@@ -28,7 +28,7 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     ({ values, positionals } = parseArgs({
       args, allowPositionals: true, options: {
         playground: { type: 'string' }, team: { type: 'string' }, game: { type: 'string' },
-        input: { type: 'string' }, opponent: { type: 'string' }, player: { type: 'string' },
+        input: { type: 'string' }, runner: { type: 'string' }, opponent: { type: 'string' }, player: { type: 'string' },
         'dry-run': { type: 'boolean' }, 'otlp-endpoint': { type: 'string' }, help: { type: 'boolean' }
       }
     }));
@@ -51,7 +51,7 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     if (values['dry-run']) {
       out(JSON.stringify({
         skill_id: plan.skill, team_id: plan.team, game_ids: [plan.game],
-        run_id: plan.runId, manifest_sha256: plan.manifestSha256,
+        run_id: plan.runId, ...(plan.runner && { runner: plan.runner, coverage: plan.coverage }), manifest_sha256: plan.manifestSha256,
         engine_entrypoint_sha256: plan.engineEntrypointSha256, report_parent: plan.reportParent
       }));
       return 0;

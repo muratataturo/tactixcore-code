@@ -135,6 +135,16 @@ tactixcore-code pi --env-file "$TACTIXCORE_PLAYGROUND/.env" --skill soccer-ownte
 
 `pi --analysis-input` では、チーム・試合・入力を検証した後に Pi へスコープ固定のツールを1つだけ渡します。ツールはその分析を1回実行できます。OpenRouter に返すのは成功・失敗の状態で、レポートと根拠はローカルに残ります。
 
+### Antigravity CLI で自チームの映像をレビュー
+
+```sh
+tactixcore-code run soccer-ownteam --runner antigravity \
+  --team TEAM_ID --game GAME_ID --input ownteam-antigravity.json
+```
+
+MP4 / Veo / YouTube からの映像レビューと、監査済み素材からの詳細版の組み立てに対応します。
+セットアップ、入力例、詳細版バンドル、ローカル表示までの手順は [Antigravity 自チーム分析ガイド](docs/own-team-antigravity.md) を参照してください。
+
 ## 公開情報の検索
 
 Pi の対話中は、例えば「JFAのU-18プレミアリーグ公式日程を検索して、公式ページを読んで」と依頼できます。Pi が `web_search` で出典候補を探し、`web_fetch` で公開ページの本文を確認します。検索に使った OpenRouter の使用量もセッションに記録します。

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   realpathSync, statSync, readFileSync, mkdirSync, writeFileSync, accessSync,
@@ -55,8 +56,8 @@ function resolveAllowedInputRoots(playgroundRoot, { env = process.env, studioCac
   return roots;
 }
 
-function label(value) {
-  if (typeof value !== 'string' || !value.trim() || value.length > 200
+function label(value, maxLength = 200) {
+  if (typeof value !== 'string' || !value.trim() || value.length > maxLength
     || value.startsWith('-') || /[\u0000-\u001f]/.test(value)) throw new Error('Invalid label');
   return value;
 }
@@ -66,6 +67,15 @@ function id(value) {
     throw new Error('Invalid ID');
   }
   return value;
+}
+
+function supportedReviewUrl(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port
+    || !['app.veo.co', 'youtube.com', 'www.youtube.com', 'youtu.be'].includes(url.hostname)) {
+    throw new Error('Use an HTTPS Veo or YouTube URL');
+  }
+  return url.href;
 }
 
 function loadJson(path, max = 4 * 1024 * 1024) {
@@ -109,6 +119,33 @@ export function planAnalysis(skill, options) {
   if (data.schema !== 1 || data.team_id !== team || data.game_id !== game || data.skill !== skill) {
     throw new Error('Manifest scope mismatch');
   }
+  if (options.runner === 'antigravity') {
+    if (skill !== 'soccer-ownteam') throw new Error('Antigravity is supported only for soccer-ownteam');
+    const comprehensive = data.review_bundle !== undefined;
+    if (!comprehensive && data.allow_antigravity_media !== true) {
+      throw new Error('Set allow_antigravity_media to true for footage authorized to be sent to Antigravity');
+    }
+    const engine = fileURLToPath(new URL('../runtime/own-team-match-review/', import.meta.url));
+    const video = label(data.video, 2048);
+    const input = /^https:\/\//i.test(video) ? supportedReviewUrl(video) : insideAny(inputRoots, video, 'file');
+    const output = ':native-output:';
+    const reportParent = join(root, 'temp', 'artifacts', 'runs', 'own-team-match-review');
+    const script = comprehensive ? 'finalize_antigravity_review.py' : 'antigravity_review.py';
+    const moduleFile = inside(engine, join('scripts', script), 'file');
+    const args = comprehensive
+      ? ['--review-bundle', inside(inside(root, reportParent, 'dir'), resolve(root, label(data.review_bundle, 4096)), 'dir'),
+        '--team-id', team, '--game-id', game, '--source-ref', input]
+      : ['--input', input, '--team-name', label(data.team_name), '--own-kit', label(data.own_kit),
+        '--allow-antigravity-media'];
+    return {
+      skill, team, game, runId: randomUUID(), root, engine, python: 'python3',
+      runner: 'antigravity', reportParent, coverage: comprehensive ? 'comprehensive-review' : 'sampled-video',
+      args: [moduleFile, ...args, '--run-dir', output],
+      artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
+      manifestSha256: sha256, engineEntrypointSha256: createHash('sha256').update(readFileSync(moduleFile)).digest('hex')
+    };
+  }
+  if (options.runner !== undefined && options.runner !== 'adk') throw new Error('Unknown analysis runner');
   const engine = inside(root, join('dataset_collector', dir), 'dir');
   const moduleFile = inside(root, join(engine, 'src', dir, 'cli.py'), 'file');
   const python = ['.venv/bin/python', '../.venv/bin/python'].map(path => resolve(engine, path))
@@ -167,8 +204,11 @@ export function planAnalysis(skill, options) {
 }
 
 function startEngine(plan, env, traceparent, signal) {
-  const allowed = ['PATH', 'HOME', 'LANG', 'TMPDIR', 'CLOUDSDK_CONFIG', 'GOOGLE_APPLICATION_CREDENTIALS',
-    'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'YOUTUBE_API_KEY'];
+  const allowed = ['PATH', 'HOME', 'LANG', 'TMPDIR'];
+  if (plan.runner !== 'antigravity') {
+    allowed.push('CLOUDSDK_CONFIG', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT',
+      'GOOGLE_CLOUD_LOCATION', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'YOUTUBE_API_KEY');
+  }
   const engineEnv = Object.fromEntries(allowed.filter(name => env[name]).map(name => [name, env[name]]));
   const pythonpath = [join(plan.engine, 'src'), plan.engine, join(plan.root, 'dataset_collector', 'common', 'src')].join(':');
   return new Promise((done, fail) => {
@@ -183,7 +223,7 @@ function startEngine(plan, env, traceparent, signal) {
     };
     const child = spawn(plan.python, plan.args, {
       cwd: plan.root, stdio: logFd !== null ? ['ignore', logFd, logFd] : 'ignore', signal, env: {
-        ...engineEnv, PYTHONPATH: pythonpath, TRACEPARENT: traceparent, PYTHONDONTWRITEBYTECODE: '1'
+        ...engineEnv, ...(plan.runner === 'antigravity' ? {} : { PYTHONPATH: pythonpath }), TRACEPARENT: traceparent, PYTHONDONTWRITEBYTECODE: '1'
       }
     });
     const heartbeat = process.stderr?.isTTY ? setInterval(() => {
@@ -204,6 +244,18 @@ function startEngine(plan, env, traceparent, signal) {
 }
 
 function allocateGeneration(plan) {
+  if (plan.runner === 'antigravity') {
+    let current = plan.root;
+    for (const component of ['temp', 'artifacts', 'runs', 'own-team-match-review']) {
+      current = join(current, component);
+      try { mkdirSync(current, { mode: 0o700 }); }
+      catch (cause) { if (cause.code !== 'EEXIST') throw cause; }
+      if (inside(plan.root, current, 'dir') !== current) throw new Error('Unsafe output directory');
+    }
+    const directory = join(current, `code-${plan.team}-${plan.game}-${plan.runId}`);
+    mkdirSync(directory, { mode: 0o700 });
+    return directory;
+  }
   for (const directory of [join(plan.base, plan.team), join(plan.base, plan.team, 'tactixcore-code'), plan.reportParent]) {
     try { mkdirSync(directory, { mode: 0o700 }); }
     catch (cause) { if (cause.code !== 'EEXIST') throw cause; }
@@ -238,7 +290,7 @@ export async function executeAnalysis(plan, {
     const output = allocateGeneration(plan);
     const native = join(output, 'engine');
     const logPath = join(output, 'engine.log');
-    const outputIndex = plan.args.findIndex(arg => arg === '--output-root' || arg === '--output') + 1;
+    const outputIndex = plan.args.lastIndexOf(':native-output:');
     const args = [...plan.args];
     args[outputIndex] = native;
     plan = { ...plan, output, args, logPath,
@@ -263,7 +315,9 @@ export async function executeAnalysis(plan, {
       manifest_sha256: plan.manifestSha256, engine_entrypoint_sha256: plan.engineEntrypointSha256,
       report: relative(plan.output, inside(plan.output, report, 'file')),
       evidence: relative(plan.output, evidencePath), evidence_sha256: evidenceHash.digest('hex'),
-      unverified: plan.skill === 'soccer-player' ? ['Engine-selected track identity needs coach verification'] : []
+      ...(plan.runner === 'antigravity' && { runner: plan.runner, coverage: plan.coverage }),
+      unverified: plan.runner === 'antigravity' ? ['Tactical interpretations need coach verification']
+        : plan.skill === 'soccer-player' ? ['Engine-selected track identity needs coach verification'] : []
     };
     writeFileSync(join(plan.output, 'tactixcore-run.json'), JSON.stringify(result, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     writeFileSync(join(plan.output, 'manifest.json'), JSON.stringify({

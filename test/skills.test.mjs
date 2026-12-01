@@ -55,6 +55,56 @@ test('own-team fixture preserves the report and evidence from the scoped adapter
   assert.match(output[0].evidence_sha256, /^[a-f0-9]{64}$/);
 });
 
+test('Antigravity own-team review requires authorized media and produces a scoped local report', async t => {
+  const skill = 'soccer-ownteam';
+  const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');
+  const video = file('match.mp4');
+  const manifest = { ...scope, team_name: 'Test', own_kit: 'Red', video: 'match.mp4' };
+  file('input.json', manifest);
+  const options = {
+    playground: dir, team: scope.team_id, game: scope.game_id, input: 'input.json', runner: 'antigravity'
+  };
+  assert.throws(() => planAnalysis(skill, options), /allow_antigravity_media/);
+  file('input.json', { ...manifest, video: 'https://app.veo.co.invalid/matches/sample', allow_antigravity_media: true });
+  assert.throws(() => planAnalysis(skill, options), /HTTPS Veo or YouTube/);
+  file('input.json', { ...manifest, allow_antigravity_media: true });
+  const plan = planAnalysis(skill, options);
+  assert.ok(plan.args.includes(realpathSync(video)));
+  assert.match(plan.args[0], /runtime[/\\]own-team-match-review[/\\]scripts[/\\]antigravity_review\.py$/);
+  const output = [];
+  const status = await executeAnalysis(plan, {
+    env: {}, out: text => output.push(JSON.parse(text)), err: assert.fail,
+    start: async planned => {
+      assert.ok(planned.args.includes(dirname(planned.artifact)));
+      mkdirSync(dirname(planned.artifact), { recursive: true });
+      writeFileSync(planned.artifact, '<html>Fixture</html>');
+      writeFileSync(planned.evidence, '{}');
+      return 0;
+    }
+  });
+  assert.equal(status, 0);
+  assert.equal(output[0].runner, 'antigravity');
+  assert.equal(output[0].report, 'engine/index.html');
+  assert.match(output[0].directory, /own-team-match-review[/\\]code-test-team-test-game-/);
+});
+
+test('Antigravity uses the comprehensive runner for a scoped prepared bundle', t => {
+  const skill = 'soccer-ownteam';
+  const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');
+  const bundle = dirname(file('temp/artifacts/runs/own-team-match-review/match/report_data.json', {}));
+  const manifest = { ...scope, video: 'https://app.veo.co/matches/sample/' };
+  const options = {
+    playground: dir, team: scope.team_id, game: scope.game_id, input: 'input.json', runner: 'antigravity'
+  };
+  file('input.json', { ...manifest, review_bundle: dir });
+  assert.throws(() => planAnalysis(skill, options), /outside playground/);
+  file('input.json', { ...manifest, review_bundle: 'temp/artifacts/runs/own-team-match-review/match' });
+  const plan = planAnalysis(skill, options);
+  assert.equal(plan.coverage, 'comprehensive-review');
+  assert.ok(plan.args.includes(realpathSync(bundle)));
+  assert.ok(plan.args.includes(manifest.video));
+});
+
 test('Pi runs one pre-bound analysis and keeps its report out of the model transcript', async t => {
   const skill = 'soccer-ownteam';
   const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');
