@@ -1,6 +1,6 @@
 # Antigravity CLI による自チーム分析
 
-TactixCore Code 0.7.1 から、チーム ID と MP4・Veo・YouTube の映像を直接指定してレビューを開始できます。試合 ID は自動で発行されます。監査済みの素材から組み立てる詳細版には、素材の場所を記した入力 JSON を使います。
+TactixCore Code 0.7.1 以降は、チーム ID と MP4・Veo・YouTube の映像を直接指定してレビューを開始できます。試合 ID は自動で発行されます。監査済みの素材から組み立てる詳細版には、素材の場所を記した入力 JSON を使います。
 
 | 入力 | 実行する処理 | 成果物 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ TactixCore Code 0.7.1 から、チーム ID と MP4・Veo・YouTube の映像を
 Node.js 22.19.0 以上、Python 3.11 以上、データを置く Playground ディレクトリを用意します。Antigravity ランナーの Python スクリプトと HTML テンプレートは npm パッケージに含まれます。
 
 ```bash
-npm install -g 'github:muratataturo/tactixcore-code#v0.7.1'
+npm install -g 'github:muratataturo/tactixcore-code#v0.7.2'
 tactixcore-code --version
 tactixcore-code skills show soccer-ownteam
 cd /path/to/tactixcore-playground
@@ -53,7 +53,7 @@ tactixcore-code run soccer-ownteam --team-id example-team \
 - 自チームの識別には `--own-kit '自チームは紫のシャツ。相手はオレンジ。'`、レポートで使う表示名には `--team-name '自チーム名'` を追加できます。映像から自チームを識別できない場面は判定保留にします。
 - 実行ごとに `match-<UUID>` を発行します。進行中は標準エラー、完了後は結果 JSON の `game_ids[0]` と実行フォルダーの `tactixcore-run.json` で確認できます。
 - `--dry-run` は入力を検証し、一時的な試合 ID を表示します。ダウンロードや静止画の送信は行いません。
-- 実行後の `coverage` は `sampled-video` です。所見の根拠は抽出した場面です。
+- 実行後の `coverage` は `sampled-video` です。ホームで代表場面と分析範囲を確認でき、所見の時刻ボタンから根拠クリップへ移動できます。所見の根拠は抽出した場面です。
 
 入力 JSON は CLI にチーム・試合・映像の情報を渡す設定ファイルです。映像の直接指定では CLI がこの情報を組み立てます。既存の設定ファイルを使う場合は [分析入力と成果物](analysis-inputs.md#antigravity-の自チーム映像レビュー) を参照してください。
 
