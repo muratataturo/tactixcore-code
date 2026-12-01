@@ -5,11 +5,17 @@ description: 選択した自チームの試合を分析し、代表シーンと�
 
 チームと試合を確認し、コーチが選んだ注記・動画台帳・検出・キーポイントを使う。根拠がない区間をプレーの評価に含めない。比較には場面時刻と分母を添える。再現したい行動と次の練習課題を絞る。実行は `tactixcore-code run soccer-ownteam`。
 
-MP4 パス・Veo URL・YouTube URL から映像レビューを始める。
+MP4 パス・Veo URL・YouTube URL から、Playground にある `own-team-match-review` の監査済みバンドルを照合して9タブの詳細レポートを組み立てる。
+
+```bash
+tactixcore-code run own-team-match-review --team-id TEAM_ID --video "VIDEO_PATH_OR_URL"
+```
+
+バンドルの作成は Playground の `.agents/skills/own-team-match-review/SKILL.md` に従う。サンプルレビューを開始する場合は次を使う。
 
 ```bash
 tactixcore-code run soccer-ownteam --team-id TEAM_ID \
-  --video "VIDEO_PATH_OR_URL" --allow-antigravity-media
+  --video "VIDEO_PATH_OR_URL" --sample --allow-antigravity-media
 ```
 
 試合 ID は自動で発行する。自チームの識別に必要なら `--own-kit` にユニフォームや攻撃方向を指定する。

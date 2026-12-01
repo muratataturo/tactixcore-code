@@ -98,7 +98,7 @@ test('direct own-team CLI accepts MP4, Veo and YouTube and issues a new game ID'
   writeFileSync(mp4, 'placeholder');
   const sources = [mp4, 'https://app.veo.co/matches/sample/', 'https://youtu.be/example', 'https://www.youtube.com/watch?v=example'];
   const output = [];
-  const args = [skill, '--team-id', scope.team_id, '--dry-run', '--allow-antigravity-media'];
+  const args = [skill, '--team-id', scope.team_id, '--dry-run', '--sample', '--allow-antigravity-media'];
   const context = { env: { TACTIXCORE_PLAYGROUND: dir }, out: line => output.push(JSON.parse(line)), err: assert.fail };
   for (const source of sources) {
     assert.equal(await runAnalysisCommand('run', [...args, '--video', source], context), 0);
@@ -110,7 +110,7 @@ test('direct own-team CLI accepts MP4, Veo and YouTube and issues a new game ID'
     assert.equal(row.coverage, 'sampled-video');
     assert.match(row.game_ids[0], /^match-[a-f0-9-]{36}$/);
   }
-  const options = { playground: dir, team: scope.team_id, video: mp4, allowAntigravityMedia: true,
+  const options = { playground: dir, team: scope.team_id, video: mp4, sample: true, allowAntigravityMedia: true,
     ownKit: 'Red shirt', teamName: 'Example club' };
   const plan = planAnalysis(skill, options);
   assert.deepEqual(plan.args.slice(1, 7), ['--input', realpathSync(mp4), '--team-name', 'Example club', '--own-kit', 'Red shirt']);
@@ -119,6 +119,35 @@ test('direct own-team CLI accepts MP4, Veo and YouTube and issues a new game ID'
   assert.throws(() => planAnalysis(skill, { ...options, allowAntigravityMedia: false }), /--allow-antigravity-media/);
   assert.throws(() => planAnalysis(skill, { ...options, video: 'https://youtu.be.invalid/example' }), /HTTPS Veo or YouTube/);
   assert.throws(() => planAnalysis('soccer-opponent', options), /available for soccer-ownteam/);
+});
+
+test('own-team direct video selects the audited skill report without an input manifest', async t => {
+  const skill = 'soccer-ownteam';
+  const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');
+  const base = 'temp/artifacts/runs/own-team-match-review/audited';
+  const source = 'https://app.veo.co/matches/example/';
+  const video = file('match.mp4', 'fixture');
+  file(base + '/report_data.json', { ...scope, schema: 'own-team-antigravity-full/v1', source });
+  file(base + '/source/meta.json', { input: source });
+  symlinkSync(video, join(dir, base, 'source/match.mp4'));
+  const options = { playground: dir, team: scope.team_id };
+  for (const input of [source, source.slice(0, -1), video]) {
+    const plan = planAnalysis(skill, { ...options, video: input });
+    assert.equal(plan.coverage, 'comprehensive-review');
+    assert.equal(plan.game, scope.game_id);
+    assert.ok(plan.args.includes(source));
+    assert.ok(plan.args.includes('--require-reference-layout'));
+  }
+  const output = [];
+  assert.equal(await runAnalysisCommand('run', ['own-team-match-review', '--team-id', scope.team_id, '--video', source, '--dry-run'], {
+    env: { TACTIXCORE_PLAYGROUND: dir }, out: line => output.push(JSON.parse(line)), err: assert.fail
+  }), 0);
+  assert.deepEqual(output[0].game_ids, [scope.game_id]);
+  assert.throws(() => planAnalysis(skill, { ...options, video: source, team: 'other' }), /No audited/);
+  assert.throws(() => planAnalysis(skill, { ...options, video: source + 'other' }), /No audited/);
+  file(base + '-2/report_data.json', { ...scope, schema: 'own-team-antigravity-full/v1', source });
+  assert.throws(() => planAnalysis(skill, { ...options, video: source }), /Multiple audited/);
+  assert.equal(planAnalysis(skill, { ...options, video: source, reviewBundle: base }).game, scope.game_id);
 });
 
 test('Antigravity uses the comprehensive runner for a scoped prepared bundle', t => {

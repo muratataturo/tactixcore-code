@@ -1,20 +1,20 @@
 # Antigravity CLI による自チーム分析
 
-TactixCore Code 0.7.1 以降は、チーム ID と MP4・Veo・YouTube の映像を直接指定してレビューを開始できます。試合 ID は自動で発行されます。監査済みの素材から組み立てる詳細版には、素材の場所を記した入力 JSON を使います。
+TactixCore Code 0.8.0 では、`run own-team-match-review --team-id ID --video SOURCE` が自チーム分析スキルの詳細レポートを生成します。チームと映像が一致する監査済みバンドルを Playground から探し、試合 ID と根拠を使って9タブの参照レイアウトを表示します。
 
 | 入力 | 実行する処理 | 成果物 |
 | --- | --- | --- |
-| 映像と自チームの識別情報 | 動画を取り込み、抽出した画像を Antigravity CLI の Gemini 4 Neon Low で分析 | 戦術所見、練習課題、最大24本の時刻付きクリップ |
-| 監査済みの `review_bundle` | チーム・試合・映像の一致、クリップと監査ログのハッシュ、3Dと Tactical Lab の場面 ID を照合して HTML を生成 | 参照レイアウトの9タブ、24クリップ、xG・xA・監査ログ、11ポジション、成長シート、攻守連動、12場面の3Dと Tactical Lab |
+| 映像とチーム ID | 登録済みの監査済みバンドルを照合してレンダリング | 9タブ、24クリップ、監査済み指標、11ポジション、成長シート、攻守連動、12場面の3Dと Tactical Lab |
+| 映像とチーム ID、`--sample --allow-antigravity-media` | 抽出した静止画を Antigravity で分析し、新しい試合 ID を発行 | 映像の観察、所見、時刻付きクリップ |
 
-詳細版の前工程は Playground の自チーム試合レビュー手順で実行します。映像解析とショットの監査、ロールモデル調査、Blender 復元、Tactical Lab 用データ生成、レポートの内容作成が必要です。詳細版の CLI 実行は準備済みデータを検証・組み立てする工程です。
+詳細分析は Playground の `.agents/skills/own-team-match-review/SKILL.md` に従って行います。新しい試合では事前に監査、ロールモデル調査、Blender 復元、Tactical Lab 用データとレポート内容の作成が必要です。
 
 ## 1. インストールと準備
 
 Node.js 22.19.0 以上、Python 3.11 以上、データを置く Playground ディレクトリを用意します。Antigravity ランナーの Python スクリプトと HTML テンプレートは npm パッケージに含まれます。
 
 ```bash
-npm install -g 'github:muratataturo/tactixcore-code#v0.7.2'
+npm install -g 'github:muratataturo/tactixcore-code#v0.8.0'
 tactixcore-code --version
 tactixcore-code skills show soccer-ownteam
 cd /path/to/tactixcore-playground
@@ -30,22 +30,22 @@ agy models
 
 モデル一覧に `gemini-4-neon-low` が表示されることを確認します。映像レビューで Google Antigravity に送られる入力は抽出した静止画、元映像での時刻、自チームの識別情報です。送信権限を確認した素材で `--allow-antigravity-media` を指定します。準備済み詳細版の組み立てはローカルで完結します。
 
-## 2. 映像からレビューを作成する
+## 2. 映像からサンプルレビューを作成する
 
 `--team-id` に自チームの ID、`--video` に映像を指定します。3つの入力方法のうち、使う映像に合うコマンドを実行します。
 
 ```bash
 # Veo
 tactixcore-code run soccer-ownteam --team-id example-team \
-  --video 'https://app.veo.co/matches/example-match-01/' --allow-antigravity-media
+  --video 'https://app.veo.co/matches/example-match-01/' --sample --allow-antigravity-media
 
 # YouTube
 tactixcore-code run soccer-ownteam --team-id example-team \
-  --video 'https://www.youtube.com/watch?v=VIDEO_ID' --allow-antigravity-media
+  --video 'https://www.youtube.com/watch?v=VIDEO_ID' --sample --allow-antigravity-media
 
 # ローカル MP4
 tactixcore-code run soccer-ownteam --team-id example-team \
-  --video "$PWD/videos/example match.mp4" --allow-antigravity-media > ownteam-result.json
+  --video "$PWD/videos/example match.mp4" --sample --allow-antigravity-media > ownteam-result.json
 ```
 
 - ローカル MP4 はカレントディレクトリからの相対パスか絶対パスで指定できます。
@@ -88,30 +88,14 @@ temp/artifacts/runs/own-team-match-review/example-match-01/
 - 同梱の [参照HTMLテンプレート](../runtime/own-team-match-review/templates/comprehensive_reference.html) を使う場合、`report_layout.json` に `schema: "own-team-reference-layout/v1"`、`report_data_sha256`、`bindings` を入れます。 `bindings` はテンプレートのすべての `@@KEY@@` をキーにした文字列または整数の辞書です。集計値、HTML断片、JSデータは固定した監査結果から作ります。表示用テキストは HTML エスケープし、動画・監査ファイルへの URL はローカルの成果物を参照させます。
 - すでに詳細版の HTML を作成済みの場合は、相対パスで素材を参照する `report_template.html` を置けます。 `report_layout.json` と両方ある場合は参照テンプレートのバインドを使用します。どちらも自分で準備・確認したローカルの内容を指定します。
 
-次の内容で Playground 内に `ownteam-full.json` を作成します。
-
-```json
-{
-  "schema": 1,
-  "skill": "soccer-ownteam",
-  "team_id": "example-team",
-  "game_id": "example-match-01",
-  "video": "https://app.veo.co/matches/example-match-01/",
-  "review_bundle": "temp/artifacts/runs/own-team-match-review/example-match-01"
-}
-```
-
-`review_bundle` は Playground ルート相対パスまたは同じ配下の絶対パスを指定できます。
+詳細版はチーム ID と映像を渡します。
 
 ```bash
-tactixcore-code run soccer-ownteam --runner antigravity \
-  --team example-team --game example-match-01 \
-  --input ownteam-full.json --dry-run
-
-tactixcore-code run soccer-ownteam --runner antigravity \
-  --team example-team --game example-match-01 \
-  --input ownteam-full.json > ownteam-result.json
+tactixcore-code run own-team-match-review --team-id example-team \
+  --video 'https://app.veo.co/matches/example-match-01/' > ownteam-result.json
 ```
+
+CLI は `temp/artifacts/runs/own-team-match-review/` の直下にあるバンドルを検索します。試合 ID は `report_data.json` から読み取ります。同じチームと映像に複数のバンドルがある場合は、`--review-bundle DIR` で選択します。直接指定では同梱の参照テンプレート用の `report_layout.json` を使います。URL から取り込んだ動画を MP4 のパスで指定する場合は、バンドルの `source/match.mp4` と同じ実ファイルを指定します。 `source/meta.json` の `input` は `report_data.json` の `source` と一致させます。
 
 実行後の `coverage` は `comprehensive-review` です。元の監査バンドルに対するリンクをレポートから参照するため、バンドルは同じパスに保持します。
 

@@ -86,11 +86,11 @@
 
 ## Antigravity の自チーム映像レビュー
 
-映像レビューでは、チーム ID と映像をコマンドで直接指定できます。試合 ID は実行ごとに自動で発行されます。
+詳細版は `run own-team-match-review --team-id TEAM_ID --video SOURCE` で対象の監査済み素材を引き当て、試合 ID を読み取ります。素材の作成手順は [利用ガイド](own-team-antigravity.md) にあります。サンプルレビューは次のコマンドで試合 ID を発行します。
 
 ```bash
 tactixcore-code run soccer-ownteam --team-id my-team \
-  --video "path/to/match.mp4" --allow-antigravity-media
+  --video "path/to/match.mp4" --sample --allow-antigravity-media
 ```
 
 従来の `--runner antigravity --team my-team --game match-01 --input FILE` も使えます。入力 JSON は、チーム・試合 ID や映像の場所を渡す設定ファイルです。

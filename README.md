@@ -138,11 +138,11 @@ tactixcore-code pi --env-file "$TACTIXCORE_PLAYGROUND/.env" --skill soccer-ownte
 ### Antigravity CLI で自チームの映像をレビュー
 
 ```sh
-tactixcore-code run soccer-ownteam --team-id TEAM_ID \
-  --video "/path/to/match.mp4" --allow-antigravity-media
+tactixcore-code run own-team-match-review --team-id TEAM_ID \
+  --video "/path/to/match.mp4"
 ```
 
-MP4 パス、Veo URL、YouTube URL を `--video` に指定できます。試合 ID は自動で発行されます。監査済み素材からの詳細版の組み立てにも対応します。
+MP4 パス、Veo URL、YouTube URL から対象の監査済み素材と試合 ID を参照して、`own-team-match-review` の9タブを生成します。抽出場面のレビューは `--sample --allow-antigravity-media` で開始できます。
 セットアップ、入力例、詳細版バンドル、ローカル表示までの手順は [Antigravity 自チーム分析ガイド](docs/own-team-antigravity.md) を参照してください。
 
 ## 公開情報の検索

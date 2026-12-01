@@ -78,15 +78,59 @@ function supportedReviewUrl(value) {
   return url.href;
 }
 
-function directReviewInput(skill, team, options) {
+function matchingReviewBundle(root, parent, team, video, requested) {
+  if (!existsSync(parent)) throw new Error('No audited own-team match review is available for this video');
+  if (inside(root, parent, 'dir') !== parent) throw new Error('Unsafe report directory');
+  const bundles = requested === undefined
+    ? readdirSync(parent, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => join(parent, entry.name))
+    : [inside(parent, resolve(root, label(requested, 4096)), 'dir')];
+  const matches = [];
+  for (const bundle of bundles) {
+    const manifest = join(bundle, 'report_data.json');
+    if (!existsSync(manifest)) continue;
+    try {
+      const { data } = loadJson(inside(bundle, manifest, 'file'));
+      if (data?.schema !== 'own-team-antigravity-full/v1' || data.team_id !== team) continue;
+      if (!sourceMatchesReview(bundle, video, data.source)) continue;
+      id(data.game_id);
+      matches.push({ bundle, data });
+    } catch (error) {
+      if (requested !== undefined) throw error;
+    }
+  }
+  if (matches.length > 1) throw new Error('Multiple audited reviews match this video. Select one with --review-bundle');
+  if (!matches.length) throw new Error('No audited own-team match review matches this team and video');
+  return matches[0];
+}
+
+function sourceMatchesReview(bundle, video, source) {
+  if (typeof source !== 'string') return false;
+  const remote = /^https:\/\//i;
+  if (remote.test(video)) {
+    if (!remote.test(source)) return false;
+    const recorded = new URL(supportedReviewUrl(source));
+    const supplied = new URL(video);
+    if (recorded.hostname === 'app.veo.co' && supplied.hostname === recorded.hostname) {
+      recorded.pathname = recorded.pathname.replace(/\/$/, '');
+      supplied.pathname = supplied.pathname.replace(/\/$/, '');
+    }
+    return recorded.href === supplied.href;
+  }
+  if (!remote.test(source)) return statSync(source).isFile() && realpathSync(source) === video;
+  const media = join(bundle, 'source', 'match.mp4');
+  if (!existsSync(media) || realpathSync(media) !== video) return false;
+  return loadJson(inside(bundle, 'source/meta.json', 'file')).data?.input === source;
+}
+
+function directReviewInput(skill, team, root, reportParent, options) {
   if (skill !== 'soccer-ownteam' || (options.runner !== undefined && options.runner !== 'antigravity')) {
     throw new Error('--video is available for soccer-ownteam with Antigravity');
   }
   if (options.input !== undefined || options.game !== undefined) {
     throw new Error('Use --video alone or use --input with --game');
   }
-  if (options.allowAntigravityMedia !== true) {
-    throw new Error('Pass --allow-antigravity-media to authorize sending sampled stills to Antigravity');
+  if (options.sample === true && options.reviewBundle !== undefined) {
+    throw new Error('--sample and --review-bundle cannot be combined');
   }
   const source = label(options.video, 4096);
   let video;
@@ -97,6 +141,14 @@ function directReviewInput(skill, team, options) {
     if (extname(video).toLowerCase() !== '.mp4' || !statSync(video).isFile()) {
       throw new Error('--video requires a regular MP4 file or a supported HTTPS URL');
     }
+  }
+  if (options.sample !== true) {
+    const { bundle, data: audited } = matchingReviewBundle(root, reportParent, team, video, options.reviewBundle);
+    const data = { schema: 1, skill, team_id: team, game_id: audited.game_id, video: audited.source, review_bundle: bundle };
+    return { data, sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex') };
+  }
+  if (options.allowAntigravityMedia !== true) {
+    throw new Error('Pass --allow-antigravity-media to authorize sending sampled stills to Antigravity');
   }
   const data = {
     schema: 1, skill, team_id: team, game_id: 'match-' + randomUUID(),
@@ -144,11 +196,15 @@ export function planAnalysis(skill, options) {
   const inputRoots = resolveAllowedInputRoots(root, { env: options.env, studioCacheDir: options.studioCacheDir });
   const team = id(options.team);
   const direct = options.video !== undefined;
+  const reportParent = join(root, 'temp', 'artifacts', 'runs', 'own-team-match-review');
+  if (!direct && (options.sample !== undefined || options.reviewBundle !== undefined)) {
+    throw new Error('--sample and --review-bundle require --video');
+  }
   if (!direct && [options.teamName, options.ownKit, options.allowAntigravityMedia].some(value => value !== undefined)) {
     throw new Error('--team-name, --own-kit, and --allow-antigravity-media require --video');
   }
   const { data, sha256 } = direct
-    ? directReviewInput(skill, team, options)
+    ? directReviewInput(skill, team, root, reportParent, options)
     : loadJson(insideAny(inputRoots, options.input, 'file'));
   const game = direct ? data.game_id : id(options.game);
   if (data.schema !== 1 || data.team_id !== team || data.game_id !== game || data.skill !== skill) {
@@ -167,12 +223,11 @@ export function planAnalysis(skill, options) {
       input = /^https:\/\//i.test(video) ? supportedReviewUrl(video) : insideAny(inputRoots, video, 'file');
     }
     const output = ':native-output:';
-    const reportParent = join(root, 'temp', 'artifacts', 'runs', 'own-team-match-review');
     const script = comprehensive ? 'finalize_antigravity_review.py' : 'antigravity_review.py';
     const moduleFile = inside(engine, join('scripts', script), 'file');
     const args = comprehensive
       ? ['--review-bundle', inside(inside(root, reportParent, 'dir'), resolve(root, label(data.review_bundle, 4096)), 'dir'),
-        '--team-id', team, '--game-id', game, '--source-ref', input]
+        '--team-id', team, '--game-id', game, '--source-ref', input, ...(direct ? ['--require-reference-layout'] : [])]
       : ['--input', input, '--team-name', label(data.team_name), '--own-kit', label(data.own_kit),
         '--allow-antigravity-media'];
     return {

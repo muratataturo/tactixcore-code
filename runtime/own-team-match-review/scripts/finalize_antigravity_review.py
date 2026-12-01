@@ -33,9 +33,11 @@ def checked(root, relative):
     return path
 
 
-def report_html(bundle, report_data_path):
+def report_html(bundle, report_data_path, *, require_reference=False):
     layout_name = "report_layout.json"
     if not (bundle / layout_name).exists():
+        if require_reference:
+            raise ValueError('This review requires report_layout.json for the own-team reference layout')
         return checked(bundle, "report_template.html").read_text(encoding="utf-8")
     layout = read(checked(bundle, layout_name))
     if layout.get("schema") != "own-team-reference-layout/v1" or (
@@ -59,6 +61,7 @@ def main():
     parser.add_argument("--team-id", required=True)
     parser.add_argument("--game-id", required=True)
     parser.add_argument("--source-ref", required=True)
+    parser.add_argument("--require-reference-layout", action="store_true")
     args = parser.parse_args()
     bundle = args.review_bundle.resolve(strict=True)
     report_data_path = checked(bundle, "report_data.json")
@@ -102,7 +105,7 @@ def main():
                      f"{directory}/viewer/assets/{sid}.json", f"tactical_lab/api/scenes/{sid}.json"):
             checked(bundle, path)
 
-    html = report_html(bundle, report_data_path)
+    html = report_html(bundle, report_data_path, require_reference=args.require_reference_layout)
     output = args.run_dir.resolve()
     output.mkdir(mode=0o700)
     for name in ASSET_DIRS:
