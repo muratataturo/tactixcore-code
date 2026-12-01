@@ -142,7 +142,8 @@ test('standalone tactixcore-code CLI supports --version and studio commands from
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const outputs = [];
   assert.equal(await main(['--version'], { out: s => outputs.push(s), err: () => {} }), 0);
-  assert.match(outputs[0], /^tactixcore-code 0\.6\.0/);
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(outputs[0].startsWith(`tactixcore-code ${version} (pi `));
 
   const helpOut = [];
   assert.equal(await main(['--help'], { out: s => helpOut.push(s), err: () => {} }), 0);
