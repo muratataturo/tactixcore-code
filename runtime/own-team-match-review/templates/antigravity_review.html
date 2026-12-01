@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>$team | 自チーム試合レビュー</title>
+<style>
+:root { color-scheme: light; font: 16px/1.6 Geist, system-ui, sans-serif; color: #17231c; background: #f1f4ef; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #173e30; color: #fff; padding: 2.5rem max(1.2rem, calc((100vw - 66rem) / 2)); }
+header p, h1 { margin: 0; }
+h1 { font-size: clamp(1.9rem, 5vw, 3rem); font-weight: 600; margin: .25rem 0; }
+nav { background: #fff; padding: .85rem max(1.2rem, calc((100vw - 66rem) / 2)); display: flex; gap: 1.5rem; border-bottom: 1px solid #d3ddd3; }
+a { color: #205d43; }
+main { width: min(66rem, calc(100% - 2.4rem)); margin: 2rem auto 4rem; }
+section { margin-bottom: 2.5rem; scroll-margin-top: 1rem; }
+section > h2 { font-size: 1.4rem; font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 1rem; }
+article { background: #fff; padding: 1.25rem; border: 1px solid #d3ddd3; border-radius: .7rem; }
+article h2 { font-size: 1.12rem; font-weight: 600; margin: .5rem 0 1rem; }
+article h3 { font-size: .9rem; color: #205d43; margin-bottom: .25rem; }
+article h3 + p { margin-top: 0; }
+.scene-meta { color: #925322; margin: 0; font-size: .88rem; }
+video { width: 100%; display: block; background: #10251d; border-radius: .35rem; }
+li { margin-bottom: .65rem; }
+</style>
+<header>
+  <p>自チーム試合レビュー</p>
+  <h1>$team</h1>
+  <p>自チーム識別　$kit</p>
+</header>
+<nav aria-label="レポート"><a href="#coverage">対象範囲</a><a href="#scenes">戦術とクリップ</a><a href="#practice">練習課題</a></nav>
+<main>
+  <section id="coverage">
+    <h2>対象範囲</h2>
+    <p>$coverage</p>
+    <p>一定間隔の画像を Antigravity CLI（Gemini 4 Neon Low）で評価したサンプルレビューです。時刻は元映像の経過時間です。戦術解釈を判断する際は元のクリップを確認してください。</p>
+    <p>全ショット監査と xG・xA、11ポジション評価と成長シート、3D復元と Tactical Lab は未実施です。</p>
+  </section>
+  <section id="scenes"><h2>戦術とクリップ</h2><div class="grid">$scenes</div></section>
+  <section id="practice"><h2>練習課題</h2><ol>$practice</ol></section>
+</main>
+</html>

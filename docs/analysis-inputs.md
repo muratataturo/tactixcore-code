@@ -82,3 +82,33 @@
 ```
 
 種類は `missing_evidence`、`opponent_scope_mismatch`、`player_unconfirmed`、`stale_source`、`inaccessible_source`、`unsupported_evidence_review` です。最後の種類では `skill_id` を `null` にします。繰り返しの判定には異なる trace ID を使い、同一トレースの重複を数えません。候補は playground の `.local/autonomy/tactixcore-code-candidates/` へ保存します。
+
+
+## Antigravity の自チーム映像レビュー
+
+`run soccer-ownteam --runner antigravity` では次の入力を使います。
+
+```json
+{
+  "schema": 1,
+  "skill": "soccer-ownteam",
+  "team_id": "my-team",
+  "game_id": "match-01",
+  "team_name": "自チーム",
+  "own_kit": "白シャツ・青パンツ",
+  "video": "path/to/match.mp4",
+  "allow_antigravity_media": true
+}
+```
+
+`video` は Playground または Studio キャッシュ内の MP4、Veo または YouTube の HTTPS URL です。
+Antigravity に送信できる素材でのみ `allow_antigravity_media` を設定します。Google Antigravity に場面の静止画、自チーム識別情報、元映像の時刻が送られます。
+実行にはログイン済みの `agy`、Python 3.11 以上、FFmpeg が必要です。YouTube URL には `yt-dlp` も使用します。
+
+CLI 結果の `directory` と `report` を結合したパスがローカル HTML です。サンプリング場面の戦術所見、練習課題、1.0倍速の証拠クリップを表示します。詳細版のショット監査、選手評価、3Dと Tactical Lab は Playground のスキル手順を参照してください。
+
+
+詳細版は同じ入力に `review_bundle` を追加します。指定するのは Playground の
+`temp/artifacts/runs/own-team-match-review/` 配下に作成した、対象試合の監査済みバンドルです。
+CLI は Antigravity の証跡、24本の元映像クリップ、12場面の3Dと Tactical Lab を照合し、
+新しいローカルレポートを生成します。バンドルの構成と表示手順は [Antigravity 自チーム分析ガイド](own-team-antigravity.md) を参照してください。
