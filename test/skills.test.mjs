@@ -184,6 +184,38 @@ test('own-team CLI follows the workspace skill updates and records the effective
   assert.deepEqual(output, ['Workspace version two']);
 });
 
+test('opponent scouting resolves the current skill and the whole video set', async t => {
+  const name = 'opponent-scouting-gameplan';
+  const { dir, file, scope } = playground(t, 'soccer-opponent', 'opponent_analysis_adk', 'enemyanalysis');
+  const sourceA = file('a.mp4', 'a');
+  const sourceB = 'https://app.veo.co/matches/test/';
+  const bundle = 'temp/artifacts/runs/opponent-scouting-gameplan/scouting';
+  const registration = { schema: 'opponent-scouting-bundle/v1', team_id: scope.team_id, opponent_id: 'rival',
+    game_id: 'report-1', sources: [{ game_id: 'match-a', video: sourceA }, { game_id: 'match-b', video: sourceB }] };
+  file(bundle + '/scouting_bundle.json', registration);
+  const prefix = '.agents/skills/opponent-scouting-gameplan/';
+  file(prefix + 'SKILL.md', 'Current opponent skill');
+  const entrypoint = file(prefix + 'scripts/finalize_scouting_report.py', '# current script');
+  const template = file(prefix + 'templates/scouting_cli_template.html', 'Current template');
+  file(prefix + 'cli-contract.json', { schema: name + '-cli/v1' });
+  const options = { playground: dir, team: scope.team_id, opponent: 'rival', videos: [sourceB.slice(0,-1), sourceA] };
+  const planned = planAnalysis(name, options);
+  assert.deepEqual(planned.gameIds, ['match-a', 'match-b']);
+  assert.equal(planned.args[0], realpathSync(entrypoint));
+  assert.ok(planned.args.includes(realpathSync(template)));
+  assert.equal(planned.skillRevision.definition_source, 'playground');
+  assert.throws(() => planAnalysis(name, { ...options, opponent: 'different' }), /No audited/);
+  assert.throws(() => planAnalysis(name, { ...options, videos: [sourceA] }), /No audited/);
+  assert.throws(() => planAnalysis(name, { ...options, videos: [sourceA, sourceA] }), /different match/);
+  const out = [];
+  const cli = [name, '--team-id', scope.team_id, '--opponent', 'rival', '--video', sourceB, '--video', sourceA, '--dry-run'];
+  assert.equal(await runAnalysisCommand('run', cli, {
+    env: { TACTIXCORE_PLAYGROUND: dir }, out: value => out.push(JSON.parse(value)), err: assert.fail
+  }), 0);
+  assert.equal(out[0].coverage, 'opponent-scouting');
+  assert.deepEqual(out[0].game_ids, planned.gameIds);
+});
+
 test('Antigravity uses the comprehensive runner for a scoped prepared bundle', t => {
   const skill = 'soccer-ownteam';
   const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');

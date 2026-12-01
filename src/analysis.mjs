@@ -24,25 +24,30 @@ function inside(root, candidate, kind) {
   return path;
 }
 
-export function ownTeamWorkspaceSkill(playground) {
+const workspaceSkills = {
+  'own-team-match-review': ['scripts/finalize_antigravity_review.py', 'templates/comprehensive_reference.html'],
+  'opponent-scouting-gameplan': ['scripts/finalize_scouting_report.py', 'templates/scouting_cli_template.html']
+};
+
+export function readWorkspaceSkill(playground, name) {
+  if (!Object.hasOwn(workspaceSkills, name)) return null;
   const root = realpathSync(playground);
-  const directory = join(root, '.agents', 'skills', 'own-team-match-review');
+  const directory = join(root, '.agents', 'skills', name);
   const definition = join(directory, 'SKILL.md');
   if (!existsSync(definition)) return null;
   const engine = inside(root, directory, 'dir');
-  if (engine !== directory) throw new Error('Unsafe own-team skill directory');
-  const contractPath = join(engine, 'cli-contract.json');
-  const template = join(engine, 'templates', 'comprehensive_reference.html');
+  if (engine !== directory) throw new Error('Unsafe workspace skill directory');
+  const contract = join(engine, 'cli-contract.json');
+  const [script, templateName] = workspaceSkills[name];
+  const template = join(engine, templateName);
   let entrypoint = null;
-  if (existsSync(contractPath)) {
-    const { data } = loadJson(inside(engine, contractPath, 'file'));
-    if (data?.schema !== 'own-team-match-review-cli/v1') throw new Error('Unsupported own-team skill CLI contract');
-    entrypoint = inside(engine, 'scripts/finalize_antigravity_review.py', 'file');
+  if (existsSync(contract)) {
+    const { data } = loadJson(inside(engine, contract, 'file'));
+    if (data?.schema !== name + '-cli/v1') throw new Error('Unsupported ' + name + ' CLI contract');
+    entrypoint = inside(engine, script, 'file');
   }
   return {
-    engine,
-    definition: inside(engine, definition, 'file'),
-    entrypoint,
+    engine, definition: inside(engine, definition, 'file'), entrypoint,
     template: existsSync(template) ? inside(engine, template, 'file') : null
   };
 }
@@ -216,7 +221,79 @@ function playerClips(data, inputRoots, scope) {
   };
 }
 
+function opponentVideoKey(source, root) {
+  const video = label(source, 4096);
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(video)) {
+    const url = new URL(supportedReviewUrl(video));
+    if (url.hostname === 'app.veo.co') url.pathname = url.pathname.replace(/\/$/, '');
+    return url.href;
+  }
+  const path = realpathSync(resolve(root, video));
+  if (extname(path).toLowerCase() !== '.mp4' || !statSync(path).isFile()) {
+    throw new Error('Opponent video must be a regular MP4 or supported HTTPS URL');
+  }
+  return path;
+}
+
+function planOpponentScouting(options) {
+  const name = 'opponent-scouting-gameplan';
+  if (options.input !== undefined || options.game !== undefined || options.runner !== undefined || options.sample !== undefined) {
+    throw new Error('Use 1–3 --video options with opponent-scouting-gameplan');
+  }
+  const root = realpathSync(options.playground);
+  const team = id(options.team);
+  const opponent = id(options.opponent);
+  const local = readWorkspaceSkill(root, name);
+  const packaged = fileURLToPath(new URL('../runtime/opponent-scouting-gameplan/', import.meta.url));
+  const entrypoint = local?.entrypoint ?? inside(packaged, 'scripts/finalize_scouting_report.py', 'file');
+  const template = local?.template ?? inside(packaged, 'templates/scouting_cli_template.html', 'file');
+  const definition = local?.definition ?? fileURLToPath(new URL('../skills/opponent-scouting-gameplan/SKILL.md', import.meta.url));
+  const sources = options.videos ?? [options.video];
+  if (sources.length < 1 || sources.length > 3) throw new Error('Provide 1–3 --video options');
+  const keys = new Set(sources.map(source => opponentVideoKey(source, process.cwd())));
+  if (keys.size !== sources.length) throw new Error('Each --video must identify a different match');
+  const reportParent = inside(root, 'temp/artifacts/runs/' + name, 'dir');
+  if (reportParent !== join(root, 'temp', 'artifacts', 'runs', name)) throw new Error('Unsafe report directory');
+  const bundles = options.reviewBundle === undefined
+    ? readdirSync(reportParent, { withFileTypes: true }).filter(item => item.isDirectory()).map(item => join(reportParent, item.name))
+    : [inside(reportParent, resolve(root, label(options.reviewBundle, 4096)), 'dir')];
+  const matches = [];
+  for (const bundle of bundles) {
+    if (!existsSync(join(bundle, 'scouting_bundle.json'))) continue;
+    try {
+      const { data, sha256 } = loadJson(inside(bundle, 'scouting_bundle.json', 'file'));
+      if (data?.schema !== 'opponent-scouting-bundle/v1' || data.team_id !== team || data.opponent_id !== opponent ||
+          !Array.isArray(data.sources) || data.sources.length !== keys.size) continue;
+      const registered = new Set(data.sources.map(row => opponentVideoKey(row.video, root)));
+      if (registered.size !== keys.size || [...registered].some(key => !keys.has(key))) continue;
+      const gameIds = data.sources.map(row => id(row.game_id));
+      if (new Set(gameIds).size !== gameIds.length) throw new Error('Duplicate game ID in scouting bundle');
+      matches.push({ bundle, sha256, game: id(data.game_id), gameIds });
+    } catch (error) {
+      if (options.reviewBundle !== undefined) throw error;
+    }
+  }
+  if (!matches.length) throw new Error('No audited scouting bundle matches this team, opponent, and video set');
+  if (matches.length > 1) throw new Error('Multiple scouting bundles match. Select one with --review-bundle');
+  const { bundle, sha256, game, gameIds } = matches[0];
+  const output = ':native-output:';
+  return {
+    skill: name, team, opponent, game, gameIds, root, runId: randomUUID(), engine: local?.entrypoint ? local.engine : packaged, python: 'python3',
+    runner: 'workspace-skill', reportParent, coverage: 'opponent-scouting',
+    args: [entrypoint, '--review-bundle', bundle, '--bundle-sha256', sha256,
+      '--reference-template', template, '--run-dir', output],
+    artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
+    manifestSha256: sha256, engineEntrypointSha256: fileSha256(entrypoint),
+    skillRevision: {
+      definition_source: local ? 'playground' : 'bundled', definition_sha256: fileSha256(definition),
+      entrypoint_source: local?.entrypoint ? 'playground' : 'bundled',
+      template_source: local?.template ? 'playground' : 'bundled', template_sha256: fileSha256(template)
+    }
+  };
+}
+
 export function planAnalysis(skill, options) {
+  if (skill === 'opponent-scouting-gameplan') return planOpponentScouting(options);
   if (!Object.hasOwn(analysisSkills, skill)) throw new Error('Unknown analysis skill');
   const [dir, module] = analysisSkills[skill];
   const root = realpathSync(options.playground);
@@ -244,7 +321,7 @@ export function planAnalysis(skill, options) {
       throw new Error('Set allow_antigravity_media to true for footage authorized to be sent to Antigravity');
     }
     const packaged = fileURLToPath(new URL('../runtime/own-team-match-review/', import.meta.url));
-    const local = comprehensive ? ownTeamWorkspaceSkill(root) : null;
+    const local = comprehensive ? readWorkspaceSkill(root, 'own-team-match-review') : null;
     const engine = local?.entrypoint ? local.engine : packaged;
     const template = comprehensive
       ? local?.template ?? inside(packaged, 'templates/comprehensive_reference.html', 'file')
@@ -341,7 +418,7 @@ export function planAnalysis(skill, options) {
 
 function startEngine(plan, env, traceparent, signal) {
   const allowed = ['PATH', 'HOME', 'LANG', 'TMPDIR'];
-  if (plan.runner !== 'antigravity') {
+  if (!plan.runner) {
     allowed.push('CLOUDSDK_CONFIG', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT',
       'GOOGLE_CLOUD_LOCATION', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'YOUTUBE_API_KEY');
   }
@@ -359,7 +436,7 @@ function startEngine(plan, env, traceparent, signal) {
     };
     const child = spawn(plan.python, plan.args, {
       cwd: plan.root, stdio: logFd !== null ? ['ignore', logFd, logFd] : 'ignore', signal, env: {
-        ...engineEnv, ...(plan.runner === 'antigravity' ? {} : { PYTHONPATH: pythonpath }), TRACEPARENT: traceparent, PYTHONDONTWRITEBYTECODE: '1'
+        ...engineEnv, ...(plan.runner ? {} : { PYTHONPATH: pythonpath }), TRACEPARENT: traceparent, PYTHONDONTWRITEBYTECODE: '1'
       }
     });
     const heartbeat = process.stderr?.isTTY ? setInterval(() => {
@@ -380,9 +457,9 @@ function startEngine(plan, env, traceparent, signal) {
 }
 
 function allocateGeneration(plan) {
-  if (plan.runner === 'antigravity') {
+  if (plan.runner) {
     let current = plan.root;
-    for (const component of ['temp', 'artifacts', 'runs', 'own-team-match-review']) {
+    for (const component of relative(plan.root, plan.reportParent).split(sep)) {
       current = join(current, component);
       try { mkdirSync(current, { mode: 0o700 }); }
       catch (cause) { if (cause.code !== 'EEXIST') throw cause; }
@@ -447,11 +524,12 @@ export async function executeAnalysis(plan, {
     for await (const chunk of createReadStream(evidencePath)) evidenceHash.update(chunk);
     const result = {
       schema: 1, status: 'completed', skill_id: plan.skill, skill_version: '1',
-      team_id: plan.team, game_ids: [plan.game], run_id: plan.runId, trace_id: trace.traceId,
+      team_id: plan.team, game_ids: plan.gameIds ?? [plan.game], run_id: plan.runId, trace_id: trace.traceId,
       manifest_sha256: plan.manifestSha256, engine_entrypoint_sha256: plan.engineEntrypointSha256,
       report: relative(plan.output, inside(plan.output, report, 'file')),
       evidence: relative(plan.output, evidencePath), evidence_sha256: evidenceHash.digest('hex'),
-      ...(plan.runner === 'antigravity' && { runner: plan.runner, coverage: plan.coverage }),
+      ...(plan.runner && { runner: plan.runner, coverage: plan.coverage }),
+      ...(plan.opponent && { opponent_id: plan.opponent }),
       ...(plan.skillRevision && { skill_revision: plan.skillRevision }),
       unverified: plan.runner === 'antigravity' ? ['Tactical interpretations need coach verification']
         : plan.skill === 'soccer-player' ? ['Engine-selected track identity needs coach verification'] : []
