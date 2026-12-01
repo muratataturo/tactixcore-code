@@ -1,6 +1,6 @@
 {
   "name": "tactixcore-code",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "description": "Bootstrap CLI for the TactixCore soccer analysis workspace",
   "type": "module",
@@ -15,7 +15,10 @@
     "src/*.mjs",
     "runtime/own-team-match-review/scripts/*.py",
     "runtime/own-team-match-review/templates/*.html",
+    "runtime/opponent-scouting-gameplan/scripts/*.py",
+    "runtime/opponent-scouting-gameplan/templates/*.html",
     "docs/analysis-inputs.md",
+    "docs/opponent-scouting-gameplan.md",
     "docs/own-team-antigravity.md",
     "skills/*/SKILL.md",
     "assets/mascot/*.png",

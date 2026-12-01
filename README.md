@@ -145,6 +145,15 @@ tactixcore-code run own-team-match-review --team-id TEAM_ID \
 MP4 パス、Veo URL、YouTube URL から対象の監査済み素材と試合 ID を参照して、`own-team-match-review` の9タブを生成します。抽出場面のレビューは `--sample --allow-antigravity-media` で開始できます。
 セットアップ、入力例、詳細版バンドル、ローカル表示までの手順は [Antigravity 自チーム分析ガイド](docs/own-team-antigravity.md) を参照してください。
 
+### 敵チーム分析の詳細レポート
+
+```sh
+tactixcore-code run opponent-scouting-gameplan --team-id TEAM_ID --opponent OPPONENT_ID \
+  --video "MATCH_1" --video "MATCH_2"
+```
+
+Playground の敵チーム分析スキルの監査済み素材から9タブを生成します。最新テンプレートの参照とバンドルの登録手順は [敵チーム分析ガイド](docs/opponent-scouting-gameplan.md) を参照してください。
+
 ## 公開情報の検索
 
 Pi の対話中は、例えば「JFAのU-18プレミアリーグ公式日程を検索して、公式ページを読んで」と依頼できます。Pi が `web_search` で出典候補を探し、`web_fetch` で公開ページの本文を確認します。検索に使った OpenRouter の使用量もセッションに記録します。

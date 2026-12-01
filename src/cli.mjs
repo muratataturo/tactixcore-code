@@ -16,6 +16,7 @@ const help = `Usage
   tactixcore-code skills list
   tactixcore-code sessions list | inspect SESSION_ID | path SESSION_ID
   tactixcore-code run own-team-match-review --team-id ID --video URL_OR_MP4 [--review-bundle DIR | --sample --allow-antigravity-media] [--dry-run]
+  tactixcore-code run opponent-scouting-gameplan --team-id ID --opponent ID --video SOURCE [--video SOURCE ...]
   tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--dry-run]
   tactixcore-code web-search --query PUBLIC_QUERY [--env-file PATH]
   tactixcore-code web-fetch --url PUBLIC_HTTPS_URL
