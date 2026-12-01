@@ -24,6 +24,33 @@ function inside(root, candidate, kind) {
   return path;
 }
 
+export function ownTeamWorkspaceSkill(playground) {
+  const root = realpathSync(playground);
+  const directory = join(root, '.agents', 'skills', 'own-team-match-review');
+  const definition = join(directory, 'SKILL.md');
+  if (!existsSync(definition)) return null;
+  const engine = inside(root, directory, 'dir');
+  if (engine !== directory) throw new Error('Unsafe own-team skill directory');
+  const contractPath = join(engine, 'cli-contract.json');
+  const template = join(engine, 'templates', 'comprehensive_reference.html');
+  let entrypoint = null;
+  if (existsSync(contractPath)) {
+    const { data } = loadJson(inside(engine, contractPath, 'file'));
+    if (data?.schema !== 'own-team-match-review-cli/v1') throw new Error('Unsupported own-team skill CLI contract');
+    entrypoint = inside(engine, 'scripts/finalize_antigravity_review.py', 'file');
+  }
+  return {
+    engine,
+    definition: inside(engine, definition, 'file'),
+    entrypoint,
+    template: existsSync(template) ? inside(engine, template, 'file') : null
+  };
+}
+
+function fileSha256(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
 function insideAny(roots, candidate, kind) {
   if (typeof candidate !== 'string' || !candidate.trim()) throw new Error('Invalid input path');
   for (const base of roots) {
@@ -216,7 +243,13 @@ export function planAnalysis(skill, options) {
     if (!comprehensive && data.allow_antigravity_media !== true) {
       throw new Error('Set allow_antigravity_media to true for footage authorized to be sent to Antigravity');
     }
-    const engine = fileURLToPath(new URL('../runtime/own-team-match-review/', import.meta.url));
+    const packaged = fileURLToPath(new URL('../runtime/own-team-match-review/', import.meta.url));
+    const local = comprehensive ? ownTeamWorkspaceSkill(root) : null;
+    const engine = local?.entrypoint ? local.engine : packaged;
+    const template = comprehensive
+      ? local?.template ?? inside(packaged, 'templates/comprehensive_reference.html', 'file')
+      : null;
+    const definition = local?.definition ?? fileURLToPath(new URL('../skills/own-team-match-review/SKILL.md', import.meta.url));
     let input = data.video;
     if (!direct) {
       const video = label(input, 2048);
@@ -224,10 +257,11 @@ export function planAnalysis(skill, options) {
     }
     const output = ':native-output:';
     const script = comprehensive ? 'finalize_antigravity_review.py' : 'antigravity_review.py';
-    const moduleFile = inside(engine, join('scripts', script), 'file');
+    const moduleFile = local?.entrypoint ?? inside(engine, join('scripts', script), 'file');
     const args = comprehensive
       ? ['--review-bundle', inside(inside(root, reportParent, 'dir'), resolve(root, label(data.review_bundle, 4096)), 'dir'),
-        '--team-id', team, '--game-id', game, '--source-ref', input, ...(direct ? ['--require-reference-layout'] : [])]
+        '--team-id', team, '--game-id', game, '--source-ref', input, '--reference-template', template,
+        ...(direct ? ['--require-reference-layout'] : [])]
       : ['--input', input, '--team-name', label(data.team_name), '--own-kit', label(data.own_kit),
         '--allow-antigravity-media'];
     return {
@@ -235,7 +269,16 @@ export function planAnalysis(skill, options) {
       runner: 'antigravity', reportParent, coverage: comprehensive ? 'comprehensive-review' : 'sampled-video',
       args: [moduleFile, ...args, '--run-dir', output],
       artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
-      manifestSha256: sha256, engineEntrypointSha256: createHash('sha256').update(readFileSync(moduleFile)).digest('hex')
+      manifestSha256: sha256, engineEntrypointSha256: fileSha256(moduleFile),
+      ...(comprehensive && {
+        skillRevision: {
+          definition_source: local ? 'playground' : 'bundled',
+          definition_sha256: fileSha256(definition),
+          entrypoint_source: local?.entrypoint ? 'playground' : 'bundled',
+          template_source: local?.template ? 'playground' : 'bundled',
+          template_sha256: fileSha256(template)
+        }
+      })
     };
   }
   if (options.runner !== undefined && options.runner !== 'adk') throw new Error('Unknown analysis runner');
@@ -409,6 +452,7 @@ export async function executeAnalysis(plan, {
       report: relative(plan.output, inside(plan.output, report, 'file')),
       evidence: relative(plan.output, evidencePath), evidence_sha256: evidenceHash.digest('hex'),
       ...(plan.runner === 'antigravity' && { runner: plan.runner, coverage: plan.coverage }),
+      ...(plan.skillRevision && { skill_revision: plan.skillRevision }),
       unverified: plan.runner === 'antigravity' ? ['Tactical interpretations need coach verification']
         : plan.skill === 'soccer-player' ? ['Engine-selected track identity needs coach verification'] : []
     };

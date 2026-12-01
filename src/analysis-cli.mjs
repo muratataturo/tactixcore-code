@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
-import { analysisSkills, executeAnalysis, planAnalysis } from './analysis.mjs';
+import { analysisSkills, executeAnalysis, ownTeamWorkspaceSkill, planAnalysis } from './analysis.mjs';
 
 const help = [
   'Usage: tactixcore-code run own-team-match-review --team-id ID --video URL_OR_MP4',
@@ -20,11 +20,19 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
       out(bundledSkills.join('\n'));
       return 0;
     }
-    if (args[0] === 'show' && args.length === 2 && bundledSkills.includes(args[1])) {
-      out(readBundledSkill(args[1]));
-      return 0;
+    if (args[0] === 'show' && bundledSkills.includes(args[1])) {
+      try {
+        const { values } = parseArgs({ args: args.slice(2), options: { playground: { type: 'string' } } });
+        const workspace = values.playground ?? env.TACTIXCORE_PLAYGROUND ?? process.cwd();
+        const local = args[1] === ownTeamSkill ? ownTeamWorkspaceSkill(workspace) : null;
+        out(local ? readFileSync(local.definition, 'utf8') : readBundledSkill(args[1]));
+        return 0;
+      } catch (error) {
+        err(error.message);
+        return 1;
+      }
     }
-    err('Usage: tactixcore-code skills list | show SKILL');
+    err('Usage: tactixcore-code skills list | show SKILL [--playground PATH]');
     return 2;
   }
   let values;
@@ -71,7 +79,8 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
       out(JSON.stringify({
         skill_id: plan.skill, team_id: plan.team, game_ids: [plan.game],
         run_id: plan.runId, ...(plan.runner && { runner: plan.runner, coverage: plan.coverage }), manifest_sha256: plan.manifestSha256,
-        engine_entrypoint_sha256: plan.engineEntrypointSha256, report_parent: plan.reportParent
+        engine_entrypoint_sha256: plan.engineEntrypointSha256, report_parent: plan.reportParent,
+        ...(plan.skillRevision && { skill_revision: plan.skillRevision })
       }));
       return 0;
     }

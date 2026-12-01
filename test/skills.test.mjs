@@ -150,6 +150,40 @@ test('own-team direct video selects the audited skill report without an input ma
   assert.equal(planAnalysis(skill, { ...options, video: source, reviewBundle: base }).game, scope.game_id);
 });
 
+test('own-team CLI follows the workspace skill updates and records the effective revision', async t => {
+  const skill = 'soccer-ownteam';
+  const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');
+  const video = 'https://app.veo.co/matches/example/';
+  file('temp/artifacts/runs/own-team-match-review/test/report_data.json', {
+    ...scope, schema: 'own-team-antigravity-full/v1', source: video
+  });
+  const options = { playground: dir, team: scope.team_id, video };
+  assert.equal(planAnalysis(skill, options).skillRevision.template_source, 'bundled');
+  const prefix = '.agents/skills/own-team-match-review/';
+  file(prefix + 'SKILL.md', 'Workspace version one');
+  const template = file(prefix + 'templates/comprehensive_reference.html', 'Template one');
+  const entrypoint = file(prefix + 'scripts/finalize_antigravity_review.py', '# entrypoint one');
+  file(prefix + 'cli-contract.json', { schema: 'own-team-match-review-cli/v1' });
+  const before = planAnalysis(skill, options);
+  assert.equal(before.args[0], realpathSync(entrypoint));
+  assert.ok(before.args.includes(realpathSync(template)));
+  assert.deepEqual([before.skillRevision.definition_source, before.skillRevision.entrypoint_source,
+    before.skillRevision.template_source], ['playground', 'playground', 'playground']);
+
+  file(prefix + 'SKILL.md', 'Workspace version two');
+  file(prefix + 'templates/comprehensive_reference.html', 'Template two');
+  file(prefix + 'scripts/finalize_antigravity_review.py', '# entrypoint two');
+  const after = planAnalysis(skill, options);
+  assert.notEqual(after.skillRevision.definition_sha256, before.skillRevision.definition_sha256);
+  assert.notEqual(after.skillRevision.template_sha256, before.skillRevision.template_sha256);
+  assert.notEqual(after.engineEntrypointSha256, before.engineEntrypointSha256);
+  const output = [];
+  assert.equal(await runAnalysisCommand('skills', ['show', 'own-team-match-review', '--playground', dir], {
+    env: {}, out: value => output.push(value), err: assert.fail
+  }), 0);
+  assert.deepEqual(output, ['Workspace version two']);
+});
+
 test('Antigravity uses the comprehensive runner for a scoped prepared bundle', t => {
   const skill = 'soccer-ownteam';
   const { dir, file, scope } = playground(t, skill, 'ownteam_analysis_adk', 'ownanalysis');
