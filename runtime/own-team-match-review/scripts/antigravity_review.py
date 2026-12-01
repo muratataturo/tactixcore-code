@@ -162,29 +162,80 @@ def clock(seconds):
     return f"{int(minutes):02d}:{seconds:06.3f}"
 
 
+def clip_time(scene):
+    return clock(scene["start_sec"])
+
+
+def clip_button(scene):
+    return (
+        f'<button class="match-chip" type="button" data-clip="{html.escape(scene["id"])}">'
+        f'{clip_time(scene)} の映像</button>'
+    )
+
+
+def finding(scene, *, summary=False):
+    category = scene["category"]
+    observation = html.escape(scene["observation"])
+    label = f'<span class="badge {category}">{CATEGORIES[category]}</span>'
+    if summary:
+        first_sentence = scene["observation"].partition("。")[0]
+        excerpt = html.escape(first_sentence if len(first_sentence) <= 110 else first_sentence[:109] + "…")
+        return f'<div class="line-item">{label}<div><p class="card-body">{excerpt}</p>{clip_button(scene)}</div></div>'
+    interpretation = html.escape(scene["interpretation"])
+    return (
+        f'<article class="card"><div class="meta">{label}<span>元映像 {clip_time(scene)}</span></div>'
+        f'<h3>{observation}</h3><p class="card-body">{interpretation}</p>'
+        f'<div class="actions">{clip_button(scene)}</div></article>'
+    )
+
+
+def clip_row(scene, *, current):
+    ident = html.escape(scene["id"])
+    image = html.escape(scene["image"])
+    observation = html.escape(scene["observation"])
+    return (
+        f'<button class="clip-row" type="button" data-clip="{ident}" aria-current="{str(current).lower()}"'
+        f' data-video="clips/{ident}.mp4" data-poster="thumbs/{ident}.jpg" data-image="{image}"'
+        f' data-time="{clip_time(scene)}"><img src="thumbs/{ident}.jpg" alt="" loading="lazy">'
+        f'<span><span class="meta">{clip_time(scene)} · {CATEGORIES[scene["category"]]}</span>'
+        f'<span class="observation">{observation}</span></span></button>'
+    )
+
+
 def render(args, evidence):
-    escape = html.escape
-    cards = []
-    for row in evidence["scenes"]:
-        scene_id = row["id"]
-        time = " – ".join(map(clock, (row["start_sec"], row["start_sec"] + row["duration_sec"])))
-        cards.append(f"""
-        <article id="{scene_id}">
-          <p class="scene-meta">{CATEGORIES[row["category"]]} / {time}</p>
-          <h2>{escape(row["observation"])}</h2>
-          <video controls preload="metadata" src="clips/{scene_id}.mp4" poster="thumbs/{scene_id}.jpg"
-                 aria-label="{time} の証拠クリップ"></video>
-          <h3>戦術解釈</h3><p>{escape(row["interpretation"])}</p>
-          <a href="{row["image"]}">解析に使用した3フレーム</a>
-        </article>""")
-    practice = [
-        f'<li><a href="#{row["id"]}">{clock(row["start_sec"])}</a> {escape(row["practice"])}</li>'
-        for row in evidence["scenes"] if row["practice"].strip()
+    scenes = evidence["scenes"]
+    strengths = [row for row in scenes if row["category"] == "strength"]
+    issues = [row for row in scenes if row["category"] == "issue"]
+    assessed = strengths + issues
+    highlights = assessed[:3] or [scenes[index] for index in sorted({0, len(scenes) // 2, len(scenes) - 1})]
+    first = highlights[0]
+    summary = (
+        f'調べた場面から、自チームの強み {len(strengths)} 件、課題 {len(issues)} 件を抽出しました。'
+        if assessed else '自チームへの帰属を確認できた場面がないため、映像で観察できる内容を表示しています。'
+    )
+    practice_rows = [
+        f'<li>{html.escape(row["practice"])} {clip_button(row)}</li>'
+        for row in scenes if row["practice"].strip()
     ][:3]
-    coverage = f'{len(cards)}場面 / {len(cards) * 3}フレーム / 映像の長さ {clock(evidence["duration_sec"])}'
+    practice = (
+        '<ol class="timeline">' + "".join(practice_rows) + '</ol>'
+        if practice_rows else '<p class="card-body">自チームへの帰属を確認できた場面から練習課題を設定できます。</p>'
+    )
+    empty = '<p class="card-body">抽出場面から自チームへ帰属できる所見は確認できませんでした。</p>'
     template = Template((HERE.parent / "templates/antigravity_review.html").read_text(encoding="utf-8"))
-    page = template.substitute(team=escape(args.team_name), kit=escape(args.own_kit), coverage=coverage,
-                               scenes="\n".join(cards), practice="\n".join(practice) or "<li>要レビューの場面を確認してください。</li>")
+    page = template.substitute(
+        team=html.escape(args.team_name), kit=html.escape(args.own_kit),
+        count=len(scenes), frames=3 * len(scenes), unclear=len(scenes) - len(assessed),
+        duration=clock(evidence["duration_sec"]), summary=summary,
+        chips="".join(clip_button(row) for row in highlights),
+        highlights="".join(finding(row, summary=True) for row in highlights),
+        strengths="".join(finding(row, summary=True) for row in strengths[:3]) or empty,
+        issues="".join(finding(row, summary=True) for row in issues[:3]) or empty,
+        findings="".join(finding(row) for row in scenes), practice=practice,
+        first_id=html.escape(first["id"]), first_time=clip_time(first),
+        first_image=html.escape(first["image"]), first_observation=html.escape(first["observation"]),
+        clip_list="".join(clip_row(row, current=row is first) for row in scenes),
+    )
     (args.run_dir / "index.html").write_text(page, encoding="utf-8")
 
 

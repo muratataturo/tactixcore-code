@@ -1,6 +1,6 @@
 {
   "name": "tactixcore-code",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "description": "Bootstrap CLI for the TactixCore soccer analysis workspace",
   "type": "module",

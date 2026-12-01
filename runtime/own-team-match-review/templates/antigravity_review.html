@@ -1,44 +1,205 @@
 <!doctype html>
 <html lang="ja">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <title>$team | 自チーム試合レビュー</title>
 <style>
-:root { color-scheme: light; font: 16px/1.6 Geist, system-ui, sans-serif; color: #17231c; background: #f1f4ef; }
+:root {
+  color-scheme: light;
+  --bg: #f6f7f5; --surface: #fff; --soft: #f1f3ef; --border: #e2e6df;
+  --text: #171c19; --text-2: #47524b; --muted: #626f65;
+  --green: #205d43; --green-bg: #eaf3ee; --green-border: #bfd8ca;
+  --amber: #925322; --amber-bg: #fbf3eb; --amber-border: #ebd0b6;
+  --red: #b83227; --red-bg: #fdf0ee; --red-border: #f1c4bf;
+}
 * { box-sizing: border-box; }
-body { margin: 0; }
-header { background: #173e30; color: #fff; padding: 2.5rem max(1.2rem, calc((100vw - 66rem) / 2)); }
-header p, h1 { margin: 0; }
-h1 { font-size: clamp(1.9rem, 5vw, 3rem); font-weight: 600; margin: .25rem 0; }
-nav { background: #fff; padding: .85rem max(1.2rem, calc((100vw - 66rem) / 2)); display: flex; gap: 1.5rem; border-bottom: 1px solid #d3ddd3; }
-a { color: #205d43; }
-main { width: min(66rem, calc(100% - 2.4rem)); margin: 2rem auto 4rem; }
-section { margin-bottom: 2.5rem; scroll-margin-top: 1rem; }
-section > h2 { font-size: 1.4rem; font-weight: 600; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 1rem; }
-article { background: #fff; padding: 1.25rem; border: 1px solid #d3ddd3; border-radius: .7rem; }
-article h2 { font-size: 1.12rem; font-weight: 600; margin: .5rem 0 1rem; }
-article h3 { font-size: .9rem; color: #205d43; margin-bottom: .25rem; }
-article h3 + p { margin-top: 0; }
-.scene-meta { color: #925322; margin: 0; font-size: .88rem; }
-video { width: 100%; display: block; background: #10251d; border-radius: .35rem; }
-li { margin-bottom: .65rem; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13.5px/1.65 Inter, "Noto Sans JP", system-ui, sans-serif; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+a { color: var(--green); }
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+button:focus-visible, a:focus-visible, summary:focus-visible, video:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+.topbar { position: sticky; top: 0; z-index: 3; background: rgba(255, 255, 255, .95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.topbar-in, .tabbar-in, .wrap { max-width: 1360px; margin-inline: auto; padding-inline: 24px; }
+.topbar-in, .brand, .top-actions, .hero-strip, .actions, .meta { display: flex; align-items: center; gap: 8px; }
+.topbar-in { justify-content: space-between; min-height: 54px; padding-block: 10px; }
+.brand { font-weight: 600; }
+.brand-mark { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: var(--green); color: white; font-size: 11px; }
+.brand-sub { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+.tabbar-in { display: flex; overflow: auto; gap: 4px; scrollbar-width: none; }
+.tab-btn { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 10px 13px; color: var(--text-2); }
+.tab-btn[aria-selected="true"] { border-color: var(--green); color: var(--text); font-weight: 600; }
+.tab-cnt { border-radius: 20px; background: var(--soft); padding: 0 6px; color: var(--muted); font-size: 11px; }
+.wrap { padding-block: 20px 64px; }
+.hero, .card, details { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.hero { padding: 18px 22px; margin-bottom: 18px; }
+.hero-eyebrow, .card-label { font-size: 11.5px; color: var(--muted); }
+.hero h1 { font-size: 20px; font-weight: 600; margin: 3px 0 6px; overflow-wrap: anywhere; }
+.hero-sub { color: var(--text-2); margin-bottom: 12px; }
+.hero-strip, .actions { flex-wrap: wrap; }
+.btn, .pill-tag, .match-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); font-size: 12px; }
+.btn:hover, .match-chip:hover, .clip-row:hover { border-color: var(--green); }
+.btn-primary { background: var(--green); border-color: var(--green); color: white; }
+.pill-tag, .match-chip { background: var(--soft); color: var(--text-2); }
+.score-pill { padding: 6px 14px; border-radius: 8px; background: #16241d; color: white; font-size: 12px; }
+.grid-2, .grid-2-eq, .studio { display: grid; gap: 16px; margin-bottom: 16px; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+.grid-2-eq { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.studio { grid-template-columns: minmax(0, 1fr) minmax(0, 330px); align-items: start; }
+.card { padding: 18px 20px; min-width: 0; }
+.card-label { font-weight: 600; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 4px; }
+.card h2, .section-title { font-size: 15.5px; font-weight: 600; margin-bottom: 12px; }
+.card h3 { font-size: 13.5px; font-weight: 600; }
+.card-body { color: var(--text-2); overflow-wrap: anywhere; }
+.home-summary { display: flex; flex-direction: column; justify-content: space-between; }
+.line-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.line-item:last-child { border-bottom: 0; }
+.line-item .match-chip { margin-top: 5px; }
+.actions { margin-top: 14px; }
+.badge { display: inline-flex; width: max-content; align-items: center; padding: 1px 8px; border: 1px solid var(--amber-border); border-radius: 5px; background: var(--amber-bg); color: var(--amber); font-size: 11.5px; font-weight: 500; }
+.badge.strength { border-color: var(--green-border); background: var(--green-bg); color: var(--green); }
+.badge.issue { border-color: var(--red-border); background: var(--red-bg); color: var(--red); }
+.evidence-preview { display: block; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--green); border-radius: 7px; position: relative; background: #1c4b34; }
+.evidence-preview img, video { display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #183c2d; }
+.evidence-preview img { height: auto; aspect-ratio: 105/68; }
+.evidence-preview .btn { position: absolute; bottom: 12px; left: 12px; }
+.caption { color: var(--muted); margin-top: 8px; font-size: 12px; }
+details { padding: 12px 16px; }
+summary { cursor: pointer; font-weight: 600; }
+details .card-body { padding: 10px 0 0; }
+.clip-list { display: grid; gap: 6px; max-height: 620px; overflow-y: auto; }
+.clip-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; padding: 6px; align-items: center; text-align: left; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+.clip-row[aria-current="true"] { background: var(--green-bg); border-color: var(--green); }
+.clip-row img { width: 84px; aspect-ratio: 16/9; border-radius: 4px; object-fit: cover; }
+.meta { color: var(--muted); font-size: 11.5px; flex-wrap: wrap; }
+.timeline { padding-left: 20px; color: var(--text-2); }
+.timeline li + li { margin-top: 10px; }
+@media (max-width: 900px) {
+  .grid-2, .grid-2-eq, .studio { grid-template-columns: minmax(0, 1fr); }
+  .clip-list { max-height: 360px; }
+}
+@media (max-width: 580px) {
+  .topbar-in, .tabbar-in, .wrap { padding-inline: 14px; }
+  .top-actions { display: none; }
+  .hero, .card { padding: 14px; }
+  .brand-sub { font-size: 12px; }
+}
 </style>
-<header>
-  <p>自チーム試合レビュー</p>
-  <h1>$team</h1>
-  <p>自チーム識別　$kit</p>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">TC</span><span>OWN TEAM REVIEW</span><span class="brand-sub">/ $team</span></div>
+    <div class="top-actions"><span class="pill-tag">動画サンプル</span><button class="btn btn-primary" data-tab-target="clips">動画を見る</button></div>
+  </div>
+  <nav class="tabbar-in" aria-label="レポート" role="tablist">
+    <button class="tab-btn" id="tab-home" role="tab" aria-controls="home" aria-selected="true">ホーム</button>
+    <button class="tab-btn" id="tab-findings" role="tab" aria-controls="findings" aria-selected="false" tabindex="-1">戦術と所見 <span class="tab-cnt">$count</span></button>
+    <button class="tab-btn" id="tab-practice" role="tab" aria-controls="practice" aria-selected="false" tabindex="-1">練習課題</button>
+    <button class="tab-btn" id="tab-clips" role="tab" aria-controls="clips" aria-selected="false" tabindex="-1">根拠クリップ <span class="tab-cnt">$count</span></button>
+  </nav>
 </header>
-<nav aria-label="レポート"><a href="#coverage">対象範囲</a><a href="#scenes">戦術とクリップ</a><a href="#practice">練習課題</a></nav>
-<main>
-  <section id="coverage">
-    <h2>対象範囲</h2>
-    <p>$coverage</p>
-    <p>一定間隔の画像を Antigravity CLI（Gemini 4 Neon Low）で評価したサンプルレビューです。時刻は元映像の経過時間です。戦術解釈を判断する際は元のクリップを確認してください。</p>
-    <p>全ショット監査と xG・xA、11ポジション評価と成長シート、3D復元と Tactical Lab は未実施です。</p>
+<main class="wrap">
+  <section class="hero">
+    <p class="hero-eyebrow">自チーム試合レビュー</p>
+    <h1>$team の試合を振り返る</h1>
+    <p class="hero-sub">$summary</p>
+    <div class="hero-strip"><span class="score-pill">$count 場面 / 元映像 $duration</span>$chips</div>
   </section>
-  <section id="scenes"><h2>戦術とクリップ</h2><div class="grid">$scenes</div></section>
-  <section id="practice"><h2>練習課題</h2><ol>$practice</ol></section>
+  <section id="home" role="tabpanel" aria-labelledby="tab-home">
+    <div class="grid-2">
+      <section class="card home-summary">
+        <div><p class="card-label">Match review</p><h2>30秒で把握する試合の観察</h2>$highlights</div>
+        <div class="actions">
+          <button class="btn btn-primary" data-tab-target="clips">根拠クリップを見る</button>
+          <button class="btn" data-tab-target="findings">全場面の所見</button>
+          <button class="btn" data-tab-target="practice">練習課題</button>
+        </div>
+      </section>
+      <section class="card">
+        <p class="card-label">Match footage</p><h2>映像で確認する</h2>
+        <button class="evidence-preview" type="button" data-clip="$first_id">
+          <img src="thumbs/$first_id.jpg" alt="代表クリップの試合映像" width="640" height="360">
+          <span class="btn btn-primary">クリップを開く · $first_time</span>
+        </button>
+        <p class="caption">元映像の時刻 $first_time / 原速再生</p>
+      </section>
+    </div>
+    <div class="grid-2-eq">
+      <section class="card"><h2>自チームの強み</h2>$strengths</section>
+      <section class="card"><h2>自チームの課題</h2>$issues</section>
+    </div>
+    <details id="coverage">
+      <summary>分析範囲と元映像の内訳</summary>
+      <p class="card-body">$count 場面 / $frames フレーム / $unclear 場面が判定保留。自チームの識別情報は「$kit」です。</p>
+      <p class="card-body">時刻は元映像の開始からの経過時間です。全ショット監査、xG・xA、ポジション評価、3D と Tactical Lab は未実施です。</p>
+    </details>
+  </section>
+  <section id="findings" role="tabpanel" aria-labelledby="tab-findings" hidden>
+    <h2 class="section-title">映像から確認した場面</h2><div class="grid-2-eq">$findings</div>
+  </section>
+  <section id="practice" role="tabpanel" aria-labelledby="tab-practice" hidden>
+    <div class="card"><h2>練習で確認すること</h2>$practice</div>
+  </section>
+  <section id="clips" role="tabpanel" aria-labelledby="tab-clips" hidden>
+    <div class="studio">
+      <div class="card">
+        <h2 id="clip-heading">根拠クリップ · $first_time</h2>
+        <video id="video" controls preload="none" src="clips/$first_id.mp4" poster="thumbs/$first_id.jpg" aria-labelledby="clip-heading"></video>
+        <div class="actions"><a id="frame-source" href="$first_image">解析に使った3フレーム</a></div>
+        <p class="card-body" id="clip-observation">$first_observation</p>
+      </div>
+      <div class="card"><h2>クリップ一覧</h2><div class="clip-list">$clip_list</div></div>
+    </div>
+  </section>
 </main>
+<script>
+const tabs = [...document.querySelectorAll('[role=tab]')];
+const clips = [...document.querySelectorAll('.clip-row')];
+const video = document.querySelector('#video');
+function showTab(id, moveFocus = false) {
+  const active = tabs.find(tab => tab.getAttribute('aria-controls') === id);
+  if (!active) return;
+  for (const tab of tabs) {
+    const selected = tab === active;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
+  }
+  if (id !== 'clips') video.pause();
+  if (moveFocus) active.focus();
+  window.scrollTo(0, 0);
+}
+function selectClip(id) {
+  const row = clips.find(clip => clip.dataset.clip === id);
+  if (!row) return;
+  showTab('clips');
+  for (const clip of clips) clip.setAttribute('aria-current', String(clip === row));
+  if (video.getAttribute('src') !== row.dataset.video) {
+    video.poster = row.dataset.poster;
+    video.src = row.dataset.video;
+  }
+  document.querySelector('#clip-heading').textContent = '根拠クリップ · ' + row.dataset.time;
+  document.querySelector('#clip-observation').textContent = row.querySelector('.observation').textContent;
+  document.querySelector('#frame-source').href = row.dataset.image;
+  video.focus();
+}
+document.addEventListener('click', event => {
+  const action = event.target.closest('button');
+  if (!action) return;
+  if (action.dataset.clip) selectClip(action.dataset.clip);
+  else if (action.dataset.tabTarget) showTab(action.dataset.tabTarget, true);
+  else if (tabs.includes(action)) showTab(action.getAttribute('aria-controls'));
+});
+document.querySelector('[role=tablist]').addEventListener('keydown', event => {
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  const keys = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+  if (!Object.hasOwn(keys, event.key)) return;
+  event.preventDefault();
+  showTab(tabs[keys[event.key]].getAttribute('aria-controls'), true);
+});
+</script>
+</body>
 </html>
