@@ -9,6 +9,7 @@ Node.js 22.19 以上と npm を用意し、このリポジトリのルートで�
 ```sh
 npm ci --ignore-scripts
 node bin/tactixcore-code.mjs --help
+node bin/tactixcore-code.mjs capabilities
 ```
 
 どのディレクトリからでも `tactixcore-code` で起動するには、同じリポジトリのルートで次を実行します。アップデート時も同じコマンドで最新版を再インストールできます。
@@ -175,6 +176,22 @@ tactixcore-code improve scan --playground "$TACTIXCORE_PLAYGROUND" --observation
 ```
 
 `scan` は確認済みの構造化観察から候補を保存します。異なる3回以上のトレースで同じ所見が確認された場合に、組み込み Skill の更新案か根拠点検 Skill の新規案を出します。独立評価と昇格は今後の作業です。既存ランナーの STOP は `status` に表示し、CLI はランナーを起動・再開しません。 [観察の形式](docs/analysis-inputs.md#改善候補の観察入力)
+
+### 改善候補をレビューに渡す
+
+0.10.0 から、`scan` の `candidate_id` を使って候補の要約を取り出せます。
+OpenRouter の設定やモデル呼び出しは不要です。
+
+```sh
+tactixcore-code capabilities
+tactixcore-code improve export --playground "$TACTIXCORE_PLAYGROUND" --candidate "$CANDIDATE_ID"
+```
+
+出力は `soccer-skill-candidate/v1` の JSON 1件です。記録した所見、Skill の版と
+候補の内容が一致するかをローカルで再検査し、照合用のハッシュと根拠数などを渡します。
+動画、観察メモ、Skill 本文、個別の trace ID は送りません。
+[出力項目と再試行手順](docs/analysis-inputs.md#改善候補の受け渡し) ·
+[Soccer Harness Router](https://github.com/muratataturo/soccer-harnessrouter)
 
 ## 開発時の確認
 

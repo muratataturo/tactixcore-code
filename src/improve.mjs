@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { bundledSkills, readBundledSkill } from './analysis-cli.mjs';
 
 const rules = {
@@ -14,12 +14,19 @@ const rules = {
 };
 const hash = value => createHash('sha256').update(value).digest('hex');
 const traceIdPattern = /^[0-9a-f]{32}$/;
+export const candidateSchema = 'soccer-skill-candidate/v1';
+export const improveUsage = [
+  'tactixcore-code improve status [--playground PATH]',
+  'tactixcore-code improve scan --observations FILE [--playground PATH]',
+  'tactixcore-code improve export --candidate ID [--playground PATH]'
+].join('\n  ');
 
 export function collectCandidates(observations) {
   if (!Array.isArray(observations) || observations.length > 500) throw new Error('Invalid observations');
   const groups = new Map();
   for (const observation of observations) {
-    if (!observation || !Object.hasOwn(rules, observation.kind) || !traceIdPattern.test(observation.trace_id)
+    if (typeof observation?.kind !== 'string' || !Object.hasOwn(rules, observation.kind)
+      || typeof observation.trace_id !== 'string' || !traceIdPattern.test(observation.trace_id)
       || observation.reviewed !== true) throw new Error('Invalid reviewed observation');
     const [skill] = rules[observation.kind];
     if (observation.skill_id !== skill) throw new Error('Observation scope mismatch');
@@ -45,17 +52,64 @@ export function collectCandidates(observations) {
   });
 }
 
-export function runImproveCommand(args, { env, out, err }) {
-  const usage = 'Usage: tactixcore-code improve status | scan --playground PATH [--observations FILE]';
+function readJson(path, limit) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const { values, positionals } = parseArgs({
-      args, allowPositionals: true, options: { playground: { type: 'string' }, observations: { type: 'string' } }
-    });
-    const [action] = positionals;
-    if (positionals.length !== 1 || !['status', 'scan'].includes(action)) {
-      err(usage);
-      return 2;
+    const before = fstatSync(fd);
+    if (!before.isFile() || before.nlink !== 1 || before.size > limit) throw new Error('Invalid input');
+    const bytes = Buffer.alloc(before.size + 1);
+    let size = 0;
+    while (size < bytes.length) {
+      const n = readSync(fd, bytes, size, bytes.length - size, null);
+      if (!n) break;
+      size += n;
     }
+    const after = fstatSync(fd);
+    if (size !== before.size || after.size !== size || before.mtimeMs !== after.mtimeMs
+      || before.ctimeMs !== after.ctimeMs) throw new Error('Input changed');
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)));
+  } finally { closeSync(fd); }
+}
+
+// Rebuild from the distinct reviewed references and the currently installed Skill.
+// A matching filename alone cannot prove the saved proposal is still current.
+function loadCandidate(directory, id) {
+  if (realpathSync(directory) !== directory) throw new Error('Unexpected proposal directory');
+  const saved = readJson(join(directory, id + '.json'), 256 * 1024);
+  if (typeof saved.kind !== 'string' || !Object.hasOwn(rules, saved.kind)
+    || !Array.isArray(saved.source_trace_ids) || saved.source_trace_ids.length > 500) throw new Error('Invalid proposal');
+  const [candidate] = collectCandidates(saved.source_trace_ids.map(trace_id => ({
+    kind: saved.kind, skill_id: rules[saved.kind][0], trace_id, reviewed: true
+  })));
+  if (candidate?.candidate_id !== id || !isDeepStrictEqual(saved, candidate)) throw new Error('Stale proposal');
+  return candidate;
+}
+
+function exportCandidate(candidate) {
+  const { candidate_id, kind, skill, mode, baseline_sha256, skill_sha256, status } = candidate;
+  return { schema: candidateSchema, candidate_id, kind, skill, mode, baseline_sha256, skill_sha256,
+    evidence_count: candidate.source_trace_ids.length, status };
+}
+
+export function runImproveCommand(args, { env, out, err }) {
+  const usage = 'Usage: ' + improveUsage;
+  if (args.length === 1 && args[0] === '--help') { out(usage); return 0; }
+  let values, positionals;
+  try {
+    const parsed = parseArgs({ args, allowPositionals: true, tokens: true,
+      options: { playground: { type: 'string' }, observations: { type: 'string' }, candidate: { type: 'string' } } });
+    ({ values, positionals } = parsed);
+    if (parsed.tokens.filter(token => token.kind === 'option').length !== Object.keys(values).length) throw new Error();
+  } catch { err(usage); return 2; }
+  const [action] = positionals;
+  if (positionals.length !== 1 || !['status', 'scan', 'export'].includes(action)
+    || (action === 'scan') !== (values.observations !== undefined) || values.observations === ''
+    || (action === 'export') !== (values.candidate !== undefined)
+    || (action === 'export' && !/^[0-9a-f]{64}$/.test(values.candidate))) {
+    err(usage);
+    return 2;
+  }
+  try {
     const root = realpathSync(values.playground ?? env.TACTIXCORE_PLAYGROUND);
     const state = join(root, '.local', 'autonomy');
     if (realpathSync(state) !== state) throw new Error('Unexpected managed state directory');
@@ -64,11 +118,13 @@ export function runImproveCommand(args, { env, out, err }) {
       out(JSON.stringify({ stopped, runner: 'playground autonomy.py', scheduled_by_this_cli: false }));
       return 0;
     }
-    const input = realpathSync(values.observations);
-    if (statSync(input).size > 128 * 1024) throw new Error('Observations too large');
-    const candidates = collectCandidates(JSON.parse(readFileSync(input, 'utf8')));
+    const directory = join(state, 'tactixcore-code-candidates');
+    if (action === 'export') {
+      out(JSON.stringify(exportCandidate(loadCandidate(directory, values.candidate))));
+      return 0;
+    }
+    const candidates = collectCandidates(readJson(realpathSync(values.observations), 128 * 1024));
     if (candidates.length) {
-      const directory = join(state, 'tactixcore-code-candidates');
       try { mkdirSync(directory, { mode: 0o700 }); }
       catch (cause) { if (cause.code !== 'EEXIST') throw cause; }
       if (realpathSync(directory) !== directory) throw new Error('Unexpected proposal directory');
@@ -78,6 +134,7 @@ export function runImproveCommand(args, { env, out, err }) {
           writeFileSync(file, JSON.stringify(candidate, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
         } catch (cause) {
           if (cause.code !== 'EEXIST') throw cause;
+          loadCandidate(directory, candidate.candidate_id);
         }
       }
     }
@@ -87,7 +144,8 @@ export function runImproveCommand(args, { env, out, err }) {
     }));
     return 0;
   } catch {
-    err('Improvement scan failed. Check managed state and reviewed observations.');
+    err(action === 'export' ? 'Candidate unavailable or out of date. Check the ID and rescan reviewed observations.'
+      : 'Improvement scan failed. Check managed state, stored candidates and reviewed observations.');
     return 1;
   }
 }
