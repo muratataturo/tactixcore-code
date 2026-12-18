@@ -1,0 +1,129 @@
+import { $, h, button, tool, empty } from './render.mjs';
+import { filesPanel, changesPanel, analysisPanel } from './panels.mjs';
+import { pitchPanel } from './pitch.mjs';
+import { releaseVideo } from './media.mjs';
+import { comparePanel } from './compare.mjs';
+import { icon } from './icons.mjs';
+
+const tabs = [
+  ['pitch', 'ピッチ', 'pitch', pitchPanel],
+  ['files', 'ファイル', 'folder', filesPanel],
+  ['changes', '変更', 'diff', changesPanel],
+  ['analysis', '分析', 'chart', analysisPanel]
+];
+
+export function inspector(ctx) {
+  const states = new Map();
+  let ticket = 0;
+  function current() {
+    const t = ctx.thread();
+    if (!states.has(t.id)) {
+      const pending = t.changes.find(c => c.status === 'pending');
+      states.set(t.id, { tab: pending ? 'changes' : t.match ? 'pitch' : 'files', change: pending?.id, zoom: false,
+        half: 0, focus: null, directory: '', filter: '', plan: {}, part: 'report' });
+    }
+    return states.get(t.id);
+  }
+  function navigation() {
+    const pending = ctx.thread().changes.filter(c => c.status === 'pending').length;
+    $('tabs').replaceChildren(...tabs.map(([key, label, symbol]) => h('button', {
+      class: 'tab', onclick: () => open(key), 'aria-pressed': current().tab === key
+    }, icon(symbol), label, key === 'changes' && pending > 0 && h('span', 'counter', pending))),
+    h('span', 'push'), tool('パネルを閉じる', 'close', ctx.hidePanel, 'tool'));
+  }
+  async function draw(preserve = false) {
+    const state = current();
+    const turn = ++ticket;
+    const view = $('panel');
+    const scroll = preserve ? view.scrollTop : 0;
+    navigation();
+    const delayed = setTimeout(() => {
+      if (turn === ticket) view.replaceChildren(h('div', 'pending-load', '読み込み中…'));
+    }, 170);
+    try {
+      for (const item of states.values()) {
+        if (item !== state || state.tab !== 'pitch') item.video?.player.pause();
+      }
+      const render = state.tab === 'compare' ? comparePanel : tabs.find(([key]) => key === state.tab)[3];
+      const content = await render(ctx, state, draw);
+      if (turn !== ticket || state !== current()) return;
+      view.replaceChildren(content);
+      view.scrollTop = scroll;
+    } catch (error) {
+      if (turn !== ticket) return;
+      view.replaceChildren(empty('表示できません', error.display ?? '作業領域を確認してください。',
+        button('一覧に戻る', 'back', () => {
+          Object.assign(state, { file: null, directory: '', filter: '', offset: 0, change: null, gitPath: null, report: null,
+            reviews: false, candidate: null });
+          draw();
+        })));
+    } finally { clearTimeout(delayed); }
+  }
+  function open(key, extra = {}) {
+    const state = current();
+    if (key === 'changes') {
+      state.change = state.gitPath = state.candidate = null;
+      state.reviews = false;
+    }
+    if (key === 'analysis') state.report = null;
+    Object.assign(state, { tab: key }, extra);
+    ctx.showPanel();
+    return draw();
+  }
+  function invalidate(previous, next) {
+    const state = current();
+    if (previous.matchKey !== next.matchKey) {
+      releaseVideo(state);
+      Object.assign(state, { half: 0, focus: null, player: '', zoom: false, curve: false });
+    }
+    if (state.file && state.draft === undefined) {
+      const file = state.file;
+      if (next.changes.some(c => c.path === file.path && ['applied', 'reverted'].includes(c.status)
+        && !previous.changes.some(p => p.id === c.id && p.status === c.status))) state.file = null;
+    }
+  }
+  function resize() {
+    const panes = $('panes');
+    const stored = Number(localStorage.getItem('ade.ratio'));
+    let ratio = stored > 0 ? stored : 0.43;
+    const split = $('split');
+    function setRatio(value) {
+      const room = panes.getBoundingClientRect().width;
+      if (!room) return;
+      const min = Math.min(0.48, Math.max(.29, 337 / room));
+      const max = Math.max(.51, Math.min(.7, 1 - 389 / room));
+      const rendered = Math.max(min, Math.min(max, value));
+      panes.style.setProperty('--inspector', (100 * rendered).toFixed(2) + '%');
+      split.setAttribute('aria-valuenow', Math.round(rendered * 100));
+    }
+    function slide(event) {
+      const area = panes.getBoundingClientRect();
+      ratio = Math.max(.29, Math.min(.7, (area.right - event.clientX) / area.width));
+      setRatio(ratio);
+    }
+    split.onpointerdown = e => {
+      split.setPointerCapture(e.pointerId);
+      panes.classList.add('dragging');
+      split.onpointermove = slide;
+    };
+    split.onlostpointercapture = () => {
+      split.onpointermove = null;
+      panes.classList.remove('dragging');
+      localStorage.setItem('ade.ratio', String(ratio));
+    };
+    split.onkeydown = e => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        ratio = Math.max(.29, Math.min(.7, ratio + (e.key === 'ArrowRight' ? -.04 : .04)));
+        setRatio(ratio);
+        localStorage.setItem('ade.ratio', String(ratio));
+      }
+    };
+    split.ondblclick = () => { setRatio(ratio = .43); localStorage.removeItem('ade.ratio'); };
+    new ResizeObserver(() => setRatio(ratio)).observe(panes);
+    setRatio(ratio);
+  }
+  resize();
+  return { current, navigation, open, draw, invalidate, dirty: () => [...states.values()].some(s =>
+    (s.draft !== undefined && s.draft !== s.file?.text) || s.video?.marks.size) };
+}

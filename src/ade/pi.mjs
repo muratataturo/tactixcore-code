@@ -75,7 +75,10 @@ export async function runPiTurn(options) {
     signal.throwIfAborted();
     const provider = await createOpenRouterRuntime(route, openRouterStream({
       trace, parent, route, key, maxRequests: tools.length ? 8 : 1, maxTokens: budget,
-      sessionKey: () => digest(threadId), recordUsage: entry => ledger.record(entry), fetchModel
+      sessionKey: () => digest(threadId), recordUsage: entry => {
+        ledger.record(entry);
+        options.onUsage?.(ledger.snapshot());
+      }, fetchModel
     }), budget);
     const resourceLoader = new DefaultResourceLoader({
       cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true,

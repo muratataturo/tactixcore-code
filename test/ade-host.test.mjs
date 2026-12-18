@@ -42,11 +42,13 @@ test('the offline demo connects shot events to an approved Markdown report witho
 test('the shot schema validates ranges, retains stoppage time, and rejects cross-match actions', async t => {
   const f = setup(t);
   for (const data of [{ shots: [] }, { shots: [null] }, ...[{ x: 101 }, { fromY: undefined },
-    { xg: 1.1 }, { half: 0 }, { result: 'toString' }, { minute: -1 }].map(edit => ({ shots: [{ ...example.shots[0], ...edit }] }))]) {
+    { xg: 1.1 }, { half: 0 }, { result: 'toString' }, { minute: -1 }, { videoSeconds: -1 },
+    { videoSeconds: 'invalid' }].map(edit => ({ shots: [{ ...example.shots[0], ...edit }] }))]) {
     assert.throws(() => matchData({ ...example, ...data }));
   }
   const custom = { ...example, sample: false, team: 'Club',
-    shots: [{ ...example.shots[0], half: 1, minute: 48 }] };
+    shots: [{ ...example.shots[0], half: 1, minute: 48, videoSeconds: 37.25 }] };
+  assert.equal(matchData(custom).shots[0].videoSeconds, 37.25);
   const path = 'cup.json';
   f.write(path, JSON.stringify(custom));
   const first = f.start();

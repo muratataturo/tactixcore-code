@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>TactixCore Code</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/layout.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <div id="boot" role="status"><img src="/mark.svg" width="40" height="40" alt=""><strong>TactixCore Code</strong><span>作業領域を開いています…</span></div>
+  <div id="shell" hidden>
+    <aside id="sidebar" aria-label="スレッド">
+      <div class="brand"><img src="/mark.svg" width="26" height="26" alt=""><b>TactixCore <span>Code</span></b></div>
+      <div id="project"></div>
+      <div id="new"></div>
+      <div id="search"></div>
+      <div class="thread-group" id="threads"></div>
+      <div id="utility"></div>
+    </aside>
+    <button id="shade" hidden aria-label="一覧を閉じる"></button>
+    <header id="top"></header>
+    <div id="panes">
+      <main id="conversation">
+        <section id="timeline" aria-label="スレッドの内容" tabindex="0"><div id="messages"></div></section>
+        <div id="compose">
+          <div id="suggest"></div>
+          <form id="composer">
+            <div id="context"></div>
+            <textarea id="prompt" aria-label="メッセージ" rows="2" spellcheck="false" placeholder="メッセージを入力…"></textarea>
+            <div class="composer-bar"><div id="choices"></div><div id="submit"></div></div>
+          </form>
+          <div id="hint"></div>
+        </div>
+      </main>
+      <div id="split" role="separator" aria-label="パネル幅" aria-orientation="vertical" tabindex="0"></div>
+      <aside id="inspector" aria-label="作業パネル">
+        <nav id="tabs" aria-label="ツール"></nav>
+        <div id="panel"></div>
+      </aside>
+    </div>
+    <footer id="status"></footer>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toasts" aria-live="polite"></div>
+</body>
+</html>

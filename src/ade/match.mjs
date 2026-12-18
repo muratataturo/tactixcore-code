@@ -35,12 +35,15 @@ function coordinate(value, limit = 100) {
 export function matchData(data) {
   ensure(data?.schema === 'tactixcore-shots/v1' && Array.isArray(data.shots) && data.shots.length && data.shots.length <= 300,
     'BAD_MATCH', 'tactixcore-shots/v1 形式のシュート記録を選んでください。');
-  const shots = data.shots.map(({ minute, half, player, result, x, y, xg, fromX, fromY }, i) => {
+  const shots = data.shots.map((shot, i) => {
+    ensure(shot && typeof shot === 'object', 'BAD_SHOT');
+    const { minute, half, player, result, x, y, xg, fromX, fromY, videoSeconds } = shot;
     ensure(Number.isInteger(minute) && minute >= 0 && minute <= 150 && Object.hasOwn(outcomes, result)
       && typeof result === 'string' && [1, 2, undefined].includes(half), 'BAD_SHOT');
     const origin = fromX === undefined && fromY === undefined ? {} : { fromX: coordinate(fromX), fromY: coordinate(fromY) };
+    const timing = videoSeconds === undefined ? {} : { videoSeconds: coordinate(videoSeconds, 86400) };
     return { id: i + 1, minute, half: half ?? (minute > 45 ? 2 : 1), player: name(player), x: coordinate(x),
-      y: coordinate(y), xg: coordinate(xg, 1), result, ...origin };
+      y: coordinate(y), xg: coordinate(xg, 1), result, ...origin, ...timing };
   }).sort((a, b) => a.half - b.half || a.minute - b.minute);
   return { team: name(data.team), opponent: name(data.opponent), sample: data.sample === true, shots };
 }

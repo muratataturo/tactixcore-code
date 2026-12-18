@@ -1,8 +1,21 @@
 # TactixCore Code
 
-Pi からサッカー分析の手順を相談し、playground の分析エンジンを CLI から実行するワークスペースです。実装順と受入条件は [PR 計画](docs/pull-request-plan.md) を参照してください。
+試合の分析からエージェントの開発までを、同じプロジェクトで進めるためのツールです。ブラウザで使うローカル ADE と、ターミナルで使う CLI があります。
 
-[変更履歴と互換性](CHANGELOG.md) · [分析入力と成果物](docs/analysis-inputs.md)
+[ADE の使い方](docs/ade.md) · [変更履歴と互換性](CHANGELOG.md) · [分析入力と成果物](docs/analysis-inputs.md) · [PR 計画](docs/pull-request-plan.md)
+
+## ADE を試す
+
+Node.js 22.19 以上を用意し、リポジトリのルートで実行してください。デモは API キー不要です。
+
+```sh
+npm ci --ignore-scripts
+node bin/tactixcore-code.mjs ade --demo
+```
+
+![架空の試合の前後半を比較する画面。右側のピッチでシュートの位置と起点を確認できます。](docs/images/ade.png)
+
+「シュートと決定機の分析」で前後半や選手を切り替え、「前後半の集計を実装」で集計コードの差分をレビューできます。デモは終了時に破棄されます。実際のプロジェクトを開くには、信頼できるフォルダを `ade --workspace DIR` で指定します。
 
 ## インストール
 

@@ -50,6 +50,7 @@ test('plans must match at execution, cannot be replayed, and verified artifacts 
   await assert.rejects(action('execute', latest), { code: 'INVALID_PLAN' });
   const view = part => dispatch('report', { id, message: m.id, part });
   assert.match((await view('report')).text, /Fixture/);
+  assert.equal((await view('report')).path, join(f.root, m.report.directory, m.report.report));
   assert.deepEqual(JSON.parse((await view('evidence')).text), { x: 1 });
   await assert.rejects(view('../notes'));
   appendFileSync(join(f.root, m.report.directory, m.report.report), 'altered');
@@ -69,7 +70,7 @@ test('analysis confines explicit input paths and disables engines in offline wor
   await assert.rejects(plan(client, { ...spec, team: 'not-club' }), { code: 'BAD_INPUTS' });
   await assert.rejects(plan(client, { ...spec, skill: 'web-fetch' }));
   const preview = await plan(client, spec);
-  await client.action('execute', preview);
-  assert.match((await client.idle()).messages.at(-1).text, /オフライン/);
+  await assert.rejects(client.action('execute', preview), { code: 'OFFLINE' });
+  assert.equal((await client.read()).messages.at(-1).started, undefined);
   assert.equal(calls, 0);
 });

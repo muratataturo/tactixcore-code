@@ -5,6 +5,7 @@ import { describePlan, digest } from '../analysis-plan.mjs';
 import { verifyReport } from '../reports.mjs';
 import { inspectPlayground } from '../doctor.mjs';
 import { ensure, line, AdeError } from './errors.mjs';
+import { allowedText } from './workspace.mjs';
 
 function local(root, input) {
   const path = realpathSync(resolve(root, line(input, 4096)));
@@ -32,6 +33,7 @@ function inputs(form) {
     spec.videos = videos.map(video => line(video, 2048));
     if (bundle) spec.bundle = line(bundle, 1024);
   }
+  ensure(allowedText(JSON.stringify(spec)), 'PROTECTED', '入力に保護対象の文字列が含まれています。');
   return spec;
 }
 
@@ -84,7 +86,7 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
       ensure(statSync(path).size <= 2 * 1024 * 1024, 'TOO_LARGE', '2 MiB を超える成果物は保存先で確認してください。');
       const bytes = readFileSync(path);
       ensure(digest(bytes) === result[part + '_sha256'], 'UNVERIFIED');
-      return { part, text: bytes.toString('utf8'), verified: result };
+      return { part, text: bytes.toString('utf8'), verified: result, path };
     } catch (error) {
       if (error?.code === 'TOO_LARGE') throw error;
       throw new AdeError('UNVERIFIED', '保存時の記録と照合できません。変更された成果物は表示しません。', 409);

@@ -1,0 +1,91 @@
+import { h, showError } from './render.mjs';
+
+const words = new Set(('async await break case catch class const continue default def delete do elif else enum except export ' +
+  'extends finally for from function if import in instanceof interface let new of pass raise return static switch this throw try type var while with yield').split(' '));
+
+// A small, bounded lexical preview. All source bytes stay text nodes, including
+// strings that look like markup. Unrecognized formats remain plain text.
+function tokens(file) {
+  const { path, text } = file;
+  if (text.length > 64000 || !/\.(?:[cm]?js|jsx|tsx?|py|json)$/i.test(path)) return text;
+  const pieces = [];
+  const pattern = /\/\/[^\n]*|#[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:\d+(?:\.\d+)?|[a-zA-Z_$][\w$]*)\b/g;
+  let end = 0;
+  for (const m of text.matchAll(pattern)) {
+    const token = m[0];
+    let kind;
+    if (/^[/#]/.test(token)) kind = 'comment';
+    else if (/^['"]/.test(token)) kind = 'string';
+    else if (/^\d|^(?:true|false|null|False|True|None|undefined)$/.test(token)) kind = 'literal';
+    else if (words.has(token)) kind = 'keyword';
+    if (!kind) continue;
+    pieces.push(text.slice(end, m.index), h('span', 'syntax-' + kind, token));
+    end = m.index + token.length;
+    if (pieces.length > 10000) return text;
+  }
+  return [...pieces, text.slice(end)];
+}
+
+function gutter(text) {
+  const length = text.split('\n').length;
+  return length > 8000 ? '' : Array.from({ length }, (_, i) => i + 1).join('\n');
+}
+
+export function source(file) {
+  return h('div', 'source', h('pre', { class: 'numbers', 'aria-hidden': true }, gutter(file.text)),
+    h('pre', 'file-source', tokens(file)));
+}
+
+export function selection(file) {
+  const selected = document.getSelection();
+  const root = document.querySelector('#panel .file-source');
+  if (!root || !selected?.rangeCount || selected.isCollapsed) return;
+  const range = selected.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return;
+  const prefix = range.cloneRange();
+  prefix.selectNodeContents(root);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const start = prefix.toString().split('\n').length;
+  const excerpt = range.toString().replace(/\n$/, '');
+  const end = start + excerpt.split('\n').length - 1;
+  return file.path + '#L' + start + (end !== start ? '-L' + end : '') + '\n' + excerpt;
+}
+
+export function editor(text, onInput, submit) {
+  const crlf = text.includes('\r\n') && !/(^|[^\r])\n/.test(text);
+  const nums = h('pre', { class: 'numbers', 'aria-hidden': true }, gutter(text));
+  const cursor = h('div', 'cursor');
+  let tabMovesFocus = false;
+  const input = h('textarea', {
+    'aria-label': 'ファイルを編集', spellcheck: 'false', autocomplete: 'off', class: 'editor', wrap: 'off',
+    onscroll: () => { nums.scrollTop = input.scrollTop; },
+    oninput: changed, onkeyup: locate, onclick: locate, onselect: locate,
+    onkeydown: e => {
+      if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); submit().catch(showError); }
+      if (e.key === 'Escape') tabMovesFocus = true;
+      if (e.key === 'Tab' && !e.shiftKey && !tabMovesFocus) {
+        e.preventDefault();
+        input.setRangeText('  ', input.selectionStart, input.selectionEnd, 'end');
+        changed();
+      }
+    },
+    onblur: () => { tabMovesFocus = false; }
+  });
+  function changed() {
+    onInput(crlf ? input.value.replaceAll('\n', '\r\n') : input.value);
+    const rows = gutter(input.value);
+    if (nums.textContent !== rows) nums.textContent = rows;
+    nums.scrollTop = input.scrollTop;
+    locate();
+  }
+  function locate() {
+    const before = input.value.slice(0, input.selectionStart);
+    cursor.textContent = '行 ' + before.split('\n').length + ' ・ 列 ' + (before.length - before.lastIndexOf('\n'))
+      + (crlf ? '　CRLF' : '　LF') + '　　Esc → Tab で移動';
+  }
+  input.value = text;
+  locate();
+  requestAnimationFrame(() => { if (input.isConnected) input.focus({ preventScroll: true }); });
+  return h('div', 'editor-frame', nums, input, cursor);
+}

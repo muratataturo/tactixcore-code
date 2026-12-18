@@ -10,6 +10,8 @@ import { inspectPlayground, readinessSchema } from './doctor.mjs';
 const help = `Usage
   tactixcore-code [--resume SESSION_ID] [--key-file PATH] [--model MODEL] [--max-output-tokens N] [--no-session] [--no-parallel]
   tactixcore-code --version
+  tactixcore-code ade [--workspace DIR] [--playground DIR] [--match FILE] [--offline | --key-file PATH] [--allow-tests] [--no-open] [--port PORT]
+  tactixcore-code ade --demo
   tactixcore-code capabilities
   tactixcore-code configure --key-file PATH
   tactixcore-code doctor [--playground DIR] [--key-file PATH]
@@ -76,6 +78,10 @@ export async function main(args, {
   const defaultCommand = first === undefined || first.startsWith('--');
   const command = defaultCommand ? 'pi' : first;
   const flags = defaultCommand ? args : args.slice(1);
+  if (command === 'ade') {
+    const { runAde } = await import('./ade/cli.mjs');
+    return runAde(flags, { env, out, err, readKey });
+  }
   if (command === 'capabilities') {
     if (flags.length) { err('Usage: tactixcore-code capabilities'); return 2; }
     out(JSON.stringify({ schema: 'soccer-harness-capabilities/v1', component: pkg.name,
