@@ -82,7 +82,10 @@ test('a failed response cannot publish an unfinished file proposal or expose tra
     if (calls === 2) return reply('incomplete answer', 'openai/gpt-5-mini', 'length');
     throw new Error('transport error ' + fixtureKey);
   } });
-  assert.equal((await send('propose', { model: 'mini', mode: 'propose' })).failed, true);
+  const failed = await send('propose', { model: 'mini', mode: 'propose' });
+  assert.equal(failed.failed, true);
+  assert.equal(failed.usage.requests, 2);
+  assert.equal(failed.usage.usd, 0.0008);
   assert.deepEqual((await read()).changes, []);
   assert.equal((await send('again', { model: 'mini' })).failed, true);
   assert.doesNotMatch(JSON.stringify(await read()), /sk-or-v1-|incomplete answer/);
@@ -103,6 +106,12 @@ test('the run id scopes cancellation to one thread and three working threads can
   const start = id => action('send', { model: 'mini', mode: 'ask', prompt: 'wait' }, id);
   const jobs = await Promise.all(ids.slice(0, 3).map(start));
   await started;
+  const revision = (await read(ids[0])).revision;
+  const pulse = await dispatch('state', { id: ids[0], revision });
+  assert.equal(pulse.unchanged, true);
+  assert.equal(pulse.thread, undefined);
+  assert.equal(pulse.running.id, jobs[0].runId);
+  assert.equal(pulse.threads.filter(t => t.running).length, 3);
   await assert.rejects(start(ids[3]), { code: 'BUSY' });
   assert.equal((await read(ids[3])).messages.length, 0);
   await assert.rejects(start(ids[0]), { code: 'RUNNING' });
@@ -111,4 +120,5 @@ test('the run id scopes cancellation to one thread and three working threads can
     await dispatch('stop', { id: ids[i], ...jobs[i] });
     assert.equal((await idle(ids[i])).messages.at(-1).stopped, true);
   }
+  assert.equal((await dispatch('state', { id: ids[0], revision })).thread.running, null);
 });

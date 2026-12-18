@@ -72,6 +72,7 @@ export function createHost(options) {
   function publish() { signal.emit('update', ++cursor); }
   function save(t, beforeCommit) {
     if (t.match) t.matchKey = digest(JSON.stringify(t.match));
+    t.pending = t.changes.filter(c => c.status === 'pending').length;
     store.save(t, beforeCommit);
     publish();
     return t;
@@ -83,6 +84,21 @@ export function createHost(options) {
     if (match) startingThread = items.find(t => !t.archived && t.matchKey === digest(JSON.stringify(match)))?.id;
     if (match ? !startingThread : !items.some(t => !t.archived)) {
       if (demo) {
+        if (options.demoEdit) {
+          const { path, after } = options.demoEdit;
+          const dev = newThread('前後半の集計を実装');
+          const edit = main.draft(path, after, main.read(path).sha);
+          dev.changes.push(edit);
+          dev.messages.push(message('user', '分析で使った前後半の比較を、次の試合でも使えるようにして。'),
+            message('assistant', [
+              '### 前後半のシュートを比較',
+              '集計関数に時間帯の指定を追加し、1本あたりの xG を返す変更案です。前半の追加時間は記録の half を優先します。',
+              '| 対象 | 本数 | 合計 xG | xG / 本 |\n| --- | ---: | ---: | ---: |\n| 前半 | 5 | 0.57 | 0.11 |\n| 後半 | 7 | 1.29 | 0.18 |',
+              '0本の時間帯では平均が計算できないため、値を空にします。差分を開いて構文を確認し、反映や取り消しを試せます。'
+            ].join('\n\n'), { via: 'local', model: 'デモの変更例', proposals: [edit.id],
+              steps: [{ label: '集計対象', detail: 'shots.json' }, { label: '変更案', detail: path }] }));
+          save(dev);
+        }
         const notes = newThread('次の試合の確認事項');
         notes.messages.push(message('note', '映像で 64 分のラストパスと、その前の選手の動きを確認する。'));
         save(notes);
@@ -154,6 +170,7 @@ export function createHost(options) {
     const onText = text => {
       if (!controller.signal.aborted) { view.text = text; publish(); }
     };
+    const onUsage = usage => { view.usage = usage; publish(); };
     function propose(draft) {
       controller.signal.throwIfAborted();
       ensure(drafts.size < 3 || drafts.has(draft.path), 'TOO_MANY_FILES', '変更案は1回につき3ファイルまでです。');
@@ -165,14 +182,14 @@ export function createHost(options) {
       let response;
       try {
         controller.signal.throwIfAborted();
-        const result = await start({ signal: controller.signal, onText, progress, propose });
+        const result = await start({ signal: controller.signal, onText, onUsage, progress, propose });
         controller.signal.throwIfAborted();
         const pending = [...drafts.values()];
         response = message('assistant', result.text, { ...result, proposals: pending.map(c => c.id) });
         t.changes.push(...pending);
       } catch (error) {
         response = message('system', controller.signal.aborted ? '実行を停止しました。' : messageFor(error),
-          { failed: true, stopped: controller.signal.aborted });
+          { failed: true, stopped: controller.signal.aborted, usage: view.usage, model: view.label });
       }
       response.steps = view.steps;
       response.elapsed = Date.now() - view.at;
@@ -285,7 +302,15 @@ export function createHost(options) {
       version: pkg.version, project: basename(main.root), playground: basename(field),
       demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, skills: skillNames
     };
-    if (op === 'state') return snapshot(input.id, input.git === true);
+    if (op === 'state') {
+      if (!input.git && Number.isSafeInteger(input.revision)) {
+        const threads = store.list();
+        if (threads.some(t => t.id === input.id && t.revision === input.revision)) {
+          return { cursor, threads, running: jobs.get(input.id)?.view ?? null, unchanged: true };
+        }
+      }
+      return snapshot(input.id, input.git === true);
+    }
     if (op === 'doctor') return analysis.diagnose();
     if (op === 'reviews' || op === 'review') {
       try {
@@ -323,7 +348,7 @@ export function createHost(options) {
     if (op === 'fork') {
       const next = newThread((t.title.slice(0, 112) + ' の分岐'));
       const last = byId(t.messages, input.message);
-      next.messages = t.messages.slice(0, t.messages.indexOf(last) + 1).map(({ proposals, plan, ...m }) => m);
+      next.messages = t.messages.slice(0, t.messages.indexOf(last) + 1).map(({ proposals, plan, usage, ...m }) => m);
       next.model = t.model;
       next.match = t.match;
       next.source = t.id;
@@ -351,6 +376,7 @@ export function createHost(options) {
       return running(t, 'node --test', context => checkProject(work.root, context));
     }
     if (op === 'execute') {
+      ensure(!offline, 'OFFLINE', 'オフラインでは外部の分析を起動できません。', 403);
       const m = byId(t.messages, input.message);
       ensure(m.plan && !m.started && m.plan.fields.plan_sha256 === input.sha, 'INVALID_PLAN', '実行する計画を再確認してください。', 409);
       m.started = true;

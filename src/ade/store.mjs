@@ -38,6 +38,7 @@ export function openStore(profile, root, playground) {
     ensure(version === 0 || version === schema, 'SCHEMA', '保存データに対応する新しい Code を使ってください。');
     db.exec('CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, revision INTEGER, updated INTEGER, data TEXT); PRAGMA user_version=1;');
     const select = db.prepare('SELECT data FROM threads WHERE id=?');
+    let cache;
     const write = db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, updated=excluded.updated, data=excluded.data WHERE threads.revision=excluded.revision-1');
     function read(id) {
       const row = typeof id === 'string' && select.get(id);
@@ -61,16 +62,19 @@ export function openStore(profile, root, playground) {
         throw error;
       }
       Object.assign(thread, saved);
+      cache = undefined;
       return thread;
     }
     const summaries = db.prepare(`SELECT id,revision,updated,json_extract(data,'$.title') title,
       json_extract(data,'$.branch') branch,json_extract(data,'$.pinned') pinned,
       json_extract(data,'$.archived') archived,json_extract(data,'$.running') running,
-      json_extract(data,'$.model') model,json_extract(data,'$.matchKey') matchKey
+      json_extract(data,'$.model') model,json_extract(data,'$.matchKey') matchKey,json_extract(data,'$.pending') pending
       FROM threads ORDER BY pinned DESC, updated DESC,rowid DESC`);
     function list() {
-      return summaries.all().map(t => ({ ...t, pinned: !!t.pinned, archived: !!t.archived,
-        running: !!t.running }));
+      // This store is the exclusive writer. While Pi streams tokens, there
+      // is no need to parse every stored conversation for each notification.
+      return cache ??= Object.freeze(summaries.all().map(t => Object.freeze({ ...t, pinned: !!t.pinned,
+        archived: !!t.archived, running: !!t.running })));
     }
     for (const item of list().filter(t => t.running)) {
       const t = read(item.id);

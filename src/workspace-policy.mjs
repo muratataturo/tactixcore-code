@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const privateName = /^(?:\.(?!github$|gitignore$|editorconfig$)|node_modules$|auth\.json$|credentials\.json$|artifacts$|data$|temp$)|\.(?:pem|key|p12|pfx|mp4|mov|zip|tgz|sqlite|db)$/i;
 export const credential = /sk-or-v1-[A-Za-z0-9_-]{20,}|-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|"type"\s*:\s*"service_account"/;
@@ -21,7 +21,7 @@ export function workspacePolicy(directory, envFile, privateDirectories = []) {
   function check(path, { directoryOnly = false, create = false, metadataOnly = false } = {}) {
     const full = resolve(root, path);
     const rel = relative(root, full);
-    if (rel === '..' || rel.startsWith('..' + sep) || resolve(root, rel) !== full || restricted(root)) {
+    if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel) || restricted(root)) {
       throw new Error('Path is outside the coding workspace.');
     }
     if (!rel && !directoryOnly) throw new Error('A workspace file is required.');
