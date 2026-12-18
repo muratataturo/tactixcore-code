@@ -12,6 +12,7 @@ import { ensure, messageFor, line } from './errors.mjs';
 import { example, matchData } from './match.mjs';
 import { localReply, matchAnswer, skillNames } from './local.mjs';
 import { models } from './models.mjs';
+import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
 
 function summarize(change) {
@@ -19,9 +20,10 @@ function summarize(change) {
   return { ...summary, created: before === null };
 }
 
-function historyFor(thread) {
+function historyFor(thread, studioSha) {
   const questions = new Map(thread.messages.filter(m => m.role === 'user').map(m => [m.id, m]));
-  return thread.messages.filter(m => m.via === 'pi' && questions.has(m.parent) && !m.failed)
+  return thread.messages.filter(m => m.via === 'pi' && questions.has(m.parent) && !m.failed
+    && questions.get(m.parent).studioSha === studioSha)
     .map(m => ({ at: m.at, question: questions.get(m.parent).text, answer: m.text }));
 }
 
@@ -53,6 +55,7 @@ export function createHost(options) {
   const main = openWorkspace(root, { envFile, profile });
   const field = realpathSync(playground);
   const offline = !!(demo || options.offline);
+  ensure([undefined, 'dev', 'off'].includes(options.studio));
   const testsEnabled = !offline && options.allowTests === true;
   const analysis = analysisService(field, env, { keyAvailable: !!key && !offline, offline, start: analysisStart });
   const match = matchPath ? matchForFile(main.read(matchPath)) : demo ? matchData(example) : null;
@@ -61,6 +64,8 @@ export function createHost(options) {
     return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
   };
   ensure(profile && !inside(resolve(profile), main.root), 'PROFILE', '保存用プロファイルを作業領域には指定できません。');
+  const studio = studioService(profile, { enabled: !offline && options.studio !== 'off',
+    transport: options.fetchStudio, opener: options.openStudioBrowser });
   const store = openStore(profile, main.root, field);
   const jobs = new Map();
   const signal = new EventEmitter();
@@ -221,6 +226,12 @@ export function createHost(options) {
     const text = prompt.trim();
     const isCommand = text.startsWith('/');
     const isLocal = provider.id === 'local' || isCommand;
+    const studioSha = input.studioConsent;
+    if (studioSha !== undefined) {
+      ensure(!isLocal && studio.status().enabled && t.studio && typeof studioSha === 'string'
+        && digest(t.studio.summary) === studioSha && studioSha === t.studio.sha,
+        'STUDIO_CONSENT', '送信する試合集計を確認し直してください。', 409);
+    }
     if (t.title === '新しいスレッド') t.title = text.replace(/\s+/g, ' ').slice(0, 44);
     const files = input.attachments ?? [];
     ensure(Array.isArray(files) && files.length <= 4 && (!isLocal || !files.length), 'ATTACHMENTS',
@@ -240,14 +251,15 @@ export function createHost(options) {
       return file;
     });
     ensure(attachments.reduce((n, a) => n + Buffer.byteLength(a.text), 0) <= 64000, 'TOO_LARGE', '添付の合計は64 KBまでです。');
-    const history = historyFor(t);
-    const user = message('user', text, { model: isLocal ? 'local' : provider.id, mode, skill: input.skill,
+    const history = historyFor(t, studioSha);
+    const user = message('user', text, { model: isLocal ? 'local' : provider.id, mode, skill: input.skill, studioSha,
       attachments: attachments.map(({ path, sha }) => ({ path, sha })) });
     t.messages.push(user);
     return running(t, isLocal ? 'ローカル処理' : provider.name, async context => {
       if (isLocal) return { ...localReply(text, { match: t.match, workspace: work, analysis, ...context }), via: 'local', parent: user.id };
       const { runPiTurn } = await import('./pi.mjs');
       const result = await runPiTurn({ ...context, key, model: provider.model, stage: provider.stage,
+        studioSummary: studioSha ? t.studio.summary : undefined,
         skill: input.skill, prompt: text, history, workspace: work, attachments, mode, threadId: t.id,
         agentDir: store.dir, fetchModel });
       return { ...result, via: 'pi', model: provider.name, parent: user.id };
@@ -297,9 +309,21 @@ export function createHost(options) {
 
   async function dispatch(op, input = {}) {
     ensure(!closed, 'CLOSED', 'ADE は終了しています。', 503);
+    if (op === 'studio') return studio.query(input);
+    if (op === 'studioStart') {
+      ensure(input.confirm === true, 'STUDIO_CONFIRM', '端末に保存する集計を確認してください。');
+      const brief = studio.consume(input.ticket);
+      const next = newThread('dev ・ ' + brief.games.length + '試合の分析');
+      next.studio = brief;
+      if (key && !offline) next.model = 'auto';
+      next.messages.push(message('assistant', brief.summary, { via: 'local', kind: 'studio', model: 'dev 集計' }));
+      // Do not inherit --match data, demo shots, file permissions or Pi history.
+      return { id: save(next).id };
+    }
     if (op === 'init') return {
       ...snapshot(input.id ?? (match && !store.list().find(t => t.id === startingThread)?.archived ? startingThread : undefined), true),
       version: pkg.version, project: basename(main.root), playground: basename(field),
+      studio: { ...studio.status(), landing: !offline && options.studio === 'dev' },
       demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, skills: skillNames
     };
     if (op === 'state') {
@@ -393,6 +417,7 @@ export function createHost(options) {
 
   async function close() {
     closed = true;
+    studio.close();
     publish();
     for (const job of jobs.values()) job.controller.abort();
     await Promise.allSettled([...jobs.values()].map(job => job.done));

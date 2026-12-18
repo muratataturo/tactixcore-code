@@ -446,6 +446,11 @@ export class StudioOAuthStore {
   }
 }
 
+function sameDevice(before, after) {
+  return !!after && before.device_id === after.device_id && before.connected_at === after.connected_at
+    && before.device?.jwk?.x === after.device?.jwk?.x;
+}
+
 export class StudioOAuthClient {
   constructor(profileDir, { fetchImpl = globalThis.fetch, openBrowser = defaultOpenBrowser, store = null } = {}) {
     this.profileDir = resolve(profileDir);
@@ -481,7 +486,8 @@ export class StudioOAuthClient {
     };
   }
 
-  async login({ environment = 'dev', origin, scopes = DEFAULT_SCOPES, timeoutMs = 180_000, openBrowser, onProgress = null } = {}) {
+  async login({ environment = 'dev', origin, scopes = DEFAULT_SCOPES, timeoutMs = 180_000, openBrowser, onProgress = null, signal } = {}) {
+    signal?.throwIfAborted();
     const resolvedOrigin = resolveStudioOrigin({ environment, origin });
     const device = createEd25519DeviceKey();
     const verifier = b64url(randomBytes(48));
@@ -494,6 +500,8 @@ export class StudioOAuthClient {
       resolveCallback = res;
       rejectCallback = rej;
     });
+    // Enrollment can still be awaiting a network response when a host closes.
+    callbackPromise.catch(() => {});
 
     const server = createServer((req, res) => {
       const port = server.address()?.port;
@@ -512,7 +520,7 @@ export class StudioOAuthClient {
       }
       const code = parsed.searchParams.get('code');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<!doctype html><html lang="ja"><meta charset="utf-8"><title>接続完了</title><h1>TactixCore Code の認証が完了しました</h1><p>このタブを閉じてターミナルへ戻ってください。</p></html>');
+      res.end('<!doctype html><html lang="ja"><meta charset="utf-8"><title>承認を受け付けました</title><h1>承認を受け付けました</h1><p>このタブを閉じて TactixCore Code に戻り、接続をご確認ください。</p></html>');
       resolveCallback(code);
     });
 
@@ -521,15 +529,17 @@ export class StudioOAuthClient {
       server.listen(0, '127.0.0.1', res);
     });
 
-    const timer = setTimeout(() => {
-      rejectCallback(new Error('Studio OAuth authorization timed out'));
-    }, timeoutMs);
-    timer.unref?.();
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const pending = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const abort = () => rejectCallback(pending.reason);
+    pending.addEventListener('abort', abort, { once: true });
 
     try {
       const port = server.address().port;
       const redirectUri = `http://127.0.0.1:${port}/callback`;
+      pending.throwIfAborted();
       const enrollRes = await this.fetchImpl(`${resolvedOrigin}/auth/requests`, {
+        signal: pending,
         method: 'POST',
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
@@ -550,6 +560,7 @@ export class StudioOAuthClient {
         throw new Error('Studio OAuth authorization_uri missing');
       }
       const opener = openBrowser || this.openBrowser;
+      pending.throwIfAborted();
       onProgress?.({ phase: 'oauth', message: `OAuth ログイン開始 (${resolvedOrigin}) — ブラウザで認証を完了してください...` });
       await opener(enrollment.authorization_uri, { redirect_uri: redirectUri, state });
       const waitStarted = Date.now();
@@ -574,6 +585,7 @@ export class StudioOAuthClient {
         code_verifier: verifier
       });
       const tokenRes = await this.fetchImpl(tokenUrl, {
+        signal: pending,
         method: 'POST',
         redirect: 'error',
         headers: {
@@ -586,6 +598,7 @@ export class StudioOAuthClient {
         throw new Error(`Studio OAuth token exchange failed (HTTP ${tokenRes.status})`);
       }
       const tokenData = await tokenRes.json();
+      pending.throwIfAborted();
       const now = Date.now();
       const record = {
         environment,
@@ -605,7 +618,8 @@ export class StudioOAuthClient {
       this.store.set(resolvedOrigin, record);
       return this.status({ environment, origin: resolvedOrigin });
     } finally {
-      clearTimeout(timer);
+      pending.removeEventListener('abort', abort);
+      server.closeAllConnections();
       await new Promise(res => server.close(res));
     }
   }
@@ -635,14 +649,22 @@ export class StudioOAuthClient {
         },
         body: form.toString()
       });
+      // The CLI and ADE can share one profile. An old response must not
+      // overwrite a newer sign-in, restore a logout or revoke a rotated token.
+      const unchanged = () => {
+        const current = this.store.get(origin);
+        return sameDevice(session, current) && current.refresh_token === session.refresh_token
+          && current.access_token === session.access_token;
+      };
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          this.store.delete(origin);
+          if (unchanged()) this.store.delete(origin);
           throw new Error('Studio OAuth refresh token expired or revoked. Run /studio login again.');
         }
         throw new Error(`Studio OAuth token refresh failed (HTTP ${res.status})`);
       }
       const tokenData = await res.json();
+      if (!unchanged()) throw new Error('Studio OAuth session changed during refresh.');
       const now = Date.now();
       const updated = {
         ...session,
@@ -675,7 +697,8 @@ export class StudioOAuthClient {
   }
 
   async authorizedFetch(origin, path, { method = 'GET', headers = {}, body, signal, retryRefresh = true } = {}) {
-    let session = this.store.get(origin);
+    const original = this.store.get(origin);
+    let session = original;
     if (!session) {
       throw new Error('Not logged in to Studio API. Run /studio login or tactixcore-code studio login.');
     }
@@ -684,6 +707,10 @@ export class StudioOAuthClient {
     }
     const targetUrl = `${origin}${path}`;
     const executeRequest = current => {
+      signal?.throwIfAborted();
+      if (!sameDevice(original, current) || !sameDevice(original, this.store.get(origin))) {
+        throw new Error('Studio OAuth session changed during request.');
+      }
       const proof = createDpopProof(current.device, method, targetUrl, current.access_token);
       return this.fetchImpl(targetUrl, {
         method,
@@ -699,7 +726,11 @@ export class StudioOAuthClient {
     };
     let response = await executeRequest(session);
     if (response.status === 401 && retryRefresh) {
-      session = await this.refresh(origin);
+      await response.body?.cancel().catch(() => {});
+      signal?.throwIfAborted();
+      const latest = this.store.get(origin);
+      if (!sameDevice(original, latest)) throw new Error('Studio OAuth session changed during request.');
+      session = latest.access_token === session.access_token ? await this.refresh(origin) : latest;
       response = await executeRequest(session);
     }
     return response;
