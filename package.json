@@ -14,6 +14,7 @@
     "CHANGELOG.md",
     "bin/tactixcore-code.mjs",
     "src/*.mjs",
+    "src/ade/*.mjs",
     "runtime/own-team-match-review/scripts/*.py",
     "runtime/own-team-match-review/templates/*.html",
     "runtime/opponent-scouting-gameplan/scripts/*.py",
@@ -29,6 +30,7 @@
     "@earendil-works/pi-ai": "1.4.0",
     "@earendil-works/pi-coding-agent": "1.4.0",
     "@earendil-works/pi-tui": "1.4.0",
+    "diff": "8.0.4",
     "typebox": "1.3.27"
   },
   "scripts": {

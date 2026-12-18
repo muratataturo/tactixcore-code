@@ -1,0 +1,101 @@
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { planAnalysis, executeAnalysis } from '../analysis.mjs';
+import { describePlan, digest } from '../analysis-plan.mjs';
+import { verifyReport } from '../reports.mjs';
+import { inspectPlayground } from '../doctor.mjs';
+import { ensure, line, AdeError } from './errors.mjs';
+
+function local(root, input) {
+  const path = realpathSync(resolve(root, line(input, 4096)));
+  const rel = relative(root, path);
+  ensure(rel && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel), 'OUTSIDE_PROJECT',
+    '分析用の作業領域に含まれるファイルを指定してください。');
+  return path;
+}
+
+const manifests = ['soccer-ownteam', 'soccer-opponent', 'soccer-player'];
+const reviews = ['own-team-match-review', 'opponent-scouting-gameplan'];
+
+function inputs(form) {
+  const { skill, team, game, opponent, player, input, videos, bundle } = form ?? {};
+  ensure([...manifests, ...reviews].includes(skill));
+  const spec = { skill, team: line(team, 80) };
+  if (skill === 'soccer-opponent' || skill === reviews[1]) spec.opponent = line(opponent, 80);
+  if (skill === 'soccer-player') spec.player = line(player, 80);
+  if (manifests.includes(skill)) {
+    spec.game = line(game, 80);
+    spec.input = line(input, 1024);
+  } else {
+    ensure(Array.isArray(videos) && videos.length && videos.length <= (skill === reviews[0] ? 1 : 3),
+      'VIDEO_COUNT', '対象映像の数を確認してください。');
+    spec.videos = videos.map(video => line(video, 2048));
+    if (bundle) spec.bundle = line(bundle, 1024);
+  }
+  return spec;
+}
+
+export function analysisService(root, env, { keyAvailable, offline = false, start } = {}) {
+  function review(form) {
+    const spec = inputs(form);
+    try {
+      const videos = spec.videos?.map(url => {
+        if (!/^https:\/\//i.test(url)) return local(root, url);
+        const source = new URL(url);
+        ensure(!source.username && !source.password, 'MEDIA_URL');
+        return url;
+      });
+      // Project-relative options are resolved here. Only the existing Code
+      // planner chooses the engine and constructs its argument array.
+      const plan = planAnalysis(spec.skill === reviews[0] ? 'soccer-ownteam' : spec.skill, {
+        playground: root, env, team: spec.team, game: spec.game, opponent: spec.opponent, player: spec.player,
+        input: spec.input && local(root, spec.input), video: videos?.[0], videos,
+        reviewBundle: spec.bundle && local(root, spec.bundle)
+      });
+      const fields = describePlan(plan);
+      ensure(fields.plan_sha256, 'PLAN_REQUIRED', '監査済みの入力を選んでください。');
+      return { plan, fields, spec };
+    } catch (error) {
+      if (error instanceof AdeError) throw error;
+      throw new AdeError('BAD_INPUTS', '対象・入力ファイル・分析環境のいずれかが一致しません。映像分析には監査済みの素材が必要です。');
+    }
+  }
+  async function execute(record, signal) {
+    ensure(!offline, 'OFFLINE', 'オフラインでは外部の分析を起動できません。');
+    const { plan, fields } = review(record.spec);
+    ensure(fields.plan_sha256 === record.fields.plan_sha256, 'STALE_PLAN', '分析計画が変わりました。内容を再確認してください。', 409);
+    signal.throwIfAborted();
+    let run;
+    const status = await executeAnalysis(plan, { env, signal, start, expectedPlanSha256: fields.plan_sha256,
+      out: text => { run = JSON.parse(text); }, err: () => {} });
+    signal.throwIfAborted();
+    ensure(status === 0 && run?.plan_sha256 === fields.plan_sha256, 'ANALYSIS_FAILED',
+      '分析が完了しませんでした。入力、エンジン、実行環境を確認してください。');
+    const verified = await verifyReport(run.directory, run.run_sha256);
+    ensure(verified.run_id === plan.runId && verified.plan_sha256 === fields.plan_sha256, 'UNVERIFIED');
+    return { ...verified, directory: relative(root, local(root, run.directory)), report: run.report, evidence: run.evidence };
+  }
+  async function preview(report, part) {
+    ensure(['report', 'evidence'].includes(part));
+    try {
+      const directory = local(root, report.directory);
+      const result = await verifyReport(directory, report.run_sha256);
+      const path = local(directory, report[part]);
+      ensure(statSync(path).size <= 2 * 1024 * 1024, 'TOO_LARGE', '2 MiB を超える成果物は保存先で確認してください。');
+      const bytes = readFileSync(path);
+      ensure(digest(bytes) === result[part + '_sha256'], 'UNVERIFIED');
+      return { part, text: bytes.toString('utf8'), verified: result };
+    } catch (error) {
+      if (error?.code === 'TOO_LARGE') throw error;
+      throw new AdeError('UNVERIFIED', '保存時の記録と照合できません。変更された成果物は表示しません。', 409);
+    }
+  }
+  return {
+    diagnose: () => inspectPlayground(root, env, keyAvailable ? 'configured' : 'not_checked'),
+    plan: form => {
+      const { spec, fields } = review(form);
+      return { spec, fields };
+    },
+    execute, preview
+  };
+}

@@ -1,0 +1,192 @@
+import {
+  chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
+  realpathSync, renameSync, statSync, unlinkSync, writeFileSync
+} from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { isUtf8 } from 'node:buffer';
+import { diffLines } from 'diff';
+import { workspacePolicy, credential, maxFileSize, privateName } from '../workspace-policy.mjs';
+import { digest } from '../analysis-plan.mjs';
+import { AdeError, ensure } from './errors.mjs';
+
+const deniedName = /^(?:secrets?|credentials?|id_(?:rsa|dsa|ecdsa|ed25519)|dist|coverage|vendor)(?:$|[._-])|\.(?:env|keystore|der|cer|crt|log|sqlite3|bak|node|wasm)$/i;
+const unsafeText = /(?:\b(?:gh[pousr]_|github_pat_|sk-(?:proj-|ant-)?)[a-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}|-----BEGIN [^-\n]*PRIVATE KEY-----)/i;
+
+export function allowedText(text) {
+  return typeof text === 'string' && !text.includes('\0') && !credential.test(text) && !unsafeText.test(text);
+}
+
+function validName(name) {
+  return name && name !== '.' && name !== '..' && !/[\\:\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name) && allowedText(name)
+    && !privateName.test(name) && !deniedName.test(name);
+}
+
+function validPath(path) {
+  return typeof path === 'string' && path.length <= 600 && !isAbsolute(path)
+    && path.split('/').length <= 28 && path.split('/').every(validName);
+}
+
+function fileError() {
+  return new AdeError('FILE_UNAVAILABLE', '作業領域内の保護されていない UTF-8 ファイルを選んでください。上限は256 KiBです。');
+}
+
+function git(root, args, maxBuffer = 1024 * 1024) {
+  // Only the fixed queries below and an explicit, local worktree creation
+  // reach Git. No prompts, hooks, pagers, remote operations or user commands.
+  return execFileSync('git', ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' +
+    (process.platform === 'win32' ? 'NUL' : '/dev/null'), '-c', 'submodule.recurse=false', ...args], {
+    cwd: root, shell: false, timeout: 20000, maxBuffer, stdio: ['ignore', 'pipe', 'ignore'],
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LANG: 'C', GIT_OPTIONAL_LOCKS: '0',
+      GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null' }
+  });
+}
+
+function checkedText(data) {
+  if (data.length > maxFileSize || !isUtf8(data)) throw fileError();
+  const text = data.toString('utf8');
+  if (!allowedText(text)) throw fileError();
+  return text;
+}
+
+export function changes(before, after) {
+  // Bound work on dissimilar generated files. A full replacement still shows
+  // every byte of the proposed edit when the line algorithm hits its limit.
+  const left = before ?? '', right = after ?? '';
+  const parts = diffLines(left, right, { timeout: 100, maxEditLength: 1500 })
+    ?? [{ removed: true, value: left }, { added: true, value: right }];
+  return parts.filter(p => p.value.length).map(p => ({
+    kind: p.added ? 'add' : p.removed ? 'remove' : 'same', text: p.value
+  }));
+}
+
+export function openWorkspace(directory, { envFile, profile, protectedPaths = [] } = {}) {
+  const policy = workspacePolicy(directory, envFile, [profile, ...protectedPaths]);
+  const { root } = policy;
+  ensure(statSync(root).isDirectory());
+  function locate(path, options) {
+    if (!validPath(path) && !(path === '' && options?.directoryOnly)) throw fileError();
+    try {
+      if (realpathSync(root) !== root) throw fileError();
+      const full = policy.check(path, { ...options, metadataOnly: true });
+      if (relative(root, full).split(sep).join('/') !== path) throw fileError();
+      return full;
+    } catch { throw fileError(); }
+  }
+  function browse(path = '', filter = '', offset = 0) {
+    ensure(typeof filter === 'string' && filter.length <= 600 && Number.isSafeInteger(offset) && offset >= 0);
+    locate(path, { directoryOnly: true });
+    const search = filter.toLowerCase();
+    const entries = policy.list(path, Infinity).filter(name => validName(name.replace(/\/$/, ''))
+      && name.toLowerCase().includes(search));
+    const sorted = entries.map(name => ({ path: (path ? path + '/' : '') + name.replace(/\/$/, ''), directory: name.endsWith('/') }))
+      .sort((a, b) => Number(b.directory) - Number(a.directory) || a.path.localeCompare(b.path));
+    return { items: sorted.slice(offset, offset + 200), total: sorted.length };
+  }
+  const list = path => browse(path).items;
+  function read(path, optional = false) {
+    const full = locate(path, { create: optional });
+    if (optional && !lstatSync(full, { throwIfNoEntry: false })) return { path, text: null, sha: null };
+    try {
+      const fd = openSync(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile() || stat.size > maxFileSize || stat.nlink !== 1 || realpathSync(full) !== full) throw fileError();
+        const text = checkedText(readFileSync(fd));
+        return { path, text, sha: digest(text) };
+      } finally { closeSync(fd); }
+    } catch { throw fileError(); }
+  }
+  function draft(path, text, expected) {
+    ensure(allowedText(text) && Buffer.byteLength(text) <= maxFileSize && Buffer.from(text).toString() === text,
+      'CONTENT_REJECTED', '内容に保護対象の文字列があるか、サイズが上限を超えています。');
+    ensure(validPath(path) && !/(?:^|\/)\.github(?:\/|$)/i.test(path), 'PROTECTED', 'この場所は編集対象外です。');
+    const file = read(path, true);
+    ensure(file.sha === expected, 'STALE_FILE', '元のファイルが変わりました。もう一度開いて差分を確認してください。', 409);
+    ensure(file.text !== text, 'NO_CHANGES', '変更がありません。');
+    return { id: randomUUID(), path, before: file.text, after: text, status: 'pending', at: Date.now() };
+  }
+  function apply(change, undo = false) {
+    // Approval is bound to server-held bytes, never to a second client payload.
+    const { path } = change;
+    const before = undo ? change.after : change.before;
+    const after = undo ? change.before : change.after;
+    const expected = before === null ? null : digest(before);
+    ensure(after !== null, 'NEW_FILE', '新規作成したファイルは手元で確認してから削除してください。');
+    draft(path, after, expected);
+    const full = locate(path, { create: before === null });
+    if (before === null) mkdirSync(dirname(full), { recursive: true, mode: 0o700 });
+    ensure(realpathSync(dirname(full)) === dirname(full), 'UNSAFE_PATH');
+    const stage = join(dirname(full), '.ade-' + randomUUID() + '.tmp');
+    let written = false;
+    try {
+      writeFileSync(stage, after, { flag: 'wx', mode: 0o600 });
+      written = true;
+      const actual = read(path, true);
+      ensure(actual.text === before, 'STALE_FILE', '元のファイルが変わりました。再確認してください。', 409);
+      if (before === null) {
+        linkSync(stage, full); // atomic create-if-absent
+      } else {
+        chmodSync(stage, lstatSync(full).mode & 0o777);
+        renameSync(stage, full);
+        written = false;
+      }
+    } finally { if (written) unlinkSync(stage); }
+    return digest(after);
+  }
+  function status() {
+    try {
+      const top = git(root, ['rev-parse', '--show-toplevel']).toString().trimEnd();
+      if (realpathSync(top) !== root) return null;
+      const raw = git(root, ['status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all',
+        '--no-renames', '--ignore-submodules=all']).toString().split('\0');
+      const branch = raw.shift().slice(3).split('...')[0].replace(/^No commits yet on /, '');
+      const files = [];
+      for (const row of raw) {
+        const path = row.slice(3);
+        if (!validPath(path)) continue;
+        try { locate(path, { create: true }); } catch { continue; }
+        files.push({ code: row.slice(0, 2).trim(), path });
+        if (files.length > 150) break;
+      }
+      let head = null;
+      try { head = git(root, ['rev-parse', '--verify', 'HEAD']).toString().trim(); } catch { /* unborn */ }
+      return { branch: allowedText(branch) ? branch : 'Git', head, files: files.slice(0, 150), truncated: files.length > 150 };
+    } catch { return null; }
+  }
+  function gitDiff(path) {
+    const repo = status();
+    const entry = repo?.files.find(item => item.path === path);
+    ensure(entry, 'NOT_CHANGED', '差分が変わりました。Git の一覧を更新してください。');
+    const file = read(path, true);
+    let original = null;
+    if (repo.head && !['A', '?'].includes(entry.code[0])) {
+      try { original = checkedText(git(root, ['cat-file', 'blob', repo.head + ':' + path], maxFileSize)); }
+      catch { throw fileError(); }
+    }
+    return { path, parts: changes(original, file.text), head: repo.head };
+  }
+  return { root, read, list, browse, draft, apply, status, gitDiff };
+}
+
+export function isCheckout(root, path, branch) {
+  try {
+    const common = base => realpathSync(resolve(base, git(base, ['rev-parse', '--git-common-dir']).toString().trimEnd()));
+    return realpathSync(path) === path && realpathSync(git(path, ['rev-parse', '--show-toplevel']).toString().trimEnd()) === path
+      && git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD']).toString().trimEnd() === branch && common(root) === common(path);
+  } catch { return false; }
+}
+
+export function checkout(root, store, id, head, branch) {
+  ensure(/^[0-9a-f-]{36}$/.test(id) && /^[a-f0-9]{40,64}$/.test(head) && branch === 'ade/' + id.slice(0, 12),
+    'NEED_GIT', 'コミットのある Git プロジェクトを選んでください。');
+  const dir = join(store, 'trees');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  ensure(realpathSync(dir) === dir && !dir.startsWith(root + sep), 'UNSAFE_WORKTREE', '作業領域の外にある保存先を使ってください。');
+  const path = join(dir, id);
+  try {
+    git(root, ['worktree', 'add', '--quiet', '-b', branch, path, head]);
+    ensure(isCheckout(root, path, branch));
+  } catch { throw new AdeError('WORKTREE_FAILED', '作業ツリーを作成できません。Git の状態と書き込み権限を確認してください。'); }
+}
