@@ -62,9 +62,43 @@
 
 コメント出力にも同じ `team_id`、`game_id`、`video_id` が必要です。指定する注記は、コーチが本人の場面と確認した、人が書いた注記です。1件から12件を選びます。
 
+## 分析前の照合
+
+`run … --dry-run` は `soccer-analysis-plan/v1` の JSON を返します。
+対象チーム、試合、指定した対戦相手や選手、入力と実行版を確認できます。
+`match_id` はレポートの対象 ID、`game_ids` は根拠となる試合の一覧です。
+複数試合のスカウティングでは両者が異なります。
+
+`--expected-plan-sha256` を付けた実行では、入力を改めて読んで計画を照合し、
+一致した場合だけ出力世代を確保します。確認と実行で別々に発行する `run_id` は照合から外します。
+
+| 照合する情報 | 内容 |
+| --- | --- |
+| `code_version` と対象 | Code の製品版、Skill ID、対象 ID 群、指定時の runner と coverage |
+| `manifest_sha256` | 入力 JSON のバイト列、自チーム映像から構成した入力、またはスカウティング用の台帳 |
+| `engine_entrypoint_sha256` と `skill_revision` | 起動ファイルと、監査済み映像の場合は使用する Skill 定義やテンプレートの版 |
+| `bindings_sha256` | 解決した作業ディレクトリ、エンジン、Python、引数、該当時は選手の注記や自チームの監査済み台帳・レイアウトのハッシュ |
+
+作業領域の移動後は再確認が必要です。動画の全バイト、参照先すべての内容、Python の依存パッケージ、
+モデルや実行中の変更までは固定しません。抽出場面の分析（`sampled-video`）は
+`plan_sha256` が `null` となり、計画指定の実行を受け付けません。
+
 ## レポート
 
 出力先は `temp/<分析種別>/<team>/tactixcore-code/reports/<game>_vNNN/` です。分析種別は `ownanalysis`、`enemyanalysis`、`playeranalysis` のいずれかです。完了時に HTML レポート、エンジンが生成した根拠 JSON、対象・入力・実行版を記録した `tactixcore-run.json`、保管用の `manifest.json` を残します。世代の整理は playground の storage lifecycle を使います。
+
+### 保管中の変更を調べる
+
+`run` の完了時に表示された `run_sha256` をレポートとは別に保管してください。
+`reports verify --directory DIR --expected-run-sha256 HEX` は記録と出力の対応、対象、
+ファイル名、実行記録・HTML・根拠 JSON の SHA-256 を照合します。
+動画やエンジンの実行環境は不要です。完了時は `soccer-verified-report/v1` の
+`status: verified` と `pinned: true` が返ります。失敗時は終了コードが 0 以外になります。
+
+外部の照合値を省くと、保存先内部の整合性のみを検査し `pinned: false` を返します。
+出力一式をまとめて差し替えた場合の検出には、別に保管した照合値が必要です。
+発行者の身元や戦術解釈の正しさは保証しません。リンクや空ファイルは検証できません。
+旧版で作った記録は `LEGACY_REPORT_MISSING_DIGESTS` として扱い、そのまま残します。
 
 ## 改善候補の観察入力
 

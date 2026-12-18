@@ -1,13 +1,15 @@
 import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { analysisSkills, executeAnalysis, readWorkspaceSkill, planAnalysis } from './analysis.mjs';
+import { describePlan, planSchema } from './analysis-plan.mjs';
 
 const help = [
   'Usage: tactixcore-code run own-team-match-review --team-id ID --video URL_OR_MP4',
   '       [--playground PATH] [--review-bundle DIR] [--sample --allow-antigravity-media] [--team-name NAME] [--own-kit DESCRIPTION] [--dry-run]',
   '       tactixcore-code run opponent-scouting-gameplan --team-id ID --opponent ID --video SOURCE [--video SOURCE ...]',
   '       [--playground PATH] [--review-bundle DIR] [--dry-run]',
-  '       tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--runner adk|antigravity] [--dry-run]'
+  '       tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--opponent ID | --player ID] [--runner adk|antigravity] [--dry-run]',
+  '       Use --expected-plan-sha256 HEX in place of --dry-run to require a reviewed plan.'
 ].join('\n');
 const ownTeamSkill = 'own-team-match-review';
 export const bundledSkills = [...Object.keys(analysisSkills), ownTeamSkill, 'opponent-scouting-gameplan', 'web-search', 'web-fetch'];
@@ -40,16 +42,22 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
   let values;
   let positionals;
   try {
-    ({ values, positionals } = parseArgs({
-      args, allowPositionals: true, options: {
+    const parsed = parseArgs({
+      args, allowPositionals: true, tokens: true, options: {
         playground: { type: 'string' }, team: { type: 'string' }, game: { type: 'string' },
         'team-id': { type: 'string' }, video: { type: 'string', multiple: true }, sample: { type: 'boolean' },
         'review-bundle': { type: 'string' },
         'team-name': { type: 'string' }, 'own-kit': { type: 'string' }, 'allow-antigravity-media': { type: 'boolean' },
         input: { type: 'string' }, runner: { type: 'string' }, opponent: { type: 'string' }, player: { type: 'string' },
-        'dry-run': { type: 'boolean' }, 'otlp-endpoint': { type: 'string' }, help: { type: 'boolean' }
+        'dry-run': { type: 'boolean' }, 'expected-plan-sha256': { type: 'string' },
+        'otlp-endpoint': { type: 'string' }, help: { type: 'boolean' }
       }
-    }));
+    });
+    ({ values, positionals } = parsed);
+    const names = parsed.tokens.filter(t => t.kind === 'option' && t.name !== 'video').map(t => t.name);
+    if (names.length !== new Set(names).size || (values['dry-run'] && values['expected-plan-sha256'] !== undefined)) {
+      throw new Error('Conflicting analysis options');
+    }
   } catch {
     err(help);
     return 2;
@@ -84,16 +92,14 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     });
     if (values['dry-run']) {
       out(JSON.stringify({
-        skill_id: plan.skill, team_id: plan.team, game_ids: plan.gameIds ?? [plan.game],
-        run_id: plan.runId, ...(plan.runner && { runner: plan.runner, coverage: plan.coverage }), manifest_sha256: plan.manifestSha256,
-        engine_entrypoint_sha256: plan.engineEntrypointSha256, report_parent: plan.reportParent,
-        ...(plan.skillRevision && { skill_revision: plan.skillRevision })
+        schema: planSchema, ...describePlan(plan), run_id: plan.runId, report_parent: plan.reportParent
       }));
       return 0;
     }
     if (values.video !== undefined) err(`Game ID: ${plan.game}`);
     return await executeAnalysis(plan, {
-      env, out, err, endpoint: values['otlp-endpoint'] ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+      env, out, err, expectedPlanSha256: values['expected-plan-sha256'],
+      endpoint: values['otlp-endpoint'] ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
     });
   } catch (error) {
     const detail = error?.message ? ` (${error.message})` : '';

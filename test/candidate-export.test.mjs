@@ -42,7 +42,7 @@ test('capabilities is offline, tracks the shipped version and leaves the caller 
   assert.equal(reply.status, 0, reply.stderr);
   assert.deepEqual(JSON.parse(reply.stdout), {
     schema: 'soccer-harness-capabilities/v1', component: 'tactixcore-code',
-    version: pkg.version, provides: ['soccer-skill-candidate/v1'], accepts: []
+    version: pkg.version, provides: ['soccer-skill-candidate/v1', 'soccer-analysis-plan/v1', 'soccer-verified-report/v1'], accepts: []
   });
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);

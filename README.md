@@ -136,6 +136,22 @@ tactixcore-code pi --env-file "$TACTIXCORE_PLAYGROUND/.env" --skill soccer-ownte
 
 `pi --analysis-input` では、チーム・試合・入力を検証した後に Pi へスコープ固定のツールを1つだけ渡します。ツールはその分析を1回実行できます。OpenRouter に返すのは成功・失敗の状態で、レポートと根拠はローカルに残ります。
 
+### 確認した計画で実行し、後からレポートを照合する
+
+0.11.0 から、`--dry-run` の対象と `plan_sha256` を確認してから実行できます。
+下の例では表示されたハッシュを `PLAN_SHA256` に設定し、完了後に取得した
+`directory` と `run_sha256` をそれぞれ `RUN_DIR` と `RUN_SHA256` に設定します。
+
+```sh
+tactixcore-code run soccer-ownteam --team TEAM_ID --game GAME_ID --input ownteam.json --dry-run
+tactixcore-code run soccer-ownteam --team TEAM_ID --game GAME_ID --input ownteam.json \
+  --expected-plan-sha256 "$PLAN_SHA256"
+tactixcore-code reports verify --directory "$RUN_DIR" --expected-run-sha256 "$RUN_SHA256"
+```
+
+計画が変わった場合はエンジン起動前に停止します。検証はオフラインで行えます。
+照合範囲と旧版の扱いは [分析入力と成果物](docs/analysis-inputs.md#分析前の照合) を参照してください。
+
 ### Antigravity CLI で自チームの映像をレビュー
 
 ```sh
