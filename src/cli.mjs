@@ -1,12 +1,14 @@
 import { constants, openSync, closeSync, fstatSync, readFileSync, readSync } from 'node:fs';
 import { parseArgs, parseEnv } from 'node:util';
 import { profileDirectory, saveEnvFile, selectEnvFile } from './profile.mjs';
+import { candidateSchema, improveUsage, runImproveCommand } from './improve.mjs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 const help = `Usage
   tactixcore-code [--resume SESSION_ID] [--env-file PATH] [--model MODEL] [--max-output-tokens N] [--no-session] [--no-parallel]
   tactixcore-code --version
+  tactixcore-code capabilities
   tactixcore-code configure --env-file PATH
   tactixcore-code doctor [--env-file PATH]
   tactixcore-code check-openrouter [--env-file PATH]
@@ -20,7 +22,7 @@ const help = `Usage
   tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--dry-run]
   tactixcore-code web-search --query PUBLIC_QUERY [--env-file PATH]
   tactixcore-code web-fetch --url PUBLIC_HTTPS_URL
-  tactixcore-code improve status | scan --playground PATH [--observations FILE]
+  ${improveUsage}
 
 Use an external dotenv file or an existing OPENROUTER_API_KEY environment variable.
 doctor checks local configuration. check-openrouter queries key status only.`;
@@ -70,6 +72,12 @@ export async function main(args, {
   const defaultCommand = first === undefined || first.startsWith('--');
   const command = defaultCommand ? 'pi' : first;
   const flags = defaultCommand ? args : args.slice(1);
+  if (command === 'capabilities') {
+    if (flags.length) { err('Usage: tactixcore-code capabilities'); return 2; }
+    out(JSON.stringify({ schema: 'soccer-harness-capabilities/v1', component: pkg.name,
+      version: pkg.version, provides: [candidateSchema], accepts: [] }));
+    return 0;
+  }
   if (command === 'studio') {
     const { runStudioCommand } = await import('./studio-mcp.mjs');
     return runStudioCommand(flags, { profile: profileDirectory(env), out, err });
@@ -83,7 +91,6 @@ export async function main(args, {
     return runAnalysisCommand(command, flags, { env, out, err });
   }
   if (command === 'improve') {
-    const { runImproveCommand } = await import('./improve.mjs');
     return runImproveCommand(flags, { env, out, err });
   }
   if (!['configure', 'doctor', 'check-openrouter', 'pi', 'web-search', 'web-fetch'].includes(command)) {

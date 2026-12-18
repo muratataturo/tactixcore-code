@@ -84,6 +84,30 @@
 種類は `missing_evidence`、`opponent_scope_mismatch`、`player_unconfirmed`、`stale_source`、`inaccessible_source`、`unsupported_evidence_review` です。最後の種類では `skill_id` を `null` にします。繰り返しの判定には異なる trace ID を使い、同一トレースの重複を数えません。候補は playground の `.local/autonomy/tactixcore-code-candidates/` へ保存します。
 
 
+## 改善候補の受け渡し
+
+`capabilities` は `soccer-harness-capabilities/v1` の JSON を返します。
+`version` は CLI の製品版です。受け手は `provides` に
+`soccer-skill-candidate/v1` があるか確認します。製品の版番号を比較する必要はありません。
+
+`improve export --candidate ID` は `scan` の 64 桁の小文字 16 進 ID を使います。
+出力は次の項目に限定します。
+
+| 項目 | 内容 |
+| --- | --- |
+| `schema` / `status` | `soccer-skill-candidate/v1` / `pending_independent_evaluation` |
+| `candidate_id` | 所見、重複を除いた trace ID 群、基準版から導いた照合用の ID |
+| `kind` / `skill` / `mode` | 所見と対象 Skill。新規の `soccer-evidence-review` は `new`、既存は `update` |
+| `baseline_sha256` / `skill_sha256` | 現在の組み込み版と提案版の SHA-256。新規の基準版は `null` |
+| `evidence_count` | 確認済みの異なる trace ID の数（3〜500） |
+
+保存済みの候補から提案を再構成し、インストール済みの Skill と照合します。
+この照合は署名や独立評価の代わりにはなりません。候補・ID は私有の作業領域で扱ってください。
+基準版が変わったときは元の観察を再確認してから再スキャンし、新しい ID を使います。
+同じ ID のファイルが壊れていると `scan` も停止します。内容を確認して作業領域の別の場所に退避し、
+確認済みの観察から再作成してください。既存のファイルは上書きしません。
+終了コードは成功が 0、ファイルや照合の失敗が 1、引数の誤りが 2 です。
+
 ## Antigravity の自チーム映像レビュー
 
 詳細版は `run own-team-match-review --team-id TEAM_ID --video SOURCE` で対象の監査済み素材を引き当て、試合 ID を読み取ります。素材の作成手順は [利用ガイド](own-team-antigravity.md) にあります。サンプルレビューは次のコマンドで試合 ID を発行します。
