@@ -11,6 +11,7 @@ const assets = new Map([
   ['/render.mjs', 'render.mjs'], ['/panels.mjs', 'panels.mjs'], ['/mark.svg', 'mark.svg'],
   ['/pitch.mjs', 'pitch.mjs'], ['/inspector.mjs', 'inspector.mjs'],
   ['/media.mjs', 'media.mjs'], ['/compare.mjs', 'compare.mjs'],
+  ['/studio.mjs', 'studio.mjs'], ['/studio-detail.mjs', 'studio-detail.mjs'], ['/studio.css', 'studio.css'],
   ['/source.mjs', 'source.mjs'],
   ['/timeline.mjs', 'timeline.mjs'], ['/composer.mjs', 'composer.mjs'],
   ['/work.css', 'work.css'], ['/layout.css', 'layout.css'],

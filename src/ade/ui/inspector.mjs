@@ -3,9 +3,10 @@ import { filesPanel, changesPanel, analysisPanel } from './panels.mjs';
 import { pitchPanel } from './pitch.mjs';
 import { releaseVideo } from './media.mjs';
 import { comparePanel } from './compare.mjs';
+import { studioPanel } from './studio.mjs';
 import { icon } from './icons.mjs';
 
-const tabs = [
+const localTabs = [
   ['pitch', 'ピッチ', 'pitch', pitchPanel],
   ['files', 'ファイル', 'folder', filesPanel],
   ['changes', '変更', 'diff', changesPanel],
@@ -14,18 +15,24 @@ const tabs = [
 
 export function inspector(ctx) {
   const states = new Map();
+  const tabs = ctx.info().studio.enabled ? [['studio', 'チーム', 'team', studioPanel], ...localTabs] : localTabs;
+  const first = ctx.thread().id;
   let ticket = 0;
   function current() {
     const t = ctx.thread();
     if (!states.has(t.id)) {
       const pending = t.changes.find(c => c.status === 'pending');
-      states.set(t.id, { tab: pending ? 'changes' : t.match ? 'pitch' : 'files', change: pending?.id, zoom: false,
+      const devFirst = ctx.info().studio.landing && t.id === first;
+      const openTeams = ctx.info().studio.connected && !t.messages.length && !states.size;
+      states.set(t.id, { tab: devFirst || openTeams ? 'studio' : pending ? 'changes' : t.match ? 'pitch' : 'files',
+        change: pending?.id, zoom: false,
         half: 0, focus: null, directory: '', filter: '', plan: {}, part: 'report' });
     }
     return states.get(t.id);
   }
   function navigation() {
     const pending = ctx.thread().changes.filter(c => c.status === 'pending').length;
+    $('tabs').classList.toggle('with-studio', ctx.info().studio.enabled);
     $('tabs').replaceChildren(...tabs.map(([key, label, symbol]) => h('button', {
       class: 'tab', onclick: () => open(key), 'aria-pressed': current().tab === key
     }, icon(symbol), label, key === 'changes' && pending > 0 && h('span', 'counter', pending))),

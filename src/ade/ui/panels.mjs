@@ -308,6 +308,7 @@ export async function analysisPanel(ctx, s, draw) {
   const runs = ctx.thread().messages.filter(m => m.report).reverse();
   return h('div', 'pane-content', heading('試合分析', tool('環境を再確認', 'refresh', () => draw())),
     h('div', 'crumb', icon('folder'), ctx.info().playground, h('span', 'push'), h('span', 'badge', diagnosis.skills.filter(r => !r.missing.length).length + ' / 5 準備済み')),
+    s.studioPlan && h('div', 'callout', 'dev のチーム・試合 ID を入力しました。ローカルの台帳や監査済み素材は別途指定し、実行前に対象を確認してください。'),
     ctx.info().offline && h('div', 'callout', 'オフラインでは環境と計画を確認できます。分析エンジンは起動しません。'),
     diagnosis.skills.map(r => {
       const active = r === choice;
