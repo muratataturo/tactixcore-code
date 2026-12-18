@@ -82,9 +82,17 @@ async function demo() {
   await screenshot(page, 'ade-code');
   await click(panel, '構文チェック');
   await visible(page, '#messages', '構文チェック に合格');
+  // Hold back one thread switch to exercise quick consecutive actions.
+  const lag = async route => {
+    if (route.request().postDataJSON().git) await new Promise(resolve => setTimeout(resolve, 300));
+    await route.fallback();
+  };
+  await page.route('**/api/state', lag);
   await click(page, /シュートと決定機の分析/);
   await click(page, 'スレッドを比較');
   await page.getByLabel('比較するスレッド').selectOption({ label: '次の試合の確認事項' });
+  await page.unroute('**/api/state', lag);
+  await visible(page, '#top', 'シュートと決定機の分析');
   await visible(page, '.compared', 'ラストパス');
   await click(panel, 'この発言を引用');
   assert.match(await page.locator('#prompt').inputValue(), /ラストパス/);

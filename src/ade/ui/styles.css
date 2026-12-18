@@ -146,6 +146,7 @@ kbd { margin-left: auto; font: 11px var(--sans); letter-spacing: normal; border-
 #utility { margin: 10px; padding: 9px 0 0; border-top: 1px solid var(--line); }
 #top { grid-area: top; display: flex; align-items: center; border-bottom: 1px solid var(--line); gap: 8px; padding: 0 15px; min-width: 0; }
 #top h1 { font-size: 14px; font-weight: 610; }
+#shell[aria-busy=true] #panes { opacity: .65; cursor: progress; }
 .breadcrumb, .slash { color: var(--muted); font-size: 13px; }
 .breadcrumb { max-width: 22%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slash { opacity: .6; margin: 0 3px; }

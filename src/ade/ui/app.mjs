@@ -16,7 +16,7 @@ const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const theme = () => document.documentElement.dataset.theme;
 document.documentElement.dataset.theme = localStorage.getItem('ade.theme') === 'dark' ? 'dark' : 'light';
 
-let info, state, panel, compose, online = true, switching = false, pending = false;
+let info, state, panel, compose, online = true, switching, pending = false;
 let archive = false, drawer = false, collapsed = localStorage.getItem('ade.sidebar') === 'closed';
 let view = 'chat', panelHidden = localStorage.getItem('ade.panel') === 'closed';
 const thread = () => state.thread;
@@ -143,16 +143,30 @@ function toggleSidebar() {
 }
 
 async function switchTo(id, internal = false) {
-  if (switching || pending && !internal) return;
-  switching = true;
+  while (switching) await switching;
+  if (pending && !internal) fail('処理が完了してからスレッドを切り替えてください。');
+  // Disable controls bound to the old thread until the new snapshot arrives.
+  // Sidebar navigation can still queue a comparison against the new thread.
+  $('shell').setAttribute('aria-busy', 'true');
+  $('panes').inert = $('top').inert = true;
+  switching = api('state', { id, git: true });
   try {
-    const next = await api('state', { id, git: true });
-    state = next;
+    state = await switching;
     archive = thread().archived;
     sessionStorage.setItem('ade.thread', thread().id);
+    $('panel').replaceChildren();
     chat();
     render(true, true);
-  } finally { switching = false; }
+  } finally {
+    switching = undefined;
+    $('panes').inert = $('top').inert = false;
+    $('shell').removeAttribute('aria-busy');
+  }
+}
+
+async function compare() {
+  while (switching) await switching;
+  return panel.open('compare');
 }
 async function create(values = {}) {
   const result = await api('create', values);
@@ -228,7 +242,7 @@ function threadMenu() {
     if (t.messages.length) option('新しいスレッドに分岐', 'fork', () => fork(t.messages.at(-1)));
   }
   if (state.rootPath) option('作業フォルダのパスをコピー', 'folder', () => copy(state.rootPath));
-  option('スレッドを比較', 'split', () => panel.open('compare'));
+  option('スレッドを比較', 'split', compare);
   option('会話を Markdown でコピー', 'copy', () => copy('# ' + t.title + '\n\n' +
     t.messages.map(m => '## ' + ({ user: 'あなた', assistant: 'TactixCore', system: '操作記録', note: 'メモ' })[m.role]
       + '\n\n' + m.text).join('\n\n')));
@@ -267,7 +281,7 @@ function palette() {
     ['変更を確認', 'diff', () => panel.open('changes')], ['試合分析', 'chart', () => panel.open('analysis')],
     ['シュートマップ', 'pitch', () => panel.open('pitch')], ['サンプル試合', 'ball', sample],
     ['テストを実行', 'play', tests], ['実行ログ', 'terminal', logDialog],
-    ['スレッドを比較', 'split', () => panel.open('compare')],
+    ['スレッドを比較', 'split', compare],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true })],
     ['エージェントを選択', 'spark', ctx.models], ['設定', 'settings', settings],
     ...state.threads.map(t => [t.title, t.archived ? 'archive' : 'thread', () => switchTo(t.id)])
@@ -318,7 +332,7 @@ function renderThreads() {
   h('span', 'truncate', t.title), t.pending > 0 && h('span', { class: 'counter', title: '確認待ちの変更案' }, t.pending),
   h('small', '', t.running ? '実行中' : (Date.now() - t.updated < 86400000 ? time(t.updated) : new Date(t.updated).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }))))));
   if (!list.length) tree.append(h('p', 'muted', 'スレッドがありません。'));
-  $('utility').replaceChildren(button('スレッドを比較', 'split', () => panel.open('compare'), 'nav-item'),
+  $('utility').replaceChildren(button('スレッドを比較', 'split', compare, 'nav-item'),
     button(archive ? 'スレッドに戻る' : 'アーカイブ', archive ? 'back' : 'archive',
     () => { archive = !archive; renderThreads(); }, 'nav-item'), button('設定', 'settings', settings, 'nav-item'));
 }
@@ -388,7 +402,7 @@ function setup() {
   compact.addEventListener('change', () => { drawer = false; layout(); });
   narrow.addEventListener('change', () => { view = 'chat'; layout(); });
   document.addEventListener('keydown', e => {
-    if (e.isComposing || $('dialog').open) return;
+    if (e.isComposing || switching || $('dialog').open) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); }
     if (e.altKey && (e.code === 'KeyN' || e.key === 'n')) { e.preventDefault(); newDialog(); }
     if (e.key === 'Escape' && (drawer || narrow.matches)) chat();
