@@ -1,0 +1,64 @@
+import { matchReport } from './match.mjs';
+import { ensure } from './errors.mjs';
+import { digest } from '../analysis-plan.mjs';
+
+export const skillNames = {
+  'soccer-ownteam': '自チーム分析', 'soccer-opponent': '対戦相手分析', 'soccer-player': '選手分析',
+  'own-team-match-review': '自チーム映像レビュー', 'opponent-scouting-gameplan': '対戦相手スカウティング'
+};
+
+export function matchAnswer(match, half = 0, player) {
+  ensure(match, 'NO_MATCH', 'シュート記録を読み込むか、サンプル試合を開いてください。');
+  const shots = match.shots.filter(s => !player || s.player === player);
+  ensure(shots.length, 'NO_PLAYER', '記録にある選手を指定してください。');
+  const selected = shots.filter(s => !half || s.half === half);
+  const best = [...selected].sort((a, b) => b.xg - a.xg)[0];
+  const text = matchReport({ ...match, shots }, half, player);
+  const period = half => {
+    const group = shots.filter(s => s.half === half);
+    return { attempts: group.length, xg: group.reduce((n, s) => n + s.xg, 0) };
+  };
+  const first = period(1), second = period(2);
+  const delta = Number((second.xg - first.xg).toFixed(2));
+  const summary = !half && first.attempts && second.attempts
+    ? '1本あたりの xG は前半の **' + (first.xg / first.attempts).toFixed(2) + '** から後半の **'
+      + (second.xg / second.attempts).toFixed(2) + '** へ。合計 xG の前後半差は '
+      + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' です。' : '';
+  return { text: [text, summary].filter(Boolean).join('\n\n'), focus: best?.id,
+    half, player, matchHash: digest(JSON.stringify(match)), kind: 'shots' };
+}
+
+export function localReply(prompt, { match, workspace, analysis, progress }) {
+  const [command, ...args] = prompt.split(/\s+/);
+  if (command === '/doctor') {
+    const { skills } = analysis.diagnose();
+    progress('分析環境を確認', '5 経路');
+    return { text: '### 分析環境の確認\n\n' + skills.map(s =>
+      '- **' + skillNames[s.skill_id] + '**　' + (s.missing.length ? s.missing.join(' / ') + ' が不足' : '必要なファイルあり')).join('\n')
+      + '\n\n認証や素材の有効性は実行前に確認してください。', kind: 'diagnosis' };
+  }
+  if (command === '/git' || command === '/status') {
+    const git = workspace.status();
+    progress('Git の状態を確認');
+    return { text: !git ? 'このフォルダは Git リポジトリのルートではありません。'
+      : '**' + git.branch + '**　' + (git.head?.slice(0, 8) ?? '初回コミット前') + '\n\n' +
+      (git.files.map(file => '- ' + file.code + '　' + file.path).join('\n') || '表示対象の変更はありません。'), kind: 'git' };
+  }
+  if (command === '/files') {
+    const entries = workspace.list(args.join(' '));
+    progress('フォルダを確認', args.join(' ') || '.');
+    return { kind: 'files', text: entries.map(e => '- ' + e.path + (e.directory ? '/' : '')).join('\n') || 'ファイルがありません。' };
+  }
+  if (command === '/match' || (match && !command.startsWith('/') && /xg|シュート|得点|前半|後半|チャンス/i.test(prompt))) {
+    const half = command === '/match' ? Number(args[0] ?? 0) :
+      prompt.includes('前半') === prompt.includes('後半') ? 0 : prompt.includes('前半') ? 1 : 2;
+    ensure([0, 1, 2].includes(half), 'BAD_PERIOD', '/match 1 で前半、/match 2 で後半を選びます。');
+    progress('シュート記録を集計', 'ローカル');
+    const mentioned = [...new Set(match?.shots.map(s => s.player))].filter(name => prompt.includes(name));
+    const player = command === '/match' ? args.slice(1).join(' ') : mentioned.length === 1 ? mentioned[0] : '';
+    return matchAnswer(match, half, player || undefined);
+  }
+  ensure(command === '/help', 'LOCAL_ONLY',
+    'ローカルでは /help で使える操作を確認できます。自由な質問は Pi を選択してください。');
+  return { text: '### ローカル操作\n\n- /doctor　5種類の分析環境を診断\n- /git　ブランチと変更を確認\n- /files　フォルダを確認\n- /match　シュートを集計（1 は前半、2 は後半）\n- /match 0 選手名　選手別に集計\n- /note メモ　このスレッドに保存\n\nファイルの編集や変更案の確認は作業パネルで行えます。' };
+}

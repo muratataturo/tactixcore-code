@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { bundledSkills, readBundledSkill } from './analysis-cli.mjs';
@@ -89,6 +89,32 @@ function exportCandidate(candidate) {
   const { candidate_id, kind, skill, mode, baseline_sha256, skill_sha256, status } = candidate;
   return { schema: candidateSchema, candidate_id, kind, skill, mode, baseline_sha256, skill_sha256,
     evidence_count: candidate.source_trace_ids.length, status };
+}
+
+// Read-only views for the local ADE. Rebuild each proposal just as the CLI
+// export does. Trace IDs and unverified JSON never leave the managed state.
+export function reviewCandidates(root, id) {
+  const state = join(root, '.local', 'autonomy');
+  const directory = join(state, 'tactixcore-code-candidates');
+  const result = { stopped: false, items: [], invalid: 0, truncated: false };
+  if (!existsSync(state) && id === undefined) return result;
+  if (realpathSync(state) !== state) throw new Error('Unexpected state');
+  result.stopped = existsSync(join(state, 'STOP.json'));
+  if (!existsSync(directory) && id === undefined) return result;
+  if (realpathSync(directory) !== directory) throw new Error('Unexpected proposals');
+  if (id !== undefined) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid proposal');
+    const saved = loadCandidate(directory, id);
+    return { summary: exportCandidate(saved), before: saved.baseline_sha256 ? readBundledSkill(saved.skill) : null,
+      after: saved.skill_markdown };
+  }
+  const names = readdirSync(directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name)).sort();
+  result.truncated = names.length > 100;
+  for (const name of names.slice(0, 100)) {
+    try { result.items.push(exportCandidate(loadCandidate(directory, name.slice(0, -5)))); }
+    catch { result.invalid++; }
+  }
+  return result;
 }
 
 export function runImproveCommand(args, { env, out, err }) {
