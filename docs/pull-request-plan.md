@@ -10,7 +10,7 @@
 
 ## PR 1 — 配布と OpenRouter の接続確認
 
-- **変更** — Node.js CLI と npm の配布ファイル一覧を追加する。外部 dotenv は `--env-file` で明示し、Node の dotenv パーサーから `OPENROUTER_API_KEY` だけを読む。省略時は同名の環境変数を使う。GET `/api/v1/key` は固定の HTTPS 宛先に送り、リダイレクトを拒否する。
+- **変更** — Node.js CLI と npm の配布ファイル一覧を追加する。外部 dotenv は `--key-file` で明示し、Node の dotenv パーサーから `OPENROUTER_API_KEY` だけを読む。省略時は同名の環境変数を使う。GET `/api/v1/key` は固定の HTTPS 宛先に送り、リダイレクトを拒否する。
 - **受入** — clone したソースから1コマンドで導入できる。`doctor` はオフラインで動作し、`check-openrouter` は許可した値だけを出力する。認証失敗・タイムアウト・リダイレクトを扱う。git index と npm 配布物に認証ファイルやキーを含めない。
 - **テスト** — ダミーキーと HTTP アダプターで確認する。実クレジットを消費するテストはこの PR の範囲外。
 
@@ -54,7 +54,7 @@
 以下は PR 6 完了時の CLI 案。現在使えるコマンドは [README](../README.md) を参照。
 
 ```sh
-tactixcore-code pi --env-file /path/to/tactixcore-playground/.env --playground /path/to/tactixcore-playground
+tactixcore-code pi --key-file /path/to/tactixcore-playground/.env --playground /path/to/tactixcore-playground
 tactixcore-code run soccer-ownteam --team TEAM_ID --game GAME_ID
 tactixcore-code run soccer-opponent --team TEAM_ID --game GAME_ID --opponent OPPONENT_ID
 tactixcore-code run soccer-player --team TEAM_ID --game GAME_ID --player PLAYER_ID
