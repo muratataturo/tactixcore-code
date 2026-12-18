@@ -259,7 +259,7 @@ export function createHost(options) {
       if (isLocal) return { ...localReply(text, { match: t.match, workspace: work, analysis, ...context }), via: 'local', parent: user.id };
       const { runPiTurn } = await import('./pi.mjs');
       const result = await runPiTurn({ ...context, key, model: provider.model, stage: provider.stage,
-        studioSummary: studioSha ? t.studio.summary : undefined,
+        studioEnabled: studio.status().enabled, studioSummary: studioSha ? t.studio.summary : undefined,
         skill: input.skill, prompt: text, history, workspace: work, attachments, mode, threadId: t.id,
         agentDir: store.dir, fetchModel });
       return { ...result, via: 'pi', model: provider.name, parent: user.id };
@@ -323,7 +323,7 @@ export function createHost(options) {
     if (op === 'init') return {
       ...snapshot(input.id ?? (match && !store.list().find(t => t.id === startingThread)?.archived ? startingThread : undefined), true),
       version: pkg.version, project: basename(main.root), playground: basename(field),
-      studio: { ...studio.status(), landing: !offline && options.studio === 'dev' },
+      studio: { ...studio.status(), landing: !offline && (options.studio === 'dev' || (!options.studio && !match)) },
       demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, skills: skillNames
     };
     if (op === 'state') {

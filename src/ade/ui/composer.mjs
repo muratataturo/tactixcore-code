@@ -14,6 +14,14 @@ const modes = [
 
 export function composer(ctx) {
   const prompt = $('prompt');
+  const studioEnabled = ctx.info().studio.enabled;
+  const available = studioEnabled ? [['/dev', 'dev のチームを検索', 'team'], ...commands] : commands;
+  function teamSearch(text) {
+    if (!studioEnabled || text.includes('\n')) return;
+    const command = /^\/dev(?:\s+(.*))?$/i.exec(text);
+    if (command) return command[1]?.trim() ?? '';
+    if (/^(?:dev(?:環境)?の?)?チーム一覧(?:を?(?:見せて|教えて|表示)(?:ください)?)?[。？?]?$/i.test(text.replace(/\s+/g, ''))) return '';
+  }
   const drafts = new Map();
   let current, sending = false, composing = false, pendingEdit = 0;
   function draft() {
@@ -59,8 +67,14 @@ export function composer(ctx) {
     $('submit').replaceChildren(running
       ? tool('実行を停止', 'stop', () => ctx.stop(running.id), 'send stop')
       : tool('送信', 'arrow', send, 'send', { disabled: sending || !prompt.value.trim() }));
-    prompt.placeholder = local ? 'ローカル操作を入力、または / で選択' : 'Pi に依頼する…';
-    $('hint').replaceChildren(local
+    prompt.placeholder = local ? 'ローカル操作を入力、または / で選択' :
+      studioEnabled && !d.includeStudio ? 'Pi に依頼、または /dev チーム名 で検索' : 'Pi に依頼する…';
+    hint(local);
+  }
+  function hint(local) {
+    const canAsk = ctx.info().providerAvailable;
+    const search = teamSearch(prompt.value.trim()) !== undefined;
+    $('hint').replaceChildren(search ? h('span', '', 'dev のチームを端末で検索 ・ Pi への送信なし') : local
       ? h('span', '', ctx.info().demo ? 'オフラインデモ ・ Pi への送信なし' : canAsk
         ? 'ローカル操作 ・ AI に質問するには Pi を選択' : 'Pi 未接続 ・ ローカル操作のみ')
       : h('span', '', 'OpenRouter に送信 ・ 利用料が発生します'),
@@ -71,7 +85,7 @@ export function composer(ctx) {
     const value = prompt.value;
     const list = $('suggest');
     if (value.startsWith('/') && !value.includes(' ') && !value.includes('\n')) {
-      list.replaceChildren(...commands.filter(([command]) => command.startsWith(value)).map(([command, desc, symbol]) =>
+      list.replaceChildren(...available.filter(([command]) => command.startsWith(value)).map(([command, desc, symbol]) =>
         button(command + '　' + desc, symbol, () => fill(command), 'choice')));
       list.classList.add('command-list');
     } else {
@@ -163,7 +177,7 @@ export function composer(ctx) {
     }
   }
   function commandDialog() {
-    const close = modal('ローカル操作', h('div', 'dialog-body', commands.map(([cmd, label, symbol]) =>
+    const close = modal('ローカル操作', h('div', 'dialog-body', available.map(([cmd, label, symbol]) =>
       button(label + '　' + cmd, symbol, () => { close(); fill(cmd); }, 'choice'))));
   }
   function skillDialog() {
@@ -191,6 +205,12 @@ export function composer(ctx) {
     const id = current;
     const d = draft();
     const text = prompt.value.trim();
+    const team = teamSearch(text);
+    if (team !== undefined) {
+      d.prompt = '';
+      render();
+      return ctx.open('studio', { library: { selection: [], teamSearch: team } });
+    }
     const passesToPi = d.model !== 'local' && !text.startsWith('/');
     const { includeStudio, ...rest } = d;
     const action = { ...rest, prompt: text };
@@ -231,6 +251,7 @@ export function composer(ctx) {
     draft().prompt = prompt.value;
     autoresize();
     suggestions();
+    hint(draft().model === 'local');
     if (!ctx.thread().running) $('submit').firstElementChild.disabled = sending || !prompt.value.trim();
   };
   $('composer').onsubmit = e => { e.preventDefault(); send().catch(showError); };

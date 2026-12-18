@@ -142,10 +142,18 @@ export function studioPanel(ctx, s, draw) {
   function clear() {
     Object.assign(nav, { teams: null, team: null, games: null, selection: [], data: null, at: null });
   }
+  function session(status) {
+    if (nav.session !== undefined && nav.session !== status.generation) {
+      Object.assign(nav, { teamSearch: '', gameSearch: '', hasGames: false, hasVideos: false });
+    }
+    nav.session = status.generation;
+    if (status.generation >= ctx.info().studio.generation) Object.assign(ctx.info().studio, status);
+  }
   function teams() {
     clear();
     return load('teams', async () => {
       const status = await query('status');
+      session(status);
       if (status.signingIn) return { page: 'signingIn' };
       if (!status.connected) return { page: 'connect' };
       return query('teams');
@@ -157,7 +165,7 @@ export function studioPanel(ctx, s, draw) {
       h('p', '', '認証情報はこの端末の Code に保存され、ターミナル版と共有されます。')
     ] }) || !visible()) return;
     await load('signingIn', async () => {
-      await query('login', { confirm: true });
+      session(await query('login', { confirm: true }));
       return { page: 'teams', ...await query('teams') };
     }, teams);
   }

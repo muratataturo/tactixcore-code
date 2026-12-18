@@ -163,6 +163,7 @@ async function switchTo(id, internal = false, viewState) {
   try {
     state = await switching;
     if (viewState) Object.assign(panel.current(), viewState);
+    if (panel.current().library) await panel.checkStudio().catch(() => {});
     archive = thread().archived;
     sessionStorage.setItem('ade.thread', thread().id);
     $('panel').replaceChildren();

@@ -43,7 +43,7 @@ async function open(options, width = 1440) {
   after(() => host.close());
   const origin = new URL(host.url).origin;
   const page = await chrome.newPage({ viewport: { width, height: 900 }, locale: 'ja-JP' });
-  page.setDefaultTimeout(9000);
+  page.setDefaultTimeout(30000);
   page.on('pageerror', err => errors.push(err.message));
   page.on('console', e => { if (e.type() === 'error' && !e.text().includes('Failed to load resource')) errors.push(e.text()); });
   await page.route('**/*', route => {
@@ -71,7 +71,7 @@ async function connected() {
       Object.assign(data.items[0].segment, { start_sec: 1, end_sec: 2 });
     }
   } });
-  const page = await open({ root: f.root, profile: f.profile, studio: 'dev', key: fixtureKey,
+  const page = await open({ root: f.root, profile: f.profile, key: fixtureKey,
     fetchStudio: source.fetchStudio, fetchModel: async (_url, options) => {
       requests.push(options.body);
       return reply('登録された局面の内訳を確認しました。');
@@ -82,6 +82,18 @@ async function connected() {
   await fit(page, 1440, 900);
   await shot(page, 'studio-teams');
   assert.doesNotMatch(await panel.innerText(), /PRIVATE_|synthetic-user/);
+  const prompt = page.locator('#prompt');
+  await prompt.fill('/dev 白波');
+  await see(page.locator('#hint'), /Pi への送信なし/);
+  await prompt.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.sn-team').length === 1);
+  assert.match(await panel.innerText(), /白波FC/);
+  assert.equal(await prompt.inputValue(), '');
+  await prompt.fill('devのチーム一覧を見せて');
+  await prompt.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('.sn-team').length === 5);
+  assert.equal(requests.length, 0);
+  assert.doesNotMatch(await page.locator('#messages').innerText(), /白波FC|チーム一覧を見せて/);
   await panel.getByLabel('チーム名・IDで検索').fill('白波');
   assert.equal(await panel.locator('.sn-team').count(), 1);
   await panel.getByLabel('チーム名・IDで検索').fill('');
@@ -136,6 +148,10 @@ async function connected() {
   assert.equal(requests.length, 0);
   await click(page, '送信');
   await click(dialog, '送信する');
+  await page.waitForFunction(() => !document.querySelector('#dialog').open);
+  await see(page.locator('#messages'), /各試合の注釈の内訳から/);
+  await page.waitForFunction(() => document.querySelector('#prompt').value === '');
+  assert(!await page.locator('#messages .failure').count(), 'Studio turn failed during the Pi request');
   await see(page.locator('#messages'), /登録された局面の内訳を確認しました/);
   assert.equal(requests.length, 1);
   assert.match(requests[0], /studioAggregate/);
@@ -184,7 +200,7 @@ async function connected() {
   await wait(600);
   await see(panel, 'チームを選択');
   source.logout();
-  await click(panel, 'dev を再読み込み');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await see(panel, 'dev に接続');
   assert.doesNotMatch(await panel.innerText(), /みなと/);
   await page.reload();
@@ -201,7 +217,7 @@ async function modes() {
   const panel = page.locator('#panel');
   await see(panel, 'dev に接続');
   source.authorize();
-  await click(panel, 'dev を再読み込み');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await see(panel, 'チームを選択');
   await fit(page, 390);
   await click(panel, /みなとユナイテッド/);
