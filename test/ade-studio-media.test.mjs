@@ -50,6 +50,22 @@ test('only an explicit choice of the inspected video authorizes a fixed-size dev
   await assert.rejects(c.read(handle), { code: 'STUDIO_EXPIRED' });
 });
 
+test('range grants expire after inactivity and never buffer an entire large video in one request', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const c = await host(t, { media: Buffer.alloc(3 * 1024 * 1024), respond(name, args, data) {
+    if (name === 'get_video_download_info') data.chunk_bytes = 8 * 1024 * 1024;
+  } });
+  const { handle } = await c.query('play', c.params);
+  t.mock.timers.tick(9 * 60000);
+  const first = await c.read(handle, 'bytes=0-');
+  assert.equal(first.bytes.length, 2 * 1024 * 1024);
+  t.mock.timers.tick(2 * 60000);
+  assert.equal((await c.read(handle, 'bytes=-1')).bytes.length, 1);
+  t.mock.timers.tick(10 * 60000);
+  await assert.rejects(c.read(handle, 'bytes=0-1'), { code: 'STUDIO_EXPIRED' });
+  assert.equal(c.calls.filter(call => call.name === 'range').length, 2);
+});
+
 test('video access stays bound to the dev account, workspace and inspected metadata', async t => {
   let patch = {};
   const c = await host(t, { respond(name, args, data) {

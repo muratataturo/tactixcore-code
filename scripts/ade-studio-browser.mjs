@@ -65,8 +65,10 @@ async function connected() {
   const f = setup({ after });
   const requests = [];
   let slow = false;
-  const source = studioFixture(f.profile, { media: clip ? readFileSync(clip) : undefined, respond: async (name, args, data) => {
+  const media = clip ? readFileSync(clip) : undefined;
+  const source = studioFixture(f.profile, { media, respond: async (name, args, data) => {
     if (slow && name === 'get_analysis_results') await wait(500);
+    if (media && name === 'get_video_download_info') data.chunk_bytes = Math.ceil(media.length / 3);
     if (clip && name === 'get_transition_annotations' && data.items[0]) {
       Object.assign(data.items[0].segment, { start_sec: 1, end_sec: 2 });
     }
@@ -179,9 +181,12 @@ async function connected() {
   if (clip) {
     await click(dialog, 'dev の映像を読み込む');
     await dialog.locator('video').waitFor();
-    await page.waitForFunction(() => Math.abs(document.querySelector('#dialog video').currentTime - 1) < 0.1);
+    await page.waitForFunction(() => {
+      const video = document.querySelector('#dialog video');
+      return !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - 1) < 0.1;
+    });
     assert.equal(source.calls.filter(c => c.name === 'get_video_download_info').length, 1);
-    assert(source.calls.some(c => c.name === 'range'));
+    assert(new Set(source.calls.filter(c => c.name === 'range').map(c => c.range)).size > 1);
     await fit(page, 390);
     await shot(page, 'studio-player');
     await fit(page, 1440, 900);
