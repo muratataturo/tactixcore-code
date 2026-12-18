@@ -4,18 +4,27 @@
 
 [ADE の使い方](docs/ade.md) · [変更履歴と互換性](CHANGELOG.md) · [分析入力と成果物](docs/analysis-inputs.md) · [PR 計画](docs/pull-request-plan.md)
 
-## ADE を試す
+## ADE で Strategy Navigator のチームを開く
 
-Node.js 22.19 以上を用意し、リポジトリのルートで実行してください。デモは API キー不要です。
+Node.js 22.19 以上を用意し、信頼できるリポジトリのルートで実行してください。通常起動で Strategy Navigator の **dev** を開きます。
 
 ```sh
 npm ci --ignore-scripts
-node bin/tactixcore-code.mjs ade --demo
+node bin/tactixcore-code.mjs ade
 ```
 
-![架空の試合の前後半を比較する画面。右側のピッチでシュートの位置と起点を確認できます。](docs/images/ade.png)
+「チーム」からログインすると、dev で閲覧できるチームと試合が表示されます。CLI でログイン済みなら同じ認証を使います。チームを検索するには入力欄で `/dev チーム名` を実行します。最大5試合を比較でき、注釈の時刻から映像を確認できます。
 
-「シュートと決定機の分析」で前後半や選手を切り替え、「前後半の集計を実装」で集計コードの差分をレビューできます。デモは終了時に破棄されます。実際のプロジェクトを開くには、信頼できるフォルダを `ade --workspace DIR` で指定します。
+![dev のチーム一覧と試合検索への入り口。画面のチームと試合は架空のものです。](docs/images/ade-studio.png)
+
+チームの閲覧には Pi のキーは不要です。「スレッドで開く」で集計を端末に保存し、Pi に送る範囲を確認できます。Pi への送信には OpenRouter のキーと利用料が必要です。[試合の選択・映像の転送・Pi に渡す情報](docs/ade.md) を確認してください。
+
+| 用途 | 起動コマンド |
+| --- | --- |
+| dev を開く | `node bin/tactixcore-code.mjs ade --studio dev` |
+| Studio への接続を無効にして開発する | `node bin/tactixcore-code.mjs ade --studio off` |
+| 架空のシュートとコード変更例を試す | `node bin/tactixcore-code.mjs ade --demo` |
+| 自分のプロジェクトをオフラインで開く | `node bin/tactixcore-code.mjs ade --workspace DIR --offline` |
 
 ## インストール
 
@@ -65,7 +74,7 @@ Python やモデルは起動せず、動画も読みません。映像レビュ�
 
 ## Studio MCP（OAuth 認証・動画・トランジション注釈取得とキャッシュ管理）
 
-任意のディレクトリから Studio API の MCP エンドポイントへ OAuth (PKCE + DPoP) で接続し、動画メタデータ・動画ファイル・トランジション注釈を取得できます。認証情報とキャッシュはユーザープロファイル（`~/.config/tactixcore-code/studio-auth.json`, `~/.config/tactixcore-code/studio-cache/`）に保存されるため、作業ディレクトリに依存しません。
+以下はターミナル版の機能です。ADE では dev だけを読み取り専用で使います。任意のディレクトリから Studio API の MCP エンドポイントへ OAuth (PKCE + DPoP) で接続し、動画メタデータ・動画ファイル・トランジション注釈を取得できます。認証情報とキャッシュはユーザープロファイル（`~/.config/tactixcore-code/studio-auth.json`, `~/.config/tactixcore-code/studio-cache/`）に保存されるため、作業ディレクトリに依存しません。
 
 ### Pi 会話セッション内での操作
 

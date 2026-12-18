@@ -25,6 +25,15 @@ const ctx = {
   open: (...args) => panel.open(...args),
   fill: value => compose.fill(value), attach: file => compose.attach(file), models: () => compose.modelDialog(),
   quote: (text, intent) => compose.quote(text, intent),
+  startStudio: async (ticket, library) => {
+    if (pending || switching) fail('前の操作の完了をお待ちください。');
+    pending = true;
+    try {
+      const { id } = await api('studioStart', { ticket, confirm: true });
+      await switchTo(id, true, { tab: 'studio', library });
+      $('timeline').scrollTop = 0;
+    } finally { pending = false; }
+  },
   swap: async id => {
     const other = thread().id;
     await switchTo(id);
@@ -36,7 +45,8 @@ const ctx = {
 async function api(op, input = {}) {
   if (!token) fail('ターミナルに表示された起動用リンクから開いてください。');
   const res = await fetch('/api/' + op, {
-    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+    method: 'POST', credentials: op === 'studio' && ['play', 'stop'].includes(input.action) ? 'same-origin' : 'omit',
+    cache: 'no-store', redirect: 'error',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(input)
   });
   const data = await res.json();
@@ -142,7 +152,7 @@ function toggleSidebar() {
   layout();
 }
 
-async function switchTo(id, internal = false) {
+async function switchTo(id, internal = false, viewState) {
   while (switching) await switching;
   if (pending && !internal) fail('処理が完了してからスレッドを切り替えてください。');
   // Disable controls bound to the old thread until the new snapshot arrives.
@@ -152,6 +162,8 @@ async function switchTo(id, internal = false) {
   switching = api('state', { id, git: true });
   try {
     state = await switching;
+    if (viewState) Object.assign(panel.current(), viewState);
+    if (panel.current().library) await panel.checkStudio().catch(() => {});
     archive = thread().archived;
     sessionStorage.setItem('ade.thread', thread().id);
     $('panel').replaceChildren();
@@ -260,6 +272,10 @@ function settings() {
       localStorage.setItem('ade.theme', theme());
       settings();
     }),
+    h('h3', '', 'Strategy Navigator'),
+    info.studio.enabled ? choice('dev のチームを開く', 'Studio の認証でチーム・試合・注釈を読み取ります。', 'team', () => {
+      $('dialog').close(); panel.open('studio');
+    }) : h('p', 'muted', 'この起動モードでは Studio に接続しません。通常起動でチームを開けます。'),
     h('h3', '', 'エージェント接続'),
     h('p', 'muted', info.providerAvailable ? 'Pi を利用できます。送信時に使用するモデルと操作範囲を選択できます。'
       : 'Pi を使う場合は、OpenRouter キーをプロジェクトの外に保存し、次のコマンドで起動してください。'),
@@ -277,6 +293,7 @@ function palette() {
   const filter = h('input', { placeholder: 'スレッドと操作を検索…', 'aria-label': 'スレッドと操作を検索', autofocus: '', type: 'search' });
   const close = modal('クイックアクセス', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
   const choices = [
+    ...(info.studio.enabled ? [['Strategy Navigator　dev のチームと試合', 'team', () => panel.open('studio')]] : []),
     ['新しいスレッド', 'plus', newDialog], ['ファイルを開く', 'folder', () => panel.open('files')],
     ['変更を確認', 'diff', () => panel.open('changes')], ['試合分析', 'chart', () => panel.open('analysis')],
     ['シュートマップ', 'pitch', () => panel.open('pitch')], ['サンプル試合', 'ball', sample],
@@ -284,7 +301,7 @@ function palette() {
     ['スレッドを比較', 'split', compare],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true })],
     ['エージェントを選択', 'spark', ctx.models], ['設定', 'settings', settings],
-    ...state.threads.map(t => [t.title, t.archived ? 'archive' : 'thread', () => switchTo(t.id)])
+    ...state.threads.map(t => [[t.title, t.studioTeam, t.studioGame].filter(Boolean).join('　'), t.archived ? 'archive' : 'thread', () => switchTo(t.id)])
   ];
   let selected = 0;
   function select(i) {
@@ -328,8 +345,9 @@ function renderThreads() {
     h('span', 'push'), archive && button('戻る', 'back', () => { archive = false; renderThreads(); }, 'text-btn')),
   ...list.map(t => h('button', { class: 'thread-item' + (t.id === thread().id ? ' current' : ''),
     title: t.title, 'aria-current': t.id === thread().id ? 'page' : null, onclick: () => switchTo(t.id) },
-  t.running ? h('span', 'spinner') : icon(t.pinned ? 'pin' : t.branch ? 'branch' : 'thread', 15),
-  h('span', 'truncate', t.title), t.pending > 0 && h('span', { class: 'counter', title: '確認待ちの変更案' }, t.pending),
+  t.running ? h('span', 'spinner') : icon(t.pinned ? 'pin' : t.branch ? 'branch' : t.studioTeam ? 'team' : 'thread', 15),
+  h('span', 'truncate', t.title, t.studioTeam && h('small', 'truncate', t.studioTeam + ' ／ ' + t.studioGame)),
+  t.pending > 0 && h('span', { class: 'counter', title: '確認待ちの変更案' }, t.pending),
   h('small', '', t.running ? '実行中' : (Date.now() - t.updated < 86400000 ? time(t.updated) : new Date(t.updated).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }))))));
   if (!list.length) tree.append(h('p', 'muted', 'スレッドがありません。'));
   $('utility').replaceChildren(button('スレッドを比較', 'split', compare, 'nav-item'),
@@ -393,6 +411,11 @@ function setup() {
   const newThread = button('新しいスレッド', 'plus', newDialog, 'new-thread');
   newThread.append(h('kbd', '', apple ? '⌥ N' : 'Alt N'));
   $('new').append(newThread);
+  if (info.studio.enabled) {
+    const studio = button('Strategy Navigator', 'team', () => panel.open('studio'), 'nav-item nav-studio');
+    studio.append(h('span', 'dev-badge', 'dev'));
+    $('new').append(studio);
+  }
   const search = button('検索・操作', 'search', palette, 'nav-item');
   search.append(h('kbd', '', apple ? '⌘ K' : 'Ctrl K'));
   $('search').append(search);
@@ -433,6 +456,7 @@ async function boot() {
   $('shell').hidden = false;
   panel = inspector(ctx);
   compose = composer(ctx);
+  if (info.studio.landing && !prior) { panelHidden = false; if (narrow.matches) view = 'panel'; }
   setup();
   layout();
   render(false, true);

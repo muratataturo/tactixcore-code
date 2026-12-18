@@ -3,9 +3,10 @@ import { filesPanel, changesPanel, analysisPanel } from './panels.mjs';
 import { pitchPanel } from './pitch.mjs';
 import { releaseVideo } from './media.mjs';
 import { comparePanel } from './compare.mjs';
+import { studioPanel } from './studio.mjs';
 import { icon } from './icons.mjs';
 
-const tabs = [
+const localTabs = [
   ['pitch', 'ピッチ', 'pitch', pitchPanel],
   ['files', 'ファイル', 'folder', filesPanel],
   ['changes', '変更', 'diff', changesPanel],
@@ -14,18 +15,44 @@ const tabs = [
 
 export function inspector(ctx) {
   const states = new Map();
+  const tabs = ctx.info().studio.enabled ? [['studio', 'チーム', 'team', studioPanel], ...localTabs] : localTabs;
+  const first = ctx.thread().id;
   let ticket = 0;
+  // A CLI login can change while the user is in another window. Invalidate
+  // every previous in-memory catalog, including inactive threads.
+  async function checkStudio() {
+    const studio = ctx.info().studio;
+    if (!studio.enabled) return;
+    const next = await ctx.query('studio', { action: 'status' });
+    if (next.generation < studio.generation) return;
+    Object.assign(studio, next);
+    let refresh = false;
+    for (const s of states.values()) {
+      const nav = s.library;
+      if (!nav || nav.session === undefined || nav.page === 'loading' && ['teams', 'signingIn'].includes(nav.loading)) continue;
+      if (nav.session === next.generation && !(nav.page === 'signingIn' && !next.signingIn)) continue;
+      nav.generation++;
+      delete s.library;
+      if (s === current() && s.tab === 'studio') refresh = true;
+    }
+    if (refresh) await draw();
+  }
+  if (ctx.info().studio.enabled) window.addEventListener('focus', () => checkStudio().catch(() => {}));
   function current() {
     const t = ctx.thread();
     if (!states.has(t.id)) {
       const pending = t.changes.find(c => c.status === 'pending');
-      states.set(t.id, { tab: pending ? 'changes' : t.match ? 'pitch' : 'files', change: pending?.id, zoom: false,
+      const devFirst = ctx.info().studio.landing && t.id === first;
+      const openTeams = ctx.info().studio.enabled && (t.studio || ctx.info().studio.landing && !t.messages.length);
+      states.set(t.id, { tab: devFirst || openTeams ? 'studio' : pending ? 'changes' : t.match ? 'pitch' : 'files',
+        change: pending?.id, zoom: false,
         half: 0, focus: null, directory: '', filter: '', plan: {}, part: 'report' });
     }
     return states.get(t.id);
   }
   function navigation() {
     const pending = ctx.thread().changes.filter(c => c.status === 'pending').length;
+    $('tabs').classList.toggle('with-studio', ctx.info().studio.enabled);
     $('tabs').replaceChildren(...tabs.map(([key, label, symbol]) => h('button', {
       class: 'tab', onclick: () => open(key), 'aria-pressed': current().tab === key
     }, icon(symbol), label, key === 'changes' && pending > 0 && h('span', 'counter', pending))),
@@ -68,6 +95,7 @@ export function inspector(ctx) {
     if (key === 'analysis') state.report = null;
     Object.assign(state, { tab: key }, extra);
     ctx.showPanel();
+    if (key === 'studio' && state.library?.session !== undefined) void checkStudio().catch(() => {});
     return draw();
   }
   function invalidate(previous, next) {
@@ -124,6 +152,6 @@ export function inspector(ctx) {
     setRatio(ratio);
   }
   resize();
-  return { current, navigation, open, draw, invalidate, dirty: () => [...states.values()].some(s =>
+  return { current, navigation, open, draw, invalidate, checkStudio, dirty: () => [...states.values()].some(s =>
     (s.draft !== undefined && s.draft !== s.file?.text) || s.video?.marks.size) };
 }

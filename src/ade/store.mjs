@@ -68,6 +68,7 @@ export function openStore(profile, root, playground) {
     const summaries = db.prepare(`SELECT id,revision,updated,json_extract(data,'$.title') title,
       json_extract(data,'$.branch') branch,json_extract(data,'$.pinned') pinned,
       json_extract(data,'$.archived') archived,json_extract(data,'$.running') running,
+      json_extract(data,'$.studio.team') studioTeam, json_extract(data,'$.studio.games[0]') studioGame,
       json_extract(data,'$.model') model,json_extract(data,'$.matchKey') matchKey,json_extract(data,'$.pending') pending
       FROM threads ORDER BY pinned DESC, updated DESC,rowid DESC`);
     function list() {

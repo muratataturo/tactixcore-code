@@ -47,7 +47,8 @@ function messageView(ctx, m) {
     const [request, ...tail] = m.text.split('\n\n> ');
     const quote = tail.join('\n\n> ').replace(/^> /gm, '');
     return h('div', 'user-turn',
-      h('div', 'bubble', m.attachments?.map(f => h('div', 'tagged', icon('file', 13), f.path)), request,
+      h('div', 'bubble', m.studioSha && h('div', 'tagged', icon('team', 13), 'dev の試合集計を添付'),
+        m.attachments?.map(f => h('div', 'tagged', icon('file', 13), f.path)), request,
         quote && h('details', 'quote', h('summary', '', '引用を表示　', quote.split('\n').length, '行'), h('pre', 'raw', quote))),
       h('div', 'meta', tool('入力欄に戻す', 'edit', () => ctx.fill(m.text)), follow, stamps));
   }
@@ -60,6 +61,9 @@ function messageView(ctx, m) {
   const refs = m.report;
   return h('article', 'answer', h('div', 'author', h('img', { src: '/mark.svg', width: 24, height: 24, alt: '' }),
     h('b', '', 'TactixCore'), h('span', 'origin', m.model || 'ローカル'), stamps),
+  m.kind === 'studio' && t.studio && h('div', 'sn-saved', h('b', '', t.studio.team),
+    t.studio.games.map((name, i) => h('div', '', '試合 ' + (i + 1) + '　' + name)),
+    h('small', '', new Date(t.studio.at).toLocaleString('ja-JP') + ' 取得 ・ 保存時点の集計')),
   activity(m.steps, m.elapsed), markdown(m.text),
   m.check && h('div', 'check-card', h('div', 'meta', icon(m.failed ? 'info' : 'check'), m.check.path || m.check.command,
     m.check.sha && h('code', '', m.check.sha.slice(0, 8)), h('span', 'push'), '終了値 ', m.check.code ?? '—'),
@@ -82,7 +86,7 @@ function messageView(ctx, m) {
       await ctx.action('reportDraft', { message: m.id });
       ctx.open('changes', { change: ctx.thread().changes.at(-1).id });
     }, 'btn compact', { disabled: t.archived || !!t.running })],
-  (showPitch || refs) && button('開発に引き継ぐ', 'branch', () => ctx.fork(m, true), 'btn compact'),
+  (showPitch || refs || m.kind === 'studio') && button('開発に引き継ぐ', 'branch', () => ctx.fork(m, true), 'btn compact'),
   m.kind === 'diagnosis' && button('分析条件を設定', 'chart', () => ctx.open('analysis'), 'btn compact'),
   m.kind === 'git' && button('差分を開く', 'diff', () => ctx.open('changes'), 'btn compact'),
   m.kind === 'files' && button('ファイルを開く', 'folder', () => ctx.open('files'), 'btn compact'),
@@ -99,10 +103,11 @@ function welcome(ctx) {
     h('h1', '', '何から始めますか？'),
     h('p', '', ready ? '分析を進めたり、Pi とコードについて相談できます。' : 'このコンピュータ上で、試合の分析やコードの確認ができます。'),
     h('div', 'starters',
+      ctx.info().studio.enabled && choice('チームから試合を開く', 'Strategy Navigator の dev で注釈や分析履歴を確認', 'team', () => ctx.open('studio')),
       choice('試合を分析する', '台帳・映像から実行計画を作成', 'chart', () => ctx.open('analysis')),
       choice('コードを確認する', 'ファイルを開いて変更を提案', 'code', () => ctx.open('files')),
       ctx.thread().match ? choice('シュートを集計する', 'ピッチ上で決定機を確認', 'pitch', () => ctx.sendLocal('/match'))
-        : choice('サンプル試合を開く', '架空の試合でピッチと差分を試す', 'pitch', ctx.sample),
+        : !ctx.info().studio.enabled && choice('サンプル試合を開く', '架空の試合でピッチと差分を試す', 'pitch', ctx.sample),
       ready ? choice('Pi と作業する', 'モデルと操作範囲を選択', 'spark', ctx.models)
         : choice('エージェントを設定する', 'Pi と OpenRouter の接続手順', 'settings', ctx.settings)));
 }

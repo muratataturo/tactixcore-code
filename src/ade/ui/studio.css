@@ -1,0 +1,100 @@
+/* Studio's catalog and match inspector share the right pane with local tools. */
+.dev-badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--wash); color: var(--strong); font: 600 11px/1.45 var(--mono); }
+#new .nav-studio { margin-top: 7px; color: var(--strong); font-size: 12.5px; gap: 8px; }
+.nav-studio .dev-badge { margin-left: auto; }
+.thread-item .truncate small { margin-top: 4px; font-size: 11px; font-weight: 430; }
+.sn-view { padding: 15px clamp(14px,4.8cqw,26px) 4px; max-width: 840px; margin-inline: auto; min-height: 100%; overflow-wrap: anywhere; }
+.sn-brand, .sn-heading, .sn-search, .sn-filterbar, .sn-selection, .sn-back, .sn-total, .sn-team, .sn-game, .sn-game-link, .sn-event, .sn-choices button {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.sn-brand { color: var(--strong); font-size: 13px; padding-bottom: 11px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.sn-brand b { letter-spacing: -.012em; }
+.sn-heading { margin-bottom: 10px; }
+.sn-heading small { font-size: 11px; }
+.sn-connect, .sn-message { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 16px; padding: 34px 12px; color: var(--soft); font-size: 13px; line-height: 1.8; }
+.sn-connect { min-height: 300px; }
+.sn-connect > .icon { color: var(--accent); }
+.sn-connect pre { text-align: left; margin-top: 8px; }
+.sn-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 14px 0 18px; padding: 15px 0; background: var(--wash-soft); color: var(--strong); border: 1px solid color-mix(in srgb,var(--accent) 13%,transparent); border-radius: 12px; }
+.sn-stats div { padding-inline: clamp(8px,4cqw,24px); }
+.sn-stats div + div { border-left: 1px solid color-mix(in srgb,var(--accent) 16%,transparent); }
+.sn-stats small { font-size: 11.5px; color: var(--soft); }
+.sn-stats strong { display: block; margin-top: 4px; font-size: clamp(20px,5.6cqw,26px); line-height: 1.15; letter-spacing: -.025em; }
+.sn-back { background: transparent; color: var(--accent); padding: 3px 0; margin: -2px 0 12px; font-size: 12px; }
+.sn-name { margin-bottom: 6px; line-height: 1.55; }
+.sn-identity { margin: 2px 0 12px; font-size: 11.5px; line-height: 1.5; }
+.sn-help, .sn-caption { display: block; color: var(--muted); font-size: 12px; line-height: 1.65; margin: 10px 0; }
+.sn-search { background: var(--paper); border: 1px solid var(--border); border-radius: 9px; padding: 0 10px 0 12px; color: var(--muted); }
+.sn-search:focus-within { border-color: var(--accent); }
+.sn-search input, .sn-search input:focus { border: 0; outline: 0; padding: 10px 0; font-size: 13px; color: var(--ink); }
+.sn-filterbar { min-height: 40px; color: var(--soft); font-size: 12px; gap: 7px; }
+.sn-filterbar label, .sn-pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sn-view input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.sn-list, .sn-bars, .sn-clips, .sn-choices { border: 1px solid var(--line); border-radius: 11px; background: var(--paper); overflow: hidden; margin-bottom: 14px; }
+.sn-team, .sn-game-link, .sn-event, .sn-choices button { text-align: left; width: 100%; background: var(--paper); gap: 10px; padding: 13px; border-radius: 0; }
+.sn-list > * + *, .sn-clips > * + *, .sn-choices button + button { border-top: 1px solid var(--line); }
+.sn-list button:hover, .sn-clips button.sn-event:hover, .sn-choices button:hover { background: var(--hover); }
+.sn-crest { display: grid; flex-shrink: 0; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--bg); color: var(--muted); }
+.sn-crest.active { background: var(--wash); color: var(--accent); }
+.sn-label { display: block; min-width: 0; line-height: 1.5; }
+.sn-label b { display: block; font-size: 13px; font-weight: 560; overflow-wrap: anywhere; }
+.sn-label small { display: block; font-size: 11.5px; margin-top: 3px; }
+.sn-total { flex-shrink: 0; font-size: 12px; gap: 6px; color: var(--strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sn-total.muted, .sn-team > .icon, .sn-game-link > .icon { color: var(--muted); }
+.sn-game { gap: 0; padding-left: 2px; }
+.sn-pick { flex-shrink: 0; justify-content: center; width: 36px; align-self: stretch; }
+.sn-game-link { padding-left: 4px; flex: 1; }
+.sn-game:has(input:checked), .sn-game:has(input:checked) button { background: var(--wash-soft); }
+.sn-selection { position: sticky; bottom: 0; background: var(--surface); padding: 12px 0; border-top: 1px solid var(--border); color: var(--soft); z-index: 2; font-size: 12px; }
+.sn-selection small { font-size: 11px; }
+.sn-choices { margin-top: 14px; }
+.sn-choices button { padding: 9px 12px; font-size: 12px; }
+.sn-choices b { white-space: nowrap; color: var(--muted); }
+.sn-choices [aria-pressed=true], .sn-attachment[aria-pressed=true] { background: var(--wash); color: var(--strong); }
+.sn-choices [aria-pressed=true] b { color: inherit; }
+.sn-compare { margin: 20px 0; }
+.sn-compare table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 7px; table-layout: fixed; }
+.sn-compare td, .sn-compare th { padding: 7px 2px; text-align: center; border-bottom: 1px solid var(--line); }
+.sn-compare th:first-child { text-align: left; width: 32%; font-size: 11.5px; }
+.sn-compare tr:first-child td { color: var(--accent); font-weight: 600; }
+.sn-compare button { color: var(--accent); background: transparent; font-size: 11px; padding: 0; }
+.sn-bars { padding: 14px; }
+.sn-bar { display: grid; grid-template-columns: 100px minmax(0,1fr) 34px; align-items: center; gap: 10px; margin: 9px 0; color: var(--soft); font-size: 12px; }
+.sn-bar progress { appearance: none; width: 100%; height: 7px; border: none; border-radius: 9px; overflow: hidden; background: var(--hover); accent-color: var(--accent); }
+.sn-bar progress::-webkit-progress-bar { background: var(--hover); }
+.sn-bar progress::-webkit-progress-value { background: var(--accent); border-radius: 9px; }
+.sn-bar progress::-moz-progress-bar { background: var(--accent); }
+.sn-bar b { text-align: right; color: var(--ink); }
+.sn-breakdown { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-top: 10px; margin-top: 13px; border-top: 1px solid var(--line); color: var(--soft); font-size: 11.5px; }
+.sn-sections { display: flex; align-items: center; gap: 7px; margin: 18px 0 7px; }
+.sn-filterbar select { min-width: 0; width: 50%; background: var(--paper); border: 1px solid var(--border); padding: 6px 3px; border-radius: 7px; font-size: 12px; }
+.sn-time { flex-shrink: 0; min-width: 45px; font: 600 12px/1.7 var(--mono); color: var(--accent); }
+.sn-time small { font-size: 11px; }
+.sn-clips > small, .sn-clips > .sn-caption { padding-inline: 13px; }
+.sn-event .icon { color: var(--accent); }
+.sn-event .sn-label b { font-size: 12px; }
+.sn-body > .actions { margin: 14px 0 18px; }
+.sn-video video { width: 100%; max-height: 45vh; background: #111; border-radius: 9px; }
+.sn-stream, .sn-file { display: grid; gap: 9px; font-size: 12px; line-height: 1.65; }
+.sn-stream { padding: 12px; border-radius: 9px; background: var(--wash-soft); }
+.sn-file input { min-width: 0; width: 100%; }
+.sn-video > b { overflow-wrap: anywhere; }
+.sn-video .sn-clips { max-height: 210px; overflow-y: auto; }
+.sn-video .choice { width: 100%; }
+.sn-saved { background: var(--wash-soft); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; margin-bottom: 15px; font-size: 12px; line-height: 1.8; }
+.sn-saved small { margin-top: 5px; }
+@container (max-width: 540px) {
+  #tabs.with-studio { gap: 1px; padding-inline: 7px; }
+  .with-studio .tab { padding-inline: 5px; gap: 4px; font-size: 12px; }
+}
+@container (max-width: 438px) {
+  .with-studio .tab .icon { display: none; }
+  .with-studio .tab { padding-inline: 6px; }
+  .sn-team, .sn-event { gap: 7px; padding: 11px 9px; }
+}
+@container (max-width: 350px) {
+  .with-studio .tab { font-size: 11px; padding-inline: 4px; }
+  #tabs.with-studio { padding-inline: 4px; }
+  .sn-brand { gap: 5px; }
+  .sn-brand small { display: none; }
+}

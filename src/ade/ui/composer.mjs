@@ -14,12 +14,21 @@ const modes = [
 
 export function composer(ctx) {
   const prompt = $('prompt');
+  const studioEnabled = ctx.info().studio.enabled;
+  const available = studioEnabled ? [['/dev', 'dev のチームを検索', 'team'], ...commands] : commands;
+  function teamSearch(text) {
+    if (!studioEnabled || text.includes('\n')) return;
+    const command = /^\/dev(?:\s+(.*))?$/i.exec(text);
+    if (command) return command[1]?.trim() ?? '';
+    if (/^(?:dev(?:環境)?の?)?チーム一覧(?:を?(?:見せて|教えて|表示)(?:ください)?)?[。？?]?$/i.test(text.replace(/\s+/g, ''))) return '';
+  }
   const drafts = new Map();
   let current, sending = false, composing = false, pendingEdit = 0;
   function draft() {
     const t = ctx.thread();
-    if (!drafts.has(t.id)) drafts.set(t.id, { prompt: '', model: ctx.info().providerAvailable ? t.model : 'local',
-      mode: t.mode, attachments: [], skill: '' });
+    const fresh = ctx.info().studio.landing && !t.messages.length;
+    if (!drafts.has(t.id)) drafts.set(t.id, { prompt: '', model: ctx.info().providerAvailable ? (fresh ? 'auto' : t.model) : 'local',
+      mode: t.mode, attachments: [], skill: '', includeStudio: !!t.studio && ctx.info().studio.enabled });
     return drafts.get(t.id);
   }
   function autoresize() {
@@ -49,12 +58,25 @@ export function composer(ctx) {
     }, 'chip context-item')), ...(d.skill && !local ? [
       button(ctx.info().skills[d.skill], 'close', () => { d.skill = ''; controls(); }, 'chip context-item')
     ] : []));
+    if (ctx.thread().studio && !local && ctx.info().studio.enabled) {
+      $('context').prepend(button(d.includeStudio ? 'dev 集計を添付' : 'dev 集計を追加', d.includeStudio ? 'check' : 'plus', () => {
+        d.includeStudio = !d.includeStudio;
+        controls(); suggestions();
+      }, 'chip context-item sn-attachment', { 'aria-pressed': d.includeStudio }));
+    }
     $('submit').replaceChildren(running
       ? tool('実行を停止', 'stop', () => ctx.stop(running.id), 'send stop')
       : tool('送信', 'arrow', send, 'send', { disabled: sending || !prompt.value.trim() }));
-    prompt.placeholder = local ? 'ローカル操作を入力、または / で選択' : 'Pi に依頼する…';
-    $('hint').replaceChildren(local
-      ? h('span', '', ctx.info().demo ? 'デモ環境 ・ 変更は終了時に破棄' : 'ローカル処理 ・ 外部送信なし')
+    prompt.placeholder = local ? 'ローカル操作を入力、または / で選択' :
+      studioEnabled && !d.includeStudio ? 'Pi に依頼、または /dev チーム名 で検索' : 'Pi に依頼する…';
+    hint(local);
+  }
+  function hint(local) {
+    const canAsk = ctx.info().providerAvailable;
+    const search = teamSearch(prompt.value.trim()) !== undefined;
+    $('hint').replaceChildren(search ? h('span', '', 'dev のチームを端末で検索 ・ Pi への送信なし') : local
+      ? h('span', '', ctx.info().demo ? 'オフラインデモ ・ Pi への送信なし' : canAsk
+        ? 'ローカル操作 ・ AI に質問するには Pi を選択' : 'Pi 未接続 ・ ローカル操作のみ')
       : h('span', '', 'OpenRouter に送信 ・ 利用料が発生します'),
     h('span', 'push'), h('span', 'keyboard-hint', 'Shift + Enter で改行'));
   }
@@ -63,7 +85,7 @@ export function composer(ctx) {
     const value = prompt.value;
     const list = $('suggest');
     if (value.startsWith('/') && !value.includes(' ') && !value.includes('\n')) {
-      list.replaceChildren(...commands.filter(([command]) => command.startsWith(value)).map(([command, desc, symbol]) =>
+      list.replaceChildren(...available.filter(([command]) => command.startsWith(value)).map(([command, desc, symbol]) =>
         button(command + '　' + desc, symbol, () => fill(command), 'choice')));
       list.classList.add('command-list');
     } else {
@@ -75,6 +97,13 @@ export function composer(ctx) {
         button('環境を診断', 'activity', () => ctx.sendLocal('/doctor'), 'quick'),
         button('メモ', 'note', () => fill('/note '), 'quick')
       ] : [];
+      if (d.model !== 'local' && d.includeStudio && !value && !ctx.thread().running) {
+        items.push(button('局面の傾向を聞く', 'chart', () => fill('各試合の注釈の内訳から、攻守の切り替えの傾向と映像で確かめたい点を教えてください。'), 'quick'),
+          button('練習案を聞く', 'ball', () => fill('この試合集計から練習の仮説を2つ挙げ、次の試合でどう検証するか提案してください。'), 'quick'));
+      }
+      if (ctx.info().studio.enabled && !ctx.thread().messages.length && !value && !ctx.thread().running && !match) {
+        items.unshift(button('dev の試合を選択', 'team', () => ctx.open('studio'), 'quick'));
+      }
       list.replaceChildren(...items);
     }
   }
@@ -148,7 +177,7 @@ export function composer(ctx) {
     }
   }
   function commandDialog() {
-    const close = modal('ローカル操作', h('div', 'dialog-body', commands.map(([cmd, label, symbol]) =>
+    const close = modal('ローカル操作', h('div', 'dialog-body', available.map(([cmd, label, symbol]) =>
       button(label + '　' + cmd, symbol, () => { close(); fill(cmd); }, 'choice'))));
   }
   function skillDialog() {
@@ -176,17 +205,28 @@ export function composer(ctx) {
     const id = current;
     const d = draft();
     const text = prompt.value.trim();
+    const team = teamSearch(text);
+    if (team !== undefined) {
+      d.prompt = '';
+      render();
+      return ctx.open('studio', { library: { selection: [], teamSearch: team } });
+    }
     const passesToPi = d.model !== 'local' && !text.startsWith('/');
-    const action = { ...d, prompt: text };
+    const { includeStudio, ...rest } = d;
+    const action = { ...rest, prompt: text };
+    const studio = passesToPi && includeStudio && ctx.thread().studio;
+    if (studio) action.studioConsent = studio.sha;
     const scope = id + '/' + d.mode;
-    if (passesToPi && !consented.has(scope)) {
+    if (passesToPi && (studio || !consented.has(scope))) {
       const yes = await ask({ title: 'Pi へ送信しますか？', submit: '送信する', detail: [
         h('p', '', modes.find(([mode]) => mode === d.mode)[2]),
+        studio && h('div', '', h('b', '', '今回送信する dev の集計'), h('pre', 'raw', studio.summary),
+          h('p', '', '集計にはチーム名、試合名、ID、選手名、動画、メモは含まれません。')),
         h('p', '', 'この依頼と直近の Pi 会話、添付、参照したファイルの内容を OpenRouter に送ります。利用料が発生します。'),
         h('p', '', '秘密情報や共有できない試合データを含めないでください。ファイルへの反映には承認が必要です。')
       ] });
       if (!yes || current !== id) return;
-      consented.add(scope);
+      if (!studio) consented.add(scope);
     }
     sending = true;
     $('toasts').replaceChildren();
@@ -211,6 +251,7 @@ export function composer(ctx) {
     draft().prompt = prompt.value;
     autoresize();
     suggestions();
+    hint(draft().model === 'local');
     if (!ctx.thread().running) $('submit').firstElementChild.disabled = sending || !prompt.value.trim();
   };
   $('composer').onsubmit = e => { e.preventDefault(); send().catch(showError); };

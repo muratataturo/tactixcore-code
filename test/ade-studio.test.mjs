@@ -35,6 +35,7 @@ test('Studio is fixed to dev. The offline and demo hosts cannot consult Studio, 
     assert.deepEqual(c.calls, []);
   }
   const c = create(t, { signedIn: false });
+  assert.equal((await c.dispatch('init')).studio.landing, true);
   assert.equal((await c.query('status')).connected, false);
   await assert.rejects(c.query('teams'), { code: 'STUDIO_LOGIN' });
   await assert.rejects(c.query('login'), { code: 'STUDIO_CONFIRM' });
@@ -164,6 +165,7 @@ test('Studio threads contain reviewed aggregates only, never carry sample data o
     return reply(requests.length === 1 ? 'review answer' : 'other answer');
   } });
   const { ticket, summary } = await (await catalog(c)).inspect(0, 1);
+  assert.equal((await c.dispatch('init')).studio.landing, false);
   assert.equal(requests.length, 0);
   assert.equal((await c.read()).match.sample, true);
   assert.doesNotMatch(JSON.stringify(await c.read()), /ユナイテッド/);

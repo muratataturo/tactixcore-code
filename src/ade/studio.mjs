@@ -3,6 +3,7 @@ import { StudioOAuthClient, StudioMCPClient, studioProfile } from '../studio-mcp
 import { digest } from '../analysis-plan.mjs';
 import { AdeError, ensure } from './errors.mjs';
 import { teamList, gameList, verifyTarget, videoView, eventView, resultView, tally, studioBrief } from './studio-view.mjs';
+import { studioMedia, videoSources } from './studio-media.mjs';
 
 const environment = 'dev';
 const { origin } = studioProfile(environment);
@@ -10,7 +11,8 @@ const authError = () => new AdeError('STUDIO_LOGIN', 'Strategy Navigator の dev
 const changed = () => new AdeError('STUDIO_CHANGED', 'ログイン状態または一覧が変わりました。チームを再読み込みしてください。', 409);
 const unavailable = () => new AdeError('STUDIO_UNAVAILABLE', 'dev に接続できません。通信状況とアクセス権を確認して再試行してください。', 502);
 const fields = {
-  status: [], login: ['confirm'], cancel: [], teams: [], games: ['team'], inspect: ['team', 'games']
+  status: [], login: ['confirm'], cancel: [], teams: [], games: ['team'], inspect: ['team', 'games'],
+  play: ['team', 'game', 'video', 'confirm'], stop: ['handle']
 };
 
 // The browser cannot supply an origin, environment, MCP method, raw object ID
@@ -20,12 +22,14 @@ export function studioService(profile, { enabled, transport, opener }) {
   function fetchDev(url, options) {
     const target = new URL(url);
     ensure(target.origin === origin && !target.username && !target.password && !target.search && !target.hash
-      && ['/auth/requests', '/auth/token', '/mcp/studio/'].includes(target.pathname) && options.method === 'POST');
+      && ((options.method === 'POST' && ['/auth/requests', '/auth/token', '/mcp/studio/'].includes(target.pathname))
+        || (options.method === 'GET' && media.permits(target.pathname))));
     const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(40000), ...(options.signal ? [options.signal] : [])]);
     return (transport ?? globalThis.fetch)(url, { ...options, signal, redirect: 'error' });
   }
   const oauth = enabled && new StudioOAuthClient(profile, { fetchImpl: fetchDev });
   const api = enabled && new StudioMCPClient(oauth);
+  const media = studioMedia((path, options) => oauth.authorizedFetch(origin, path, options), () => status().connected);
   const briefs = new Map();
   let session = '', teams = new Map(), login, active = 0, generation = 0;
 
@@ -34,6 +38,7 @@ export function studioService(profile, { enabled, transport, opener }) {
     session = identity;
     teams = new Map();
     briefs.clear();
+    media.clear();
     api?.initializedOrigins?.clear();
   }
   function status() {
@@ -70,7 +75,7 @@ export function studioService(profile, { enabled, transport, opener }) {
     return status();
   }
 
-  async function inspect(team, game, signal) {
+  async function inspect(team, game, signal, sources) {
     // The Studio API resolves a workspace ID as well as a game ID. Use the
     // exact workspace and then verify all four fields on each response.
     const selector = { account_id: team.account, team_id: team.id, game_id: game.workspace, signal };
@@ -87,7 +92,11 @@ export function studioService(profile, { enabled, transport, opener }) {
       return project(data);
     }
     const [videos, events, history] = await Promise.all([
-      part('videos', api.getVideoMetadata, videoView),
+      part('videos', api.getVideoMetadata, data => {
+        const view = videoView(data);
+        sources.set(game.key, videoSources(team, game, data.videos, view));
+        return view;
+      }),
       part('events', api.getTransitionAnnotations, eventView),
       part('history', api.getAnalysisResults, resultView)
     ]);
@@ -106,6 +115,7 @@ export function studioService(profile, { enabled, transport, opener }) {
     if (action === 'status') return state;
     if (action === 'login') return signIn(input.confirm);
     if (action === 'cancel') { login?.abort(); return { cancelled: true }; }
+    if (action === 'stop') { media.stop(input.handle); return {}; }
     if (!state.connected) throw authError();
     ensure(!login && active < 4, 'STUDIO_BUSY', 'dev の処理が進行中です。少し待って再試行してください。', 429);
     const identity = session;
@@ -123,7 +133,7 @@ export function studioService(profile, { enabled, transport, opener }) {
         teams = new Map(list.map(team => {
           const prior = teams.get(team.key);
           return [team.key, prior && JSON.stringify(prior.team) === JSON.stringify(team)
-            ? prior : { team, games: new Map() }];
+            ? prior : { team, games: new Map(), sources: new Map() }];
         }));
         return { teams: list, at: Date.now() };
       }
@@ -138,22 +148,37 @@ export function studioService(profile, { enabled, transport, opener }) {
         if (teams.get(team.key) !== entry) throw changed();
         if (JSON.stringify([...games.values()]) !== JSON.stringify(list)) {
           entry.games = new Map(list.map(game => [game.key, game]));
+          entry.sources.clear();
         }
         return { games: list, at: Date.now() };
+      }
+      if (action === 'play') {
+        ensure(input.confirm === true, 'STUDIO_CONFIRM', 'dev からの映像転送を確認してください。');
+        const game = games.get(input.game);
+        const source = entry.sources.get(input.game)?.get(input.video);
+        if (!game || !source) throw changed();
+        const valid = () => session === identity && teams.get(team.key) === entry && games === entry.games
+          && entry.sources.get(input.game)?.has(input.video);
+        const info = await api.getVideoDownloadInfo(origin, { account_id: team.account, team_id: team.id,
+          game_id: game.workspace, video_id: source.id, asset_id: source.asset, signal });
+        sameUser();
+        if (!valid()) throw changed();
+        return media.issue(team, game, source, info, valid);
       }
       ensure(Array.isArray(input.games) && input.games.length >= 1 && input.games.length <= 5
         && new Set(input.games).size === input.games.length, 'STUDIO_SELECTION', '同じチームから1〜5試合を選択してください。');
       const selection = input.games.map(key => games.get(key));
       if (selection.some(g => !g)) throw changed();
-      const rows = [];
+      const rows = [], sources = new Map();
       for (const game of selection) {
         sameUser();
         if (teams.get(team.key) !== entry || entry.games !== games) throw changed();
-        rows.push(await inspect(team, game, signal));
+        rows.push(await inspect(team, game, signal, sources));
       }
       sameUser();
       if (teams.get(team.key) !== entry || entry.games !== games) throw changed();
       const summary = studioBrief(rows);
+      for (const game of selection) entry.sources.set(game.key, sources.get(game.key) ?? new Map());
       const ticket = randomUUID(), at = Date.now();
       const brief = { summary, at, sha: digest(summary), team: team.name, games: rows.map(r => r.game.name) };
       if (briefs.size >= 32) briefs.delete(briefs.keys().next().value);
@@ -175,5 +200,5 @@ export function studioService(profile, { enabled, transport, opener }) {
     briefs.delete(ticket);
     return saved.brief;
   }
-  return { query, status, consume, close() { lifetime.abort(); reset(''); } };
+  return { query, status, consume, range: media.range, close() { lifetime.abort(); reset(''); } };
 }

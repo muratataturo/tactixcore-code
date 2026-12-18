@@ -10,7 +10,7 @@ import { inspectPlayground, readinessSchema } from './doctor.mjs';
 const help = `Usage
   tactixcore-code [--resume SESSION_ID] [--key-file PATH] [--model MODEL] [--max-output-tokens N] [--no-session] [--no-parallel]
   tactixcore-code --version
-  tactixcore-code ade [--workspace DIR] [--playground DIR] [--match FILE] [--offline | --key-file PATH] [--allow-tests] [--no-open] [--port PORT]
+  tactixcore-code ade [--workspace DIR] [--playground DIR] [--match FILE] [--studio dev|off] [--offline | --key-file PATH] [--allow-tests] [--no-open] [--port PORT]
   tactixcore-code ade --demo
   tactixcore-code capabilities
   tactixcore-code configure --key-file PATH

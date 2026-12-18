@@ -15,7 +15,8 @@ const usage = [
   '',
   'Open a local agent workspace for a trusted directory. The default port is random.',
   '--match loads a project-relative tactixcore-shots/v1 JSON file.',
-  '--studio dev opens the read-only Strategy Navigator team browser. --studio off hides it.',
+  'The default view is Strategy Navigator dev (read-only), or the pitch with --match.',
+  '--studio dev opens the team browser even with --match. --studio off disables Studio.',
   '--offline disables provider calls, Studio and analysis engines.',
   '--allow-tests lets you confirm node --test for trusted projects. Tests run with your OS permissions.',
   '--demo uses a temporary workspace with synthetic shots; closing the host discards it.'
