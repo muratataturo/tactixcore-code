@@ -58,6 +58,13 @@ function fileSha256(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
+function ownReviewDigest(bundle, dataHash) {
+  const layout = existsSync(join(bundle, 'report_layout.json')) ? 'report_layout.json' : 'report_template.html';
+  const layoutHash = existsSync(join(bundle, layout)) ? fileSha256(inside(bundle, layout, 'file')) : null;
+  const reportData = dataHash ?? loadJson(inside(bundle, 'report_data.json', 'file')).sha256;
+  return createHash('sha256').update(JSON.stringify([reportData, layout, layoutHash])).digest('hex');
+}
+
 function insideAny(roots, candidate, kind) {
   if (typeof candidate !== 'string' || !candidate.trim()) throw new Error('Invalid input path');
   for (const base of roots) {
@@ -358,7 +365,7 @@ export function planAnalysis(skill, options) {
       artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
       manifestSha256: sha256, engineEntrypointSha256: fileSha256(moduleFile),
       ...(comprehensive && {
-        reviewSha256: directReviewSha256 ?? loadJson(inside(bundle, 'report_data.json', 'file')).sha256,
+        reviewSha256: ownReviewDigest(bundle, directReviewSha256),
         skillRevision: {
           definition_source: local ? 'playground' : 'bundled',
           definition_sha256: fileSha256(definition),

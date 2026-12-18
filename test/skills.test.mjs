@@ -171,7 +171,14 @@ test('own-team direct video selects the audited skill report without an input ma
   }), 0);
   assert.deepEqual(output[0].game_ids, [scope.game_id]);
   file(base + '/report_data.json', { ...scope, schema: 'own-team-antigravity-full/v1', source, revised: true });
-  assert.notEqual(describePlan(planAnalysis(skill, { ...options, video: source })).plan_sha256, output[0].plan_sha256);
+  const current = () => describePlan(planAnalysis(skill, { ...options, video: source })).plan_sha256;
+  const revised = current();
+  assert.notEqual(revised, output[0].plan_sha256);
+  file(base + '/report_layout.json', { bindings: { TITLE: 'Original' } });
+  const originalLayout = current();
+  assert.notEqual(originalLayout, revised);
+  file(base + '/report_layout.json', { bindings: { TITLE: 'Updated' } });
+  assert.notEqual(current(), originalLayout);
   assert.throws(() => planAnalysis(skill, { ...options, video: source, team: 'other' }), /No audited/);
   assert.throws(() => planAnalysis(skill, { ...options, video: source + 'other' }), /No audited/);
   file(base + '-2/report_data.json', { ...scope, schema: 'own-team-antigravity-full/v1', source });
