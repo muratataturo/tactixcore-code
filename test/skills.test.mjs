@@ -5,6 +5,8 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { executeAnalysis, planAnalysis } from '../src/analysis.mjs';
 import { runAnalysisCommand } from '../src/analysis-cli.mjs';
+import { describePlan } from '../src/analysis-plan.mjs';
+import { verifyReport } from '../src/reports.mjs';
 import { createWebTools, fetchPublic, isPublicAddress, searchPublic } from '../src/web.mjs';
 import { Trace } from '../src/telemetry.mjs';
 import { runPi } from '../src/pi.mjs';
@@ -24,6 +26,28 @@ function playground(t, skill, engine, family) {
   mkdirSync(join(dir, 'items'));
   mkdirSync(join(dir, 'tracks'));
   return { dir, file, scope: { schema: 1, team_id: 'test-team', game_id: 'test-game', skill } };
+}
+
+async function completeAndVerify(plan) {
+  let result;
+  assert.equal(await executeAnalysis(plan, {
+    env: {}, out: line => { result = JSON.parse(line); }, err: assert.fail,
+    start: async ({ artifact, evidence }) => {
+      const native = dirname(artifact);
+      mkdirSync(native, { recursive: true });
+      if (plan.skill === 'soccer-opponent') {
+        writeFileSync(join(native, 'evaluation.json'), '{"status":"accepted"}');
+        artifact = join(native, 'enemy-report.html');
+      }
+      writeFileSync(artifact, '<html>Fixture</html>');
+      writeFileSync(evidence, '{}');
+      return 0;
+    }
+  }), 0);
+  const receipt = await verifyReport(result.directory, result.run_sha256);
+  assert.equal(receipt.plan_sha256, describePlan(plan).plan_sha256);
+  assert.equal(receipt.skill_id, plan.skill);
+  assert.equal(receipt.pinned, true);
 }
 
 test('own-team fixture preserves the report and evidence from the scoped adapter', async t => {
@@ -85,6 +109,8 @@ test('Antigravity own-team review requires authorized media and produces a scope
   });
   assert.equal(status, 0);
   assert.equal(output[0].runner, 'antigravity');
+  assert.equal(output[0].plan_sha256, null);
+  assert.equal((await verifyReport(output[0].directory)).status, 'verified');
   assert.equal(output[0].report, 'engine/index.html');
   assert.match(output[0].directory, /own-team-match-review[/\\]code-test-team-test-game-/);
 });
@@ -108,6 +134,7 @@ test('direct own-team CLI accepts MP4, Veo and YouTube and issues a new game ID'
     assert.equal(row.team_id, scope.team_id);
     assert.equal(row.runner, 'antigravity');
     assert.equal(row.coverage, 'sampled-video');
+    assert.equal(row.plan_sha256, null);
     assert.match(row.game_ids[0], /^match-[a-f0-9-]{36}$/);
   }
   const options = { playground: dir, team: scope.team_id, video: mp4, sample: true, allowAntigravityMedia: true,
@@ -143,6 +170,8 @@ test('own-team direct video selects the audited skill report without an input ma
     env: { TACTIXCORE_PLAYGROUND: dir }, out: line => output.push(JSON.parse(line)), err: assert.fail
   }), 0);
   assert.deepEqual(output[0].game_ids, [scope.game_id]);
+  file(base + '/report_data.json', { ...scope, schema: 'own-team-antigravity-full/v1', source, revised: true });
+  assert.notEqual(describePlan(planAnalysis(skill, { ...options, video: source })).plan_sha256, output[0].plan_sha256);
   assert.throws(() => planAnalysis(skill, { ...options, video: source, team: 'other' }), /No audited/);
   assert.throws(() => planAnalysis(skill, { ...options, video: source + 'other' }), /No audited/);
   file(base + '-2/report_data.json', { ...scope, schema: 'own-team-antigravity-full/v1', source });
@@ -177,6 +206,8 @@ test('own-team CLI follows the workspace skill updates and records the effective
   assert.notEqual(after.skillRevision.definition_sha256, before.skillRevision.definition_sha256);
   assert.notEqual(after.skillRevision.template_sha256, before.skillRevision.template_sha256);
   assert.notEqual(after.engineEntrypointSha256, before.engineEntrypointSha256);
+  assert.notEqual(describePlan(after).plan_sha256, describePlan(before).plan_sha256);
+  await completeAndVerify(after);
   const output = [];
   assert.equal(await runAnalysisCommand('skills', ['show', 'own-team-match-review', '--playground', dir], {
     env: {}, out: value => output.push(value), err: assert.fail
@@ -213,7 +244,11 @@ test('opponent scouting resolves the current skill and the whole video set', asy
     env: { TACTIXCORE_PLAYGROUND: dir }, out: value => out.push(JSON.parse(value)), err: assert.fail
   }), 0);
   assert.equal(out[0].coverage, 'opponent-scouting');
+  assert.equal(out[0].match_id, 'report-1');
+  assert.equal(out[0].opponent_id, 'rival');
+  assert.equal(out[0].plan_sha256, describePlan(planned).plan_sha256);
   assert.deepEqual(out[0].game_ids, planned.gameIds);
+  await completeAndVerify(planned);
 });
 
 test('Antigravity uses the comprehensive runner for a scoped prepared bundle', t => {
@@ -294,7 +329,7 @@ test('Pi runs one pre-bound analysis and keeps its report out of the model trans
   assert.ok(spans.filter(span => span !== agent).every(span => span.parentSpanId === agent.spanId));
 });
 
-test('player adapter requires a confirmed player and maps human annotation IDs deterministically', t => {
+test('player adapter requires a confirmed player and maps human annotation IDs deterministically', async t => {
   const skill = 'soccer-player';
   const { dir, file, scope } = playground(t, skill, 'focus_player_comment', 'playeranalysis');
   file('video-test.mp4');
@@ -313,7 +348,9 @@ test('player adapter requires a confirmed player and maps human annotation IDs d
   const options = { playground: dir, team: scope.team_id, game: scope.game_id, input: 'input.json' };
   assert.throws(() => planAnalysis(skill, { ...options, player: 'someone-else' }));
   const plan = planAnalysis(skill, { ...options, player: 'confirmed-player' });
+  assert.equal(describePlan(plan).player_id, 'confirmed-player');
   assert.deepEqual(plan.args.slice(-2), ['--clip', '2']);
+  await completeAndVerify(plan);
 });
 
 test('opponent fixture rejects a different team and an unaccepted engine result', async t => {
@@ -329,6 +366,7 @@ test('opponent fixture rejects a different team and an unaccepted engine result'
   const options = { playground: dir, team: scope.team_id, game: scope.game_id, input: 'input.json' };
   assert.throws(() => planAnalysis(skill, { ...options, opponent: 'other-team' }));
   const plan = planAnalysis(skill, { ...options, opponent: 'their-team' });
+  assert.equal(describePlan(plan).opponent_id, 'their-team');
   assert.equal(plan.args.includes('--video-match-opponent'), true);
   const errors = [];
   assert.equal(await executeAnalysis(plan, {
@@ -342,6 +380,7 @@ test('opponent fixture rejects a different team and an unaccepted engine result'
   }), 1);
   assert.match(errors[0], /Analysis failed/);
   assert.match(errors[0], /engine\.log/);
+  await completeAndVerify(plan);
 });
 
 test('planAnalysis accepts inputs stored under ~/.config/tactixcore-code/studio-cache and rejects arbitrary external paths', t => {

@@ -1,9 +1,10 @@
-import { constants, openSync, closeSync, fstatSync, readFileSync, readSync } from 'node:fs';
+import { constants, openSync, closeSync, fstatSync, readSync } from 'node:fs';
 import { parseArgs, parseEnv } from 'node:util';
 import { profileDirectory, saveEnvFile, selectEnvFile } from './profile.mjs';
 import { candidateSchema, improveUsage, runImproveCommand } from './improve.mjs';
-
-const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+import pkg from '../package.json' with { type: 'json' };
+import { planSchema, verifiedSchema } from './analysis-plan.mjs';
+import { reportsUsage, runReportsCommand } from './reports.mjs';
 
 const help = `Usage
   tactixcore-code [--resume SESSION_ID] [--env-file PATH] [--model MODEL] [--max-output-tokens N] [--no-session] [--no-parallel]
@@ -19,7 +20,8 @@ const help = `Usage
   tactixcore-code sessions list | inspect SESSION_ID | path SESSION_ID
   tactixcore-code run own-team-match-review --team-id ID --video URL_OR_MP4 [--review-bundle DIR | --sample --allow-antigravity-media] [--dry-run]
   tactixcore-code run opponent-scouting-gameplan --team-id ID --opponent ID --video SOURCE [--video SOURCE ...]
-  tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--dry-run]
+  tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--dry-run | --expected-plan-sha256 HEX]
+  ${reportsUsage}
   tactixcore-code web-search --query PUBLIC_QUERY [--env-file PATH]
   tactixcore-code web-fetch --url PUBLIC_HTTPS_URL
   ${improveUsage}
@@ -75,9 +77,10 @@ export async function main(args, {
   if (command === 'capabilities') {
     if (flags.length) { err('Usage: tactixcore-code capabilities'); return 2; }
     out(JSON.stringify({ schema: 'soccer-harness-capabilities/v1', component: pkg.name,
-      version: pkg.version, provides: [candidateSchema], accepts: [] }));
+      version: pkg.version, provides: [candidateSchema, planSchema, verifiedSchema], accepts: [] }));
     return 0;
   }
+  if (command === 'reports') return runReportsCommand(flags, { out, err });
   if (command === 'studio') {
     const { runStudioCommand } = await import('./studio-mcp.mjs');
     return runStudioCommand(flags, { profile: profileDirectory(env), out, err });

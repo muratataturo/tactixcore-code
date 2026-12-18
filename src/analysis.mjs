@@ -2,12 +2,14 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   realpathSync, statSync, readFileSync, mkdirSync, writeFileSync, accessSync,
-  constants, createReadStream, readdirSync, existsSync, openSync, closeSync
+  constants, readdirSync, existsSync, openSync, closeSync
 } from 'node:fs';
 import { resolve, join, relative, sep, extname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { profileDirectory } from './profile.mjs';
 import { Trace } from './telemetry.mjs';
+import { checkPlan } from './analysis-plan.mjs';
+import { artifactDigest, encodeReport } from './reports.mjs';
 
 export const analysisSkills = {
   'soccer-ownteam': ['ownteam_analysis_adk', 'ownteam_analysis_adk.cli'],
@@ -121,11 +123,11 @@ function matchingReviewBundle(root, parent, team, video, requested) {
     const manifest = join(bundle, 'report_data.json');
     if (!existsSync(manifest)) continue;
     try {
-      const { data } = loadJson(inside(bundle, manifest, 'file'));
+      const { data, sha256 } = loadJson(inside(bundle, manifest, 'file'));
       if (data?.schema !== 'own-team-antigravity-full/v1' || data.team_id !== team) continue;
       if (!sourceMatchesReview(bundle, video, data.source)) continue;
       id(data.game_id);
-      matches.push({ bundle, data });
+      matches.push({ bundle, data, sha256 });
     } catch (error) {
       if (requested !== undefined) throw error;
     }
@@ -175,9 +177,9 @@ function directReviewInput(skill, team, root, reportParent, options) {
     }
   }
   if (options.sample !== true) {
-    const { bundle, data: audited } = matchingReviewBundle(root, reportParent, team, video, options.reviewBundle);
+    const { bundle, data: audited, sha256: reviewSha256 } = matchingReviewBundle(root, reportParent, team, video, options.reviewBundle);
     const data = { schema: 1, skill, team_id: team, game_id: audited.game_id, video: audited.source, review_bundle: bundle };
-    return { data, sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex') };
+    return { data, sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex'), reviewSha256 };
   }
   if (options.allowAntigravityMedia !== true) {
     throw new Error('Pass --allow-antigravity-media to authorize sending sampled stills to Antigravity');
@@ -199,7 +201,7 @@ function loadJson(path, max = 4 * 1024 * 1024) {
 
 function playerClips(data, inputRoots, scope) {
   const comments = insideAny(inputRoots, data.comments, 'file');
-  const source = loadJson(comments).data;
+  const { data: source, sha256 } = loadJson(comments);
   if (source.team_id !== scope.team || source.game_id !== scope.game
     || source.video_id !== id(data.video_id) || data.player_id !== id(scope.player)) {
     throw new Error('Player input scope mismatch');
@@ -210,7 +212,7 @@ function playerClips(data, inputRoots, scope) {
   const human = source.annotations.filter(row => row.author_role === 'coach' && !row.source
     && typeof row.comment === 'string' && row.comment.trim()).sort((a, b) => Number(a.time ?? 0) - Number(b.time ?? 0));
   return {
-    comments,
+    comments, sha256,
     indices: selected.map(annotationId => {
       const matches = human.map((row, index) => String(row.id) === annotationId ? index : -1).filter(index => index >= 0);
       if (matches.length !== 1 || !Number.isFinite(Number(human[matches[0]].time))) {
@@ -293,6 +295,13 @@ function planOpponentScouting(options) {
 }
 
 export function planAnalysis(skill, options) {
+  if ((options.opponent !== undefined && !['soccer-opponent', 'opponent-scouting-gameplan'].includes(skill))
+    || (options.player !== undefined && skill !== 'soccer-player')) {
+    throw new Error('The selected analysis skill does not accept this opponent or player scope');
+  }
+  if (skill === 'opponent-scouting-gameplan' && [options.teamName, options.ownKit, options.allowAntigravityMedia].some(value => value !== undefined)) {
+    throw new Error('Use own-team options only with own-team video review');
+  }
   if (skill === 'opponent-scouting-gameplan') return planOpponentScouting(options);
   if (!Object.hasOwn(analysisSkills, skill)) throw new Error('Unknown analysis skill');
   const [dir, module] = analysisSkills[skill];
@@ -307,7 +316,7 @@ export function planAnalysis(skill, options) {
   if (!direct && [options.teamName, options.ownKit, options.allowAntigravityMedia].some(value => value !== undefined)) {
     throw new Error('--team-name, --own-kit, and --allow-antigravity-media require --video');
   }
-  const { data, sha256 } = direct
+  const { data, sha256, reviewSha256: directReviewSha256 } = direct
     ? directReviewInput(skill, team, root, reportParent, options)
     : loadJson(insideAny(inputRoots, options.input, 'file'));
   const game = direct ? data.game_id : id(options.game);
@@ -335,8 +344,9 @@ export function planAnalysis(skill, options) {
     const output = ':native-output:';
     const script = comprehensive ? 'finalize_antigravity_review.py' : 'antigravity_review.py';
     const moduleFile = local?.entrypoint ?? inside(engine, join('scripts', script), 'file');
+    const bundle = comprehensive && inside(inside(root, reportParent, 'dir'), resolve(root, label(data.review_bundle, 4096)), 'dir');
     const args = comprehensive
-      ? ['--review-bundle', inside(inside(root, reportParent, 'dir'), resolve(root, label(data.review_bundle, 4096)), 'dir'),
+      ? ['--review-bundle', bundle,
         '--team-id', team, '--game-id', game, '--source-ref', input, '--reference-template', template,
         ...(direct ? ['--require-reference-layout'] : [])]
       : ['--input', input, '--team-name', label(data.team_name), '--own-kit', label(data.own_kit),
@@ -348,6 +358,7 @@ export function planAnalysis(skill, options) {
       artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
       manifestSha256: sha256, engineEntrypointSha256: fileSha256(moduleFile),
       ...(comprehensive && {
+        reviewSha256: directReviewSha256 ?? loadJson(inside(bundle, 'report_data.json', 'file')).sha256,
         skillRevision: {
           definition_source: local ? 'playground' : 'bundled',
           definition_sha256: fileSha256(definition),
@@ -374,6 +385,7 @@ export function planAnalysis(skill, options) {
   const args = ['-m', module];
   let artifact;
   let evidence;
+  let reviewSha256;
   if (skill === 'soccer-ownteam') {
     const version = 'v001';
     args.push('--team-id', team, '--team-name', label(data.team_name), '--match-id', game,
@@ -402,7 +414,8 @@ export function planAnalysis(skill, options) {
     artifact = join(output, 'report.html');
     evidence = join(output, 'analysis.json');
   } else {
-    const { comments, indices } = playerClips(data, inputRoots, { team, game, player: options.player });
+    const { comments, indices, sha256 } = playerClips(data, inputRoots, { team, game, player: options.player });
+    reviewSha256 = sha256;
     args.push('run', '--video', insideAny(inputRoots, data.video, 'file'), '--comments', comments,
       '--tracks-dir', insideAny(inputRoots, data.tracks_dir, 'dir'), '--output', output,
       '--no-baseline', ...indices.flatMap(index => ['--clip', String(index)]));
@@ -411,6 +424,7 @@ export function planAnalysis(skill, options) {
   }
   return {
     skill, team, game, runId, root, engine, python, args, base, artifact, evidence,
+    opponent: options.opponent, player: options.player, reviewSha256,
     reportParent: join(base, team, 'tactixcore-code', 'reports'),
     manifestSha256: sha256, engineEntrypointSha256: createHash('sha256').update(readFileSync(moduleFile)).digest('hex')
   };
@@ -492,8 +506,9 @@ function allocateGeneration(plan) {
 }
 
 export async function executeAnalysis(plan, {
-  env, endpoint, out, err, start = startEngine, signal, trace = new Trace(endpoint), parent
+  env, endpoint, out, err, expectedPlanSha256, start = startEngine, signal, trace = new Trace(endpoint), parent
 }) {
+  const fields = checkPlan(plan, expectedPlanSha256);
   const root = parent ?? trace.start('tactixcore.analysis', { fields: { 'tactixcore.skill.id': plan.skill } });
   const tool = trace.start(`execute_tool ${plan.skill}`, { parent: root, fields: {
     'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': plan.skill
@@ -519,27 +534,19 @@ export async function executeAnalysis(plan, {
       if (evaluation.status !== 'accepted') throw new Error('Opponent quality gate did not accept the result');
       try { inside(native, report, 'file'); } catch { report = join(native, 'enemy-report.html'); }
     }
-    const evidencePath = inside(plan.output, plan.evidence, 'file');
-    const evidenceHash = createHash('sha256');
-    for await (const chunk of createReadStream(evidencePath)) evidenceHash.update(chunk);
+    const reportName = relative(plan.output, report);
+    const evidenceName = relative(plan.output, plan.evidence);
     const result = {
-      schema: 1, status: 'completed', skill_id: plan.skill, skill_version: '1',
-      team_id: plan.team, game_ids: plan.gameIds ?? [plan.game], run_id: plan.runId, trace_id: trace.traceId,
-      manifest_sha256: plan.manifestSha256, engine_entrypoint_sha256: plan.engineEntrypointSha256,
-      report: relative(plan.output, inside(plan.output, report, 'file')),
-      evidence: relative(plan.output, evidencePath), evidence_sha256: evidenceHash.digest('hex'),
-      ...(plan.runner && { runner: plan.runner, coverage: plan.coverage }),
-      ...(plan.opponent && { opponent_id: plan.opponent }),
-      ...(plan.skillRevision && { skill_revision: plan.skillRevision }),
+      schema: 1, status: 'completed', skill_version: '1', ...fields, run_id: plan.runId, trace_id: trace.traceId,
+      report: reportName, report_sha256: await artifactDigest(plan.output, reportName),
+      evidence: evidenceName, evidence_sha256: await artifactDigest(plan.output, evidenceName),
       unverified: plan.runner === 'antigravity' ? ['Tactical interpretations need coach verification']
         : plan.skill === 'soccer-player' ? ['Engine-selected track identity needs coach verification'] : []
     };
-    writeFileSync(join(plan.output, 'tactixcore-run.json'), JSON.stringify(result, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-    writeFileSync(join(plan.output, 'manifest.json'), JSON.stringify({
-      schema: 'tactixcore-code-report/v1', status: 'complete', team_id: plan.team, match_id: plan.game,
-      outputs: [result.report, result.evidence, 'tactixcore-run.json']
-    }) + '\n', { mode: 0o600, flag: 'wx' });
-    out(JSON.stringify({ ...result, directory: plan.output }));
+    const { bytes, manifest, runHash } = encodeReport(result);
+    writeFileSync(join(plan.output, 'tactixcore-run.json'), bytes, { mode: 0o600, flag: 'wx' });
+    writeFileSync(join(plan.output, 'manifest.json'), manifest, { mode: 0o600, flag: 'wx' });
+    out(JSON.stringify({ ...result, run_sha256: runHash, directory: plan.output }));
     return 0;
   } catch (cause) {
     error = 'analysis_failed';
