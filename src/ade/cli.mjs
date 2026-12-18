@@ -9,12 +9,14 @@ import { AdeError, ensure } from './errors.mjs';
 
 const usage = [
   'tactixcore-code ade [--workspace DIR] [--playground DIR] [--match FILE]',
+  '                    [--studio dev|off]',
   '                    [--key-file PATH | --offline] [--allow-tests] [--no-open] [--port PORT]',
   'tactixcore-code ade --demo [--no-open] [--port PORT]',
   '',
   'Open a local agent workspace for a trusted directory. The default port is random.',
   '--match loads a project-relative tactixcore-shots/v1 JSON file.',
-  '--offline disables provider calls and analysis engines.',
+  '--studio dev opens the read-only Strategy Navigator team browser. --studio off hides it.',
+  '--offline disables provider calls, Studio and analysis engines.',
   '--allow-tests lets you confirm node --test for trusted projects. Tests run with your OS permissions.',
   '--demo uses a temporary workspace with synthetic shots; closing the host discards it.'
 ].join('\n');
@@ -23,11 +25,13 @@ export function parseAde(args) {
   const flag = { type: 'boolean' }, value = { type: 'string' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
     help: flag, demo: flag, offline: flag, 'allow-tests': flag, 'no-open': flag, 'key-file': value,
-    workspace: value, playground: value, port: value, match: value
+    workspace: value, playground: value, port: value, match: value, studio: value
   } });
   ensure(tokens.length === Object.keys(values).length);
   ensure(!values.demo || !['workspace', 'playground', 'key-file', 'match'].some(name => name in values));
   ensure(!values.offline || !values['key-file']);
+  ensure([undefined, 'dev', 'off'].includes(values.studio));
+  ensure(values.studio !== 'dev' || !(values.demo || values.offline));
   ensure(!values['allow-tests'] || !(values.offline || values.demo));
   ensure(Object.values(values).every(v => typeof v !== 'string' || !!v.trim()));
   ensure(values.port === undefined || /^(?:0|[1-9]\d{0,4})$/.test(values.port) && Number(values.port) <= 65535);
@@ -67,7 +71,8 @@ export async function runAde(args, { env, out, err, readKey }) {
       }
     }
     instance = await startAde({ root, playground, profile, key, envFile, demo: !!temporary, demoEdit, offline,
-      env, port: Number(values.port ?? 0), matchPath: values.match, allowTests: values['allow-tests'] });
+      env, port: Number(values.port ?? 0), matchPath: values.match, allowTests: values['allow-tests'],
+      studio: values.studio, openStudioBrowser: launchBrowser });
     out('TactixCore Code ADE  ' + instance.url);
     out('この起動用リンクは共有しないでください。終了は Ctrl+C。' +
       (temporary ? ' デモの変更は終了時に破棄されます。' : ''));

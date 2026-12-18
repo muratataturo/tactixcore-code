@@ -481,7 +481,8 @@ export class StudioOAuthClient {
     };
   }
 
-  async login({ environment = 'dev', origin, scopes = DEFAULT_SCOPES, timeoutMs = 180_000, openBrowser, onProgress = null } = {}) {
+  async login({ environment = 'dev', origin, scopes = DEFAULT_SCOPES, timeoutMs = 180_000, openBrowser, onProgress = null, signal } = {}) {
+    signal?.throwIfAborted();
     const resolvedOrigin = resolveStudioOrigin({ environment, origin });
     const device = createEd25519DeviceKey();
     const verifier = b64url(randomBytes(48));
@@ -494,6 +495,8 @@ export class StudioOAuthClient {
       resolveCallback = res;
       rejectCallback = rej;
     });
+    // Enrollment can still be awaiting a network response when a host closes.
+    callbackPromise.catch(() => {});
 
     const server = createServer((req, res) => {
       const port = server.address()?.port;
@@ -512,7 +515,7 @@ export class StudioOAuthClient {
       }
       const code = parsed.searchParams.get('code');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<!doctype html><html lang="ja"><meta charset="utf-8"><title>接続完了</title><h1>TactixCore Code の認証が完了しました</h1><p>このタブを閉じてターミナルへ戻ってください。</p></html>');
+      res.end('<!doctype html><html lang="ja"><meta charset="utf-8"><title>承認を受け付けました</title><h1>承認を受け付けました</h1><p>このタブを閉じて TactixCore Code に戻り、接続をご確認ください。</p></html>');
       resolveCallback(code);
     });
 
@@ -521,15 +524,17 @@ export class StudioOAuthClient {
       server.listen(0, '127.0.0.1', res);
     });
 
-    const timer = setTimeout(() => {
-      rejectCallback(new Error('Studio OAuth authorization timed out'));
-    }, timeoutMs);
-    timer.unref?.();
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const pending = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const abort = () => rejectCallback(pending.reason);
+    pending.addEventListener('abort', abort, { once: true });
 
     try {
       const port = server.address().port;
       const redirectUri = `http://127.0.0.1:${port}/callback`;
+      pending.throwIfAborted();
       const enrollRes = await this.fetchImpl(`${resolvedOrigin}/auth/requests`, {
+        signal: pending,
         method: 'POST',
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
@@ -550,6 +555,7 @@ export class StudioOAuthClient {
         throw new Error('Studio OAuth authorization_uri missing');
       }
       const opener = openBrowser || this.openBrowser;
+      pending.throwIfAborted();
       onProgress?.({ phase: 'oauth', message: `OAuth ログイン開始 (${resolvedOrigin}) — ブラウザで認証を完了してください...` });
       await opener(enrollment.authorization_uri, { redirect_uri: redirectUri, state });
       const waitStarted = Date.now();
@@ -574,6 +580,7 @@ export class StudioOAuthClient {
         code_verifier: verifier
       });
       const tokenRes = await this.fetchImpl(tokenUrl, {
+        signal: pending,
         method: 'POST',
         redirect: 'error',
         headers: {
@@ -586,6 +593,7 @@ export class StudioOAuthClient {
         throw new Error(`Studio OAuth token exchange failed (HTTP ${tokenRes.status})`);
       }
       const tokenData = await tokenRes.json();
+      pending.throwIfAborted();
       const now = Date.now();
       const record = {
         environment,
@@ -605,7 +613,8 @@ export class StudioOAuthClient {
       this.store.set(resolvedOrigin, record);
       return this.status({ environment, origin: resolvedOrigin });
     } finally {
-      clearTimeout(timer);
+      pending.removeEventListener('abort', abort);
+      server.closeAllConnections();
       await new Promise(res => server.close(res));
     }
   }
