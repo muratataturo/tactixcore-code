@@ -1,0 +1,332 @@
+import { h, button, tool, empty, ask, copy, markdown, readingView, notify, showError } from './render.mjs';
+import { icon } from './icons.mjs';
+import { editor, source, selection } from './source.mjs';
+
+const base = path => path.split('/').at(-1);
+const parent = path => path.split('/').slice(0, -1).join('/');
+function heading(label, ...items) {
+  return h('div', 'line-title', h('h2', '', label), h('span', 'push'), items);
+}
+function syntaxButton(ctx, path, target, disabled) {
+  return /\.(?:[cm]?js|json)$/i.test(path) && tool('構文チェック', 'activity', async () => {
+    await ctx.action('syntax', target);
+    ctx.chat();
+  }, 'tool', { disabled });
+}
+
+export async function filesPanel(ctx, s, draw) {
+  if (s.file) {
+    const file = s.file;
+    const canPreview = /\.mdx?$/i.test(file.path);
+    const isMatch = /\.json$/i.test(file.path) && file.text.includes('tactixcore-shots/v1');
+    const canChange = !ctx.thread().running && !ctx.thread().archived;
+    async function submit() {
+      if (!canChange) return;
+      const input = { path: file.path, sha: file.sha, text: s.draft };
+      await ctx.action('draft', input);
+      s.draft = undefined;
+      ctx.open('changes', { change: ctx.thread().changes.at(-1).id });
+    }
+    async function leave() {
+      if (s.draft !== undefined && s.draft !== file.text && !await ask({
+        title: '未提案の編集を破棄しますか？', detail: file.path, submit: '破棄して戻る'
+      })) return;
+      s.draft = undefined;
+      s.file = null;
+      draw();
+    }
+    const editable = s.draft !== undefined;
+    return h('div', 'file-page',
+      h('div', 'subnav', tool('一覧に戻る', 'back', leave), h('b', { title: file.path }, base(file.path)),
+        h('span', 'push'), !editable && canPreview && button(s.preview ? 'ソース' : 'プレビュー', null,
+          () => { s.preview = !s.preview; draw(); }, 'text-btn'),
+        !editable && syntaxButton(ctx, file.path, { path: file.path, sha: file.sha }, !canChange),
+        tool('内容をコピー', 'copy', () => copy(editable ? s.draft : file.text)),
+        !editable && button('編集', 'edit', () => { s.draft = file.text; draw(); }, 'btn compact', { disabled: !canChange })),
+      h('div', 'file-info', file.path, h('span', 'push'), file.sha?.slice(0, 8) ?? '新規'),
+      editable ? editor(s.draft, text => { s.draft = text; }, submit)
+        : canPreview && s.preview ? h('div', 'doc-scroll', markdown(file.text)) : source(file),
+      h('div', 'bottom-bar',
+        editable ? [button('キャンセル', null, async () => {
+          if (s.draft !== file.text && !await ask({ title: '編集を取り消しますか？', detail: file.path, submit: '破棄する' })) return;
+          s.draft = undefined;
+          if (!file.sha) s.file = null;
+          draw();
+        }), h('span', 'push'), button('差分を確認', 'diff', submit, 'btn primary', { disabled: !canChange })]
+          : [isMatch && button('ピッチで開く', 'pitch', async () => {
+            if (s.video?.marks.size && !await ask({ title: 'シュート記録を切り替えますか？',
+              detail: '別の試合を開くと、映像内の未保存の時刻は破棄されます。', submit: '切り替える' })) return;
+            await ctx.action('match', { path: file.path, sha: file.sha });
+            ctx.open('pitch', { half: 0, focus: null });
+          }, 'btn primary', { disabled: !canChange }), h('span', 'push'),
+          !(canPreview && s.preview) && tool('選択行を引用', 'thread', () => {
+            const excerpt = selection(file);
+            if (excerpt) ctx.quote(excerpt, 'このコードをレビューし、改善点を教えてください。');
+            else notify('ファイル内で引用したい範囲を選択してください。');
+          }, 'tool', { disabled: ctx.thread().archived, onmousedown: e => e.preventDefault() }),
+          button('会話に添付', 'clip', () => ctx.attach(file), 'btn', { disabled: !canChange || !ctx.info().providerAvailable })]));
+  }
+  async function navigate(path) {
+    s.directory = path;
+    s.filter = '';
+    s.offset = 0;
+    draw();
+  }
+  const path = s.directory;
+  const entries = await ctx.query('browse', { path, filter: s.filter, offset: s.offset });
+  const list = h('div', 'file-list');
+  function renderList({ items, total }) {
+    list.replaceChildren(...(items.length ? items.map(file => h('button', { class: 'file-item',
+      onclick: async () => {
+        if (file.directory) return navigate(file.path);
+        const result = await ctx.query('file', { path: file.path });
+        s.file = result;
+        s.preview = true;
+        draw();
+      } }, icon(file.directory ? 'folder' : /\.(mjs|jsx?|tsx?|py|css|html|json)$/i.test(file.path) ? 'code' : 'file'),
+    h('span', 'truncate', base(file.path)), h('span', 'push'),
+    file.directory ? icon('right', 13) : h('small', '', ctx.state().git?.files.find(f => f.path === file.path)?.code ?? '')))
+      : [h('p', 'muted', '表示できるファイルがありません。')]));
+    const offset = s.offset || 0;
+    const go = delta => { s.offset = offset + delta; draw(); };
+    if (total > 200 || offset) list.append(h('div', 'actions', tool('前の200件', 'left', () => go(-200), 'tool', { disabled: !offset }),
+      (offset + 1) + '–' + (offset + items.length) + ' / ' + total, tool('次の200件', 'right', () => go(200), 'tool',
+        { disabled: offset + items.length >= total })));
+  }
+  renderList(entries);
+  let searchTimer;
+  function search(e) {
+    s.offset = 0;
+    s.filter = e.target.value;
+    const filter = s.filter;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      if (!list.isConnected) return;
+      try {
+        const result = await ctx.query('browse', { path, filter });
+        if (filter === s.filter && list.isConnected) renderList(result);
+      } catch (error) { showError(error); }
+    }, 120);
+  }
+  return h('div', 'pane-content', heading('ファイル', tool('再読み込み', 'refresh', () => draw()),
+    tool('新しいファイル', 'plus', async () => {
+      const name = await ask({ title: '新しいファイル', initial: path ? path + '/' : '', placeholder: 'notes/report.md',
+        detail: '作業領域からの相対パスを指定します。変更を承認するまで書き込みません。', submit: '編集を始める' });
+      if (name) {
+        s.file = { path: name, text: '', sha: null };
+        s.draft = '';
+        draw();
+      }
+    }, 'tool', { disabled: ctx.thread().archived || !!ctx.thread().running })),
+  h('div', 'crumb', path && tool('上のフォルダ', 'back', () => navigate(parent(path))),
+    button(ctx.info().project, 'folder', () => navigate(''), 'text-btn'), path && h('span', 'truncate', '/ ' + path)),
+  h('label', 'filter', icon('search'), h('input', { type: 'search', value: s.filter, placeholder: 'このフォルダを検索',
+    'aria-label': 'ファイルの絞り込み', oninput: search })), list);
+}
+
+function lineCount(part) {
+  return (part.text.match(/\n/g)?.length ?? 0) + Number(!part.text.endsWith('\n'));
+}
+
+function diffView(parts) {
+  let old = 1, next = 1;
+  const lines = h('div', 'diff-scroll');
+  let added = 0, removed = 0;
+  for (const part of parts) {
+    const n = lineCount(part);
+    const add = part.kind === 'add', remove = part.kind === 'remove';
+    if (add) added += n;
+    if (remove) removed += n;
+    const numbers = start => n > 8000 ? '' : Array.from({ length: n }, (_, i) => start + i).join('\n');
+    const prefix = add ? '+' : remove ? '−' : ' ';
+    lines.append(h('div', 'chunk ' + part.kind,
+      h('pre', 'numbers', add ? '' : numbers(old)), h('pre', 'numbers', remove ? '' : numbers(next)),
+      h('pre', 'signs', (prefix + '\n').repeat(n)), h('pre', '', part.text),
+      !part.text.endsWith('\n') && h('small', '', '末尾に改行なし')));
+    if (!add) old += n;
+    if (!remove) next += n;
+  }
+  const edits = [...lines.children].filter(el => !el.classList.contains('same') &&
+    (!el.previousElementSibling || el.previousElementSibling.classList.contains('same')));
+  let pos = 0;
+  const counter = h('span', 'num');
+  function jump(index) {
+    if (!edits.length) return;
+    pos = (index + edits.length) % edits.length;
+    const target = edits[pos];
+    lines.scrollTop += target.getBoundingClientRect().top - lines.getBoundingClientRect().top - 70;
+    counter.textContent = (pos + 1) + ' / ' + edits.length;
+  }
+  const controls = edits.length > 1 && h('div', 'hunks', tool('前の変更箇所', 'left', () => jump(pos - 1)),
+    counter, tool('次の変更箇所', 'right', () => jump(pos + 1)));
+  requestAnimationFrame(() => { if (lines.isConnected) jump(0); });
+  return { lines, added, removed, controls };
+}
+
+const terms = { pending: '確認待ち', rejected: '却下済み', applied: '反映済み', reverted: '取消済み' };
+
+const finding = {
+  missing_evidence: '根拠が不足', opponent_scope_mismatch: '対戦相手の範囲が不一致',
+  player_unconfirmed: '対象選手が未確認', stale_source: '出典が古い',
+  inaccessible_source: '出典にアクセスできない', unsupported_evidence_review: '根拠の点検が必要'
+};
+
+async function reviewPanel(ctx, s, draw) {
+  const exit = () => { if (s.candidate) s.candidate = null; else s.reviews = false; draw(); };
+  const back = tool('候補の画面から戻る', 'back', exit);
+  if (s.candidate) {
+    const { summary, parts } = await ctx.query('review', { candidate: s.candidate });
+    const { lines, controls } = diffView(parts);
+    const detail = finding[summary.kind] + ' ・ ' + summary.evidence_count + ' 件の根拠';
+    const cmd = 'soccer-harnessrouter review --playground "$PLAYGROUND" --candidate ' + summary.candidate_id;
+    return h('div', 'file-page',
+      h('div', 'subnav', back, h('b', 'truncate', summary.skill), h('span', 'push'), h('span', 'badge', '独立評価待ち')),
+      h('div', 'file-info', detail, h('span', 'push'), controls, h('code', '', summary.candidate_id.slice(0, 8)),
+        tool('候補 ID をコピー', 'copy', () => copy(summary.candidate_id))),
+      lines, h('div', 'bottom-bar',
+        button('変更点を引用', 'thread', () => ctx.quote(summary.skill + '　' + detail + '\n' +
+          parts.filter(part => part.kind === 'add').map(p => p.text).join('\n'),
+        'この Skill 候補の改善効果を評価できるテストを提案してください。'), 'text-btn', { disabled: ctx.thread().archived }),
+        h('span', 'push'),
+        ctx.info().demo ? h('small', 'muted', 'デモ用の候補') : button('Router の確認コマンド', 'copy', () => copy(cmd), 'btn compact',
+          { title: 'PLAYGROUND を設定したシェルで使う確認コマンドをコピー' })));
+  }
+  const result = await ctx.query('reviews');
+  return h('div', 'pane-content',
+    h('div', 'line-title', back, h('h2', '', 'Skill の改善候補'), h('span', 'push'), tool('候補を再照合', 'refresh', () => draw())),
+    h('div', 'callout', ctx.info().demo ? 'デモ用に作成した架空の候補です。' :
+      '現在の Skill に対する差分です。候補は独立評価待ちです。この画面から有効化や外部送信は行いません。'),
+    result.stopped && h('p', 'muted', '自動処理は停止中です。'),
+    result.invalid > 0 && h('p', 'callout danger', result.invalid + ' 件は照合できないため非表示にしました。'),
+    result.truncated && h('p', 'muted', '先頭100件を照合しています。'),
+    result.items.length ? result.items.map(item => h('button', { class: 'choice', onclick: () => { s.candidate = item.candidate_id; draw(); } },
+      icon('layers'), h('div', '', h('b', '', item.skill),
+        h('small', '', finding[item.kind] + ' ・ 根拠 ' + item.evidence_count + ' 件 ・ ' + item.candidate_id.slice(0, 8))),
+      h('span', 'push'), icon('right'))) : empty('候補はありません', '分析用の作業領域で improve scan が保存した候補を表示します。'));
+}
+
+export async function changesPanel(ctx, s, draw) {
+  const thread = ctx.thread();
+  if (s.reviews) return reviewPanel(ctx, s, draw);
+  if (s.change || s.gitPath) {
+    const diff = s.change ? await ctx.query('diff', { change: s.change }) : await ctx.query('gitDiff', { path: s.gitPath });
+    const { lines, added, removed, controls } = diffView(diff.parts);
+    async function decide(op) {
+      await ctx.action(op, { change: diff.id });
+      notify(({ approve: 'ファイルに反映しました', reject: '変更案を却下しました', undo: '反映前の内容に戻しました' })[op]);
+      draw(true);
+    }
+    const disabled = thread.archived || !!thread.running;
+    return h('div', 'file-page',
+      h('div', 'subnav', tool('変更一覧に戻る', 'back', () => { s.change = s.gitPath = null; draw(); }),
+        h('b', { title: diff.path }, base(diff.path)), h('span', 'push'), h('span', 'positive', '+' + added),
+        h('span', 'negative', '−' + removed),
+        diff.status === 'pending' && syntaxButton(ctx, diff.path, { change: diff.id }, disabled),
+        tool('パスをコピー', 'copy', () => copy(diff.path))),
+      h('div', 'file-info', h('span', 'truncate', diff.path), h('span', 'push'), controls,
+        s.change ? terms[diff.status] : 'HEAD → 作業ファイル'), lines,
+      h('div', 'bottom-bar', button('差分を引用', 'thread', () => ctx.quote(diff.path + '\n' + diff.parts
+        .filter(part => part.kind !== 'same').map(part => part.text.replace(/^/gm, part.kind === 'add' ? '+ ' : '- ')).join('\n'),
+      'この差分の影響と、追加すべきテストを検討してください。'), 'text-btn', { disabled: thread.archived }),
+        h('span', 'push'),
+        diff.status === 'pending' && [button('却下', 'close', () => decide('reject'), 'btn', { disabled }),
+          button('反映する', 'check', () => decide('approve'), 'btn primary', { disabled })],
+        diff.status === 'applied' && !diff.created && button('反映を戻す', 'restore', () => decide('undo'), 'btn', { disabled })));
+  }
+  const git = await ctx.query('git');
+  const drafts = thread.changes.slice().reverse();
+  return h('div', 'pane-content', heading('変更の確認',
+    tool('テストを実行', 'play', ctx.tests, 'tool', { disabled: !!thread.running || thread.archived }),
+    tool('再読み込み', 'refresh', () => draw())),
+    button('Skill の改善候補', 'layers', () => { s.reviews = true; draw(); }, 'btn compact'),
+    h('div', 'section-heading', 'このスレッドの提案', h('span', 'count', drafts.length)),
+    drafts.length ? drafts.map(c => h('button', { class: 'file-item', onclick: () => { s.change = c.id; draw(); } },
+      icon(c.created ? 'plus' : 'diff'), h('span', 'truncate', c.path), h('span', 'push'),
+      h('span', 'badge ' + c.status, terms[c.status]), icon('right', 13)))
+      : h('div', 'callout', '承認した提案だけが反映されます。ファイルを開いて編集すると、ここで差分を確認できます。'),
+    h('div', 'section-heading', icon('branch'), git?.branch || 'Git', h('span', 'push'), h('small', 'mono', git?.head?.slice(0, 8))),
+    thread.branch && ctx.state().rootPath && button(ctx.state().rootPath, 'copy', () => copy(ctx.state().rootPath), 'choice mono'),
+    !git ? h('p', 'muted', 'Git リポジトリのルートを指定すると、コミットとの差分を表示できます。')
+      : !git.files.length ? h('p', 'muted', '表示対象の変更はありません。')
+        : git.files.map(f => h('button', { class: 'file-item', onclick: () => { s.gitPath = f.path; draw(); } },
+          h('b', 'mono', f.code), h('span', 'truncate', f.path), h('span', 'push'), icon('right', 13))),
+    git && h('p', 'muted tiny', 'HEAD と作業ファイルを比較します。保護されたパスは表示しません。' +
+      (git.truncated ? '先頭150件を表示しています。' : '')));
+}
+
+const missing = { adk_entrypoint: '分析モジュール', adk_python: 'Python 環境', output_parent: '出力フォルダ',
+  python3_on_path: 'python3', review_skill: '映像用 Skill', review_parent: '監査素材の保存先' };
+
+export async function analysisPanel(ctx, s, draw) {
+  if (s.report) {
+    const part = s.part;
+    const back = () => { s.report = null; draw(); };
+    let body, sourcePath;
+    try {
+      const { text, path } = await ctx.query('report', { message: s.report, part });
+      sourcePath = path;
+      if (part === 'report') body = readingView(text);
+      else {
+        let value = text;
+        try { value = JSON.stringify(JSON.parse(text), null, 2); } catch { /* plain evidence */ }
+        body = h('pre', 'raw', value);
+      }
+    } catch (error) { body = h('p', 'callout danger', error.display ?? '成果物を開けません。'); }
+    return h('div', 'file-page', h('div', 'subnav', tool('分析に戻る', 'back', back),
+      button('レポート', 'file', () => { s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' }),
+      button('根拠', 'code', () => { s.part = 'evidence'; draw(); }, 'text-btn', { 'aria-pressed': part === 'evidence' }),
+      h('span', 'push'), sourcePath && tool('照合したファイルのパスをコピー', 'copy', () => copy(sourcePath)),
+      tool('再照合', 'refresh', () => draw())),
+    h('div', 'doc-scroll', body), body.tagName !== 'P' && h('div', 'bottom-bar',
+      button('内容を引用', 'thread', () => ctx.quote(body.innerText, 'この記録から確認できる事実と、検証が必要な点を分けてください。'),
+        'btn compact', { disabled: ctx.thread().archived }),
+      h('small', 'muted', '先頭3,200文字まで。送信前に確認できます。')));
+  }
+  const diagnosis = await ctx.query('doctor');
+  const form = s.plan;
+  const choice = diagnosis.skills.find(item => item.skill_id === form.skill);
+  const inputs = [];
+  const control = (field, label, placeholder, optional = false, multi = false) => {
+    const el = h(multi ? 'textarea' : 'input', { placeholder, spellcheck: 'false', required: optional ? null : '',
+      'aria-label': label, oninput: e => { form[field] = e.target.value; } });
+    el.value = form[field] ?? '';
+    inputs.push(h('label', 'control', label, el));
+  };
+  if (choice) {
+    control('team', 'チーム ID', 'team-a');
+    if (choice.input === 'manifest') {
+      control('game', '試合 ID', 'match-1');
+      control('input', '台帳のパス', 'inputs/game.json');
+    } else {
+      const multiple = form.skill === 'opponent-scouting-gameplan';
+      control('video', multiple ? '映像 URL または MP4（1行に1件、最大3件）' : '映像 URL または MP4', '試合映像の URL またはパス', false, multiple);
+      control('bundle', '監査素材の場所（任意）', '自動照合', true);
+    }
+    if (form.skill.includes('opponent')) control('opponent', '対戦相手 ID', 'team-b');
+    if (form.skill === 'soccer-player') control('player', '選手 ID', 'player-10');
+  }
+  const runs = ctx.thread().messages.filter(m => m.report).reverse();
+  return h('div', 'pane-content', heading('試合分析', tool('環境を再確認', 'refresh', () => draw())),
+    h('div', 'crumb', icon('folder'), ctx.info().playground, h('span', 'push'), h('span', 'badge', diagnosis.skills.filter(r => !r.missing.length).length + ' / 5 準備済み')),
+    ctx.info().offline && h('div', 'callout', 'オフラインでは環境と計画を確認できます。分析エンジンは起動しません。'),
+    diagnosis.skills.map(r => {
+      const active = r === choice;
+      return h('div', 'skill' + (active ? ' expanded' : ''), h('button', { class: 'skill-toggle', 'aria-expanded': active,
+        onclick: () => { form.skill = active ? '' : r.skill_id; draw(true); } },
+      icon(r.input === 'manifest' ? 'file' : 'play'), h('div', '', h('b', '', ctx.info().skills[r.skill_id]),
+        h('small', '', r.input === 'manifest' ? '試合台帳' : '監査済み映像')),
+      h('span', 'push'), h('span', 'badge' + (r.missing.length ? '' : ' good'), r.missing.length ? '要設定' : '準備済み'), icon(active ? 'down' : 'right')),
+      active && h('form', { class: 'plan-form', onsubmit: async e => {
+        e.preventDefault();
+        const spec = { ...form, videos: form.video?.split('\n').map(v => v.trim()).filter(Boolean) };
+        await ctx.action('plan', { spec });
+        ctx.chat();
+      } },
+      r.missing.length > 0 && h('div', 'callout', '不足している項目　' + r.missing.map(key => missing[key] || key).join('、')),
+      inputs, h('button', { type: 'submit', class: 'btn primary', disabled: !!ctx.thread().running || ctx.thread().archived },
+        icon('shield'), '実行計画を確認')));
+    }),
+    runs.length > 0 && h('div', 'section-heading', '成果物'),
+    runs.map(m => button(m.report.directory.split('/').at(-1), 'file',
+      () => { s.report = m.id; s.part = 'report'; draw(); }, 'file-item')));
+}
