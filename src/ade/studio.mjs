@@ -27,9 +27,10 @@ export function studioService(profile, { enabled, transport, opener }) {
   const oauth = enabled && new StudioOAuthClient(profile, { fetchImpl: fetchDev });
   const api = enabled && new StudioMCPClient(oauth);
   const briefs = new Map();
-  let session = '', teams = new Map(), login, active = 0;
+  let session = '', teams = new Map(), login, active = 0, generation = 0;
 
   function reset(identity) {
+    generation++;
     session = identity;
     teams = new Map();
     briefs.clear();
@@ -44,7 +45,7 @@ export function studioService(profile, { enabled, transport, opener }) {
       && (!value.device_expires_at || value.device_expires_at > Date.now());
     const identity = connected ? digest(JSON.stringify([environment, value.device_id, value.connected_at])) : '';
     if (session !== identity) reset(identity);
-    return { enabled: true, environment, connected, expired: Boolean(connected && value.access_expired), signingIn: !!login };
+    return { enabled: true, environment, generation, connected, expired: Boolean(connected && value.access_expired), signingIn: !!login };
   }
 
   async function signIn(confirm) {

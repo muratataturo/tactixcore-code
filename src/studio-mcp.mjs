@@ -446,6 +446,11 @@ export class StudioOAuthStore {
   }
 }
 
+function sameDevice(before, after) {
+  return !!after && before.device_id === after.device_id && before.connected_at === after.connected_at
+    && before.device?.jwk?.x === after.device?.jwk?.x;
+}
+
 export class StudioOAuthClient {
   constructor(profileDir, { fetchImpl = globalThis.fetch, openBrowser = defaultOpenBrowser, store = null } = {}) {
     this.profileDir = resolve(profileDir);
@@ -644,14 +649,22 @@ export class StudioOAuthClient {
         },
         body: form.toString()
       });
+      // The CLI and ADE can share one profile. An old response must not
+      // overwrite a newer sign-in, restore a logout or revoke a rotated token.
+      const unchanged = () => {
+        const current = this.store.get(origin);
+        return sameDevice(session, current) && current.refresh_token === session.refresh_token
+          && current.access_token === session.access_token;
+      };
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          this.store.delete(origin);
+          if (unchanged()) this.store.delete(origin);
           throw new Error('Studio OAuth refresh token expired or revoked. Run /studio login again.');
         }
         throw new Error(`Studio OAuth token refresh failed (HTTP ${res.status})`);
       }
       const tokenData = await res.json();
+      if (!unchanged()) throw new Error('Studio OAuth session changed during refresh.');
       const now = Date.now();
       const updated = {
         ...session,
@@ -684,7 +697,8 @@ export class StudioOAuthClient {
   }
 
   async authorizedFetch(origin, path, { method = 'GET', headers = {}, body, signal, retryRefresh = true } = {}) {
-    let session = this.store.get(origin);
+    const original = this.store.get(origin);
+    let session = original;
     if (!session) {
       throw new Error('Not logged in to Studio API. Run /studio login or tactixcore-code studio login.');
     }
@@ -693,6 +707,10 @@ export class StudioOAuthClient {
     }
     const targetUrl = `${origin}${path}`;
     const executeRequest = current => {
+      signal?.throwIfAborted();
+      if (!sameDevice(original, current) || !sameDevice(original, this.store.get(origin))) {
+        throw new Error('Studio OAuth session changed during request.');
+      }
       const proof = createDpopProof(current.device, method, targetUrl, current.access_token);
       return this.fetchImpl(targetUrl, {
         method,
@@ -708,7 +726,11 @@ export class StudioOAuthClient {
     };
     let response = await executeRequest(session);
     if (response.status === 401 && retryRefresh) {
-      session = await this.refresh(origin);
+      await response.body?.cancel().catch(() => {});
+      signal?.throwIfAborted();
+      const latest = this.store.get(origin);
+      if (!sameDevice(original, latest)) throw new Error('Studio OAuth session changed during request.');
+      session = latest.access_token === session.access_token ? await this.refresh(origin) : latest;
       response = await executeRequest(session);
     }
     return response;

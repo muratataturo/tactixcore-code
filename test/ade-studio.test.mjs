@@ -145,9 +145,11 @@ test('session changes invalidate in-flight selections and unconsumed snapshots',
     if (rotate && method === 'get_video_metadata') c.authorize('changed-device');
   } });
   const { team, inspect } = await catalog(c);
+  const initial = await c.query('status');
   const preview = await inspect(0);
   rotate = true;
   await assert.rejects(inspect(1), { code: 'STUDIO_CHANGED' });
+  assert.notEqual((await c.query('status')).generation, initial.generation);
   await assert.rejects(c.dispatch('studioStart', { ticket: preview.ticket, confirm: true }), { code: 'STUDIO_CHANGED' });
   await assert.rejects(c.query('games', { team }), { code: 'STUDIO_CHANGED' });
   c.logout();
