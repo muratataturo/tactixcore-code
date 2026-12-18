@@ -425,6 +425,7 @@ export function createHost(options) {
   }
   return {
     dispatch,
+    media: studio.range,
     get cursor() { return cursor; },
     onChange(callback) {
       signal.once('update', callback);

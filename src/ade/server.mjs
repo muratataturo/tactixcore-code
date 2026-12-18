@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createHost } from './host.mjs';
@@ -20,7 +20,7 @@ const assets = new Map([
 const headers = {
   'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
   'Cross-Origin-Resource-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src blob:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
 };
 
@@ -71,6 +71,10 @@ export async function startAde(options) {
   const host = createHost(options);
   const token = randomBytes(32).toString('base64url');
   const auth = Buffer.from('Bearer ' + token);
+  // A native video element cannot set the ADE Authorization header. Bind each
+  // approved video to its own path and HttpOnly cookie, independent of that key.
+  const mediaKey = randomBytes(32);
+  const cookie = handle => 'adeVideo=' + createHmac('sha256', mediaKey).update(handle).digest('base64url');
   let address;
   let closing;
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
@@ -85,12 +89,38 @@ export async function startAde(options) {
         const { bytes, type } = pages.get(req.url);
         return reply(200, bytes, type);
       }
+      const path = /^\/studio-media\/([a-zA-Z0-9_-]{43})$/.exec(req.url);
+      if (req.method === 'GET' && path) {
+        const handle = path[1];
+        const fields = req.headers;
+        ensure((!fields.origin || fields.origin === 'http://' + address)
+          && (!fields['sec-fetch-site'] || fields['sec-fetch-site'] === 'same-origin')
+          && (!fields['sec-fetch-dest'] || fields['sec-fetch-dest'] === 'video')
+          && fields.cookie?.split(/;\s*/).some(c => authorized(c, Buffer.from(cookie(handle)))),
+        'DENIED', '映像を開き直してください。', 403);
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        const { bytes, start, end, size } = await host.media(handle, fields.range, controller.signal);
+        if (res.destroyed) return;
+        res.writeHead(bytes ? 206 : 416, { ...headers, 'Cache-Control': 'private, no-store',
+          'Content-Type': 'video/mp4', 'Content-Length': bytes?.length ?? 0, 'Accept-Ranges': 'bytes',
+          'Content-Range': 'bytes ' + (bytes ? start + '-' + end : '*') + '/' + size });
+        return res.end(bytes);
+      }
       ensure(req.method === 'POST' && /^\/api\/[a-zA-Z]+$/.test(req.url), 'NOT_FOUND', '見つかりません。', 404);
       ensure(req.headers.origin === 'http://' + address && authorized(req.headers.authorization, auth),
         'DENIED', '起動時のリンクから開き直してください。', 403);
       const input = await body(req);
       const action = req.url.slice(5);
       const data = action === 'watch' ? await watch(host, res, input.cursor) : await host.dispatch(action, input);
+      if (action === 'studio' && !res.destroyed && ['play', 'stop'].includes(input.action)) {
+        const issued = input.action === 'play';
+        const handle = issued ? data.handle : input.handle;
+        if (typeof handle === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(handle)) {
+          res.setHeader('Set-Cookie', cookie(handle) + '; Path=/studio-media/' + handle
+            + '; HttpOnly; SameSite=Strict; Max-Age=' + (issued ? 7200 : 0));
+        }
+      }
       reply(200, data);
     } catch (error) {
       reply(error instanceof AdeError ? error.status : 400, {

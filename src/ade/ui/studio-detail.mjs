@@ -11,46 +11,84 @@ function size(bytes) {
   return (bytes / (large ? 1024 ** 3 : 1024 ** 2)).toFixed(1) + (large ? ' GiB' : ' MiB');
 }
 
-function localVideo(video, events, chosen) {
-  const player = h('video', { controls: '', playsinline: '', 'aria-label': '手元の映像', hidden: true });
-  const note = h('p', 'muted', '対象の動画をこの端末から選択します。動画とファイル名は送信されません。');
-  let link, current = chosen;
+function reviewVideo(ctx, team, game, video, events, chosen) {
+  const player = h('video', { controls: '', playsinline: '', preload: 'metadata', controlslist: 'nodownload',
+    'aria-label': '試合映像', hidden: true });
+  const note = h('p', { class: 'muted', role: 'status' }, '映像を選択してください。');
+  const stop = handle => ctx.query('studio', { action: 'stop', handle }).catch(() => {});
+  let link, grant, current = chosen, generation = 0;
   function release() {
+    generation++;
     player.pause();
+    player.hidden = true;
+    player.onerror = player.onloadedmetadata = null;
     player.removeAttribute('src');
     player.load();
     if (link) URL.revokeObjectURL(link);
-    link = undefined;
+    if (grant) stop(grant);
+    link = grant = undefined;
+    stream.disabled = false;
   }
   function seek(event) {
     current = event;
     if (!event) return;
-    if (player.readyState >= 1 && event.start < player.duration) {
+    if (player.readyState >= 1) {
+      if (event.start >= player.duration) {
+        note.textContent = 'この注釈は映像の長さを超えています。';
+        return;
+      }
       player.currentTime = event.start;
       player.pause();
     }
     note.textContent = clock(event.start) + ' – ' + clock(event.end) + '　' + event.phase
-      + (link ? '' : ' ・ 対象の動画を選択してください。');
+      + (link || grant ? '' : ' ・ 対象の動画を選択してください。');
   }
+  function load(src) {
+    const run = generation;
+    note.textContent = '映像を読み込んでいます…';
+    player.onloadedmetadata = () => {
+      if (run !== generation) return;
+      player.hidden = false;
+      if (current) seek(current);
+      else note.textContent = '時刻を選んで映像と照合できます。';
+    };
+    player.onerror = () => {
+      if (run !== generation) return;
+      release();
+      note.textContent = '映像を再生できません。接続やファイル形式を確認して読み込み直してください。';
+    };
+    player.src = src;
+  }
+  const stream = button('dev の映像を読み込む', 'play', async () => {
+    release();
+    const run = generation;
+    input.value = '';
+    stream.disabled = true;
+    note.textContent = 'dev の映像を照合しています…';
+    try {
+      const { handle } = await ctx.query('studio', { action: 'play', team: team.key, game: game.key,
+        video: video.playback, confirm: true });
+      if (generation !== run || !player.isConnected || !$('dialog').open) return stop(handle);
+      grant = handle;
+      load('/studio-media/' + handle);
+    } catch (error) {
+      if (generation !== run) return;
+      stream.disabled = false;
+      note.textContent = error.display ?? '映像を取得できません。試合を再読み込みしてください。';
+    }
+  }, 'btn primary');
   const input = h('input', { type: 'file', accept: 'video/mp4,video/webm,video/quicktime', 'aria-label': '手元の動画ファイル',
     onchange: () => {
       const file = input.files[0];
       if (!file) return;
+      input.value = '';
       release();
-      player.hidden = true;
       if (video.bytes && video.bytes !== file.size) {
         note.textContent = '登録された映像とファイルサイズが違います。元の映像を選んでください。';
         return;
       }
       link = URL.createObjectURL(file);
-      player.onloadedmetadata = () => {
-        if (!link) return;
-        player.hidden = false;
-        if (current) seek(current);
-        else note.textContent = '時刻を選んで映像と照合できます。';
-      };
-      player.onerror = () => { if (link) note.textContent = 'この形式の映像は再生できません。'; };
-      player.src = link;
+      load(link);
     } });
   const clips = h('div', 'sn-clips');
   let count = 0;
@@ -61,7 +99,11 @@ function localVideo(video, events, chosen) {
     if (events.length > count) clips.append(button('さらに表示', 'down', e => { e.currentTarget.remove(); more(); }, 'text-btn'));
   }
   more();
-  modal('手元の映像と照合', h('div', 'dialog-body sn-video', h('b', '', video.name), input, note, player, clips));
+  modal('映像と注釈を照合', h('div', 'dialog-body sn-video', h('b', '', video.name),
+    video.playback ? h('div', 'sn-stream',
+      h('small', '', 'dev の転送枠を使います。再生に応じて映像を分割して取得します。ADE は動画ファイルを保存しません。'),
+      stream) : h('small', '', 'この映像は dev から再生できません。手元の元動画で確認できます。'),
+    h('label', 'sn-file', '手元の動画を使う（外部送信なし）', input), note, player, clips));
   if (current) seek(current);
   $('dialog').addEventListener('close', release, { once: true });
 }
@@ -79,7 +121,7 @@ function phaseBars(row) {
 }
 
 const unavailable = label => h('div', 'callout', label + 'を取得できませんでした。再読み込みをお試しください。');
-function annotations(row, state) {
+function annotations(row, state, review) {
   if (!row.events) return unavailable('注釈');
   const { items, revision } = row.events;
   if (!items.length) return h('small', 'sn-help', '注釈を追加する場合は Strategy Navigator を使ってください。');
@@ -103,9 +145,9 @@ function annotations(row, state) {
         const video = videos.find(v => v.id === part.video);
         const name = label(part.video);
         const title = [part.phase, part.outcome, part.play].filter(Boolean).join(' ・ ');
-        const open = video && (() => localVideo(video, items.filter(e => e.video === part.video), part));
+        const open = video && (() => review(video, items.filter(e => e.video === part.video), part));
         clips.append(h(video ? 'button' : 'div', { class: 'sn-event', onclick: open,
-          title: video ? '手元の映像と照合　' + name : null },
+          title: video ? '映像と照合　' + name : null },
         h('span', 'sn-time', clock(part.start), h('small', '', clock(part.end))),
         h('span', 'sn-label', h('b', '', title), h('small', 'truncate', name)), h('span', 'push'),
         video && icon('play', 14)));
@@ -119,15 +161,15 @@ function annotations(row, state) {
   return h('div', '', filters, clips);
 }
 
-function videoList(row) {
+function videoList(row, state, review) {
   if (!row.videos) return unavailable('映像情報');
   if (!row.videos.length) return h('p', 'sn-message', '登録された映像はありません。');
-  return h('div', 'sn-clips', h('small', 'sn-caption', '映像情報のみを取得しています。端末にある元の動画で注釈を確認できます。'),
+  return h('div', 'sn-clips', h('small', 'sn-caption', 'dev の映像は「映像と照合」で読み込みを選んだときに取得します。'),
     row.videos.map(v => {
       const events = row.events?.items.filter(e => e.video === v.id) ?? [];
       return h('div', 'sn-event', icon('video', 18), h('span', 'sn-label', h('b', '', v.name),
         h('small', '', [clock(v.seconds), v.dimensions, size(v.bytes)].filter(Boolean).join(' ・ '))),
-      h('span', 'push'), button('映像と照合', 'play', () => localVideo(v, events), 'text-btn'));
+      h('span', 'push'), button('映像と照合', 'play', () => review(v, events), 'text-btn'));
     }));
 }
 
@@ -203,7 +245,7 @@ export function detailView(ctx, s, nav, back, refresh) {
       detail.section = section;
       tabs.replaceChildren(...Object.keys(sections).map(label => button(label, null, () => show(label), 'text-btn',
         { 'aria-pressed': label === section })));
-      area.replaceChildren(sections[section](row, detail));
+      area.replaceChildren(sections[section](row, detail, (...args) => reviewVideo(ctx, team, row.game, ...args)));
     }
     show(detail.section || '注釈');
     body.replaceChildren(h('h3', 'sn-name', row.game.name),

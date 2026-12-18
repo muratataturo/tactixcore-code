@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createEd25519DeviceKey, studioProfile, StudioOAuthStore } from '../src/studio-mcp.mjs';
 
 export const sampleTeams = [
@@ -14,7 +15,7 @@ const games = ['第6節　対 アズールSC', '第5節　対 オリーブFC', '
   '第3節　対 山岳ユナイテッド', '第2節　対 泉ヶ丘FC', '第1節　対 西の森'];
 const phases = ['build_up', 'transition_to_counter', 'defensive_press', 'transition_to_recovery', 'pass_work'];
 
-function records(name, args) {
+function records(name, args, media) {
   if (name === 'list_teams') return { teams: sampleTeams, count: sampleTeams.length };
   const { account_id, team_id, game_id: workspace_id } = args;
   const team = sampleTeams.find(t => t.team_id === team_id && t.account_id === account_id);
@@ -28,11 +29,18 @@ function records(name, args) {
   assert.match(workspace_id, /^work\d$/);
   const i = Number(workspace_id.slice(4));
   const target = { account_id, team_id, workspace_id, game_id: 'game' + i };
-  if (name === 'get_video_metadata') {
+  if (name === 'get_video_metadata' || name === 'get_video_download_info') {
     const videos = i === 2 ? [] : ['前半', '後半'].map((half, n) => ({
-      id: 'v' + n, filename: half + '.mp4', duration_sec: 2732.5, size_bytes: 10000000, width: 1920, height: 1080,
-      source_url: 'https://example.invalid/PRIVATE_SOURCE', download_path: '/PRIVATE_PATH', asset_id: 'PRIVATE_ASSET'
+      id: 'v' + n, filename: half + '.mp4', duration_sec: 2732.5, size_bytes: media.length, width: 1920, height: 1080,
+      source_url: 'https://example.invalid/PRIVATE_SOURCE', asset_id: 'PRIVATE_ASSET' + n,
+      sha256: createHash('sha256').update(media).digest('hex'), media_type: 'video/mp4',
+      download_path: '/api/studio/v1/workspaces/' + account_id + '/' + workspace_id + '/media/PRIVATE_ASSET' + n
     }));
+    if (name === 'get_video_download_info') {
+      const video = videos.find(v => v.id === args.video_id && v.asset_id === args.asset_id);
+      assert(video);
+      return { ...target, ...video, video_id: video.id, chunk_bytes: 1024 * 1024 };
+    }
     return { ...target, videos, count: videos.length };
   }
   if (name === 'get_transition_annotations') {
@@ -52,7 +60,8 @@ function records(name, args) {
 }
 
 // Includes the actual OAuth signing and MCP client. All HTTP responses are fixtures.
-export function studioFixture(profile, { signedIn = true, expired = false, respond, login } = {}) {
+export function studioFixture(profile, { signedIn = true, expired = false, respond, login,
+  media = Buffer.from('0123456789abcdef') } = {}) {
   const { origin } = studioProfile('dev');
   const store = new StudioOAuthStore(profile);
   const calls = [];
@@ -67,6 +76,19 @@ export function studioFixture(profile, { signedIn = true, expired = false, respo
   const fetchStudio = async (url, init) => {
     assert.equal(new URL(url).origin, origin);
     assert.equal(init.redirect, 'error');
+    if (init.method === 'GET') {
+      assert.match(new URL(url).pathname, /^\/api\/studio\/v1\/workspaces\/club-[ab]\/work\d\/media\/PRIVATE_ASSET[01]$/);
+      assert.equal(init.headers.Authorization, 'DPoP ' + access);
+      assert(init.headers.DPoP);
+      const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(init.headers.Range);
+      calls.push({ name: 'range', range: init.headers.Range });
+      const data = media.subarray(Number(a), Number(b) + 1);
+      const response = new Response(data, { status: 206, headers: {
+        'Content-Type': 'video/mp4', 'Content-Range': 'bytes ' + a + '-' + b + '/' + media.length,
+        'X-Content-SHA256': createHash('sha256').update(media).digest('hex'), 'Content-Length': data.length
+      } });
+      return await respond?.('range', { start: +a, end: +b }, response, init.signal) ?? response;
+    }
     assert.equal(init.method, 'POST');
     if (url === origin + '/auth/requests') {
       const payload = JSON.parse(init.body);
@@ -75,7 +97,7 @@ export function studioFixture(profile, { signedIn = true, expired = false, respo
     }
     if (url === origin + '/auth/token') {
       calls.push({ name: 'renew' });
-      return Response.json(token);
+      return await respond?.('renew', {}, null, init.signal) ?? Response.json(token);
     }
     assert.equal(url, origin + '/mcp/studio/');
     assert.equal(init.headers.Authorization, 'DPoP ' + access);
@@ -86,7 +108,7 @@ export function studioFixture(profile, { signedIn = true, expired = false, respo
     assert.equal(rpc.method, 'tools/call');
     const { name, arguments: args } = rpc.params;
     calls.push({ name, args });
-    const data = records(name, args);
+    const data = records(name, args, media);
     const changed = await respond?.(name, args, data, init.signal);
     if (changed instanceof Response) return changed;
     return Response.json({ result: { structuredContent: changed ?? data } });

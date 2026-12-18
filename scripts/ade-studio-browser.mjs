@@ -1,6 +1,6 @@
 // Run against a scratch profile with synthetic Studio and Pi responses only.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -65,9 +65,8 @@ async function connected() {
   const f = setup({ after });
   const requests = [];
   let slow = false;
-  const source = studioFixture(f.profile, { respond: async (name, args, data) => {
+  const source = studioFixture(f.profile, { media: clip ? readFileSync(clip) : undefined, respond: async (name, args, data) => {
     if (slow && name === 'get_analysis_results') await wait(500);
-    if (clip && name === 'get_video_metadata') data.videos.forEach(v => { v.size_bytes = statSync(clip).size; });
     if (clip && name === 'get_transition_annotations' && data.items[0]) {
       Object.assign(data.items[0].segment, { start_sec: 1, end_sec: 2 });
     }
@@ -158,6 +157,21 @@ async function connected() {
   await click(panel, '注釈');
   await panel.getByLabel('全局面').selectOption({ label: 'ビルドアップ' });
   assert.ok(await panel.locator('.sn-event').count() > 0);
+  await panel.locator('.sn-event').first().click();
+  await see(dialog, /dev の転送枠/);
+  assert(!source.calls.some(c => ['get_video_download_info', 'range'].includes(c.name)));
+  if (clip) {
+    await click(dialog, 'dev の映像を読み込む');
+    await dialog.locator('video').waitFor();
+    await page.waitForFunction(() => Math.abs(document.querySelector('#dialog video').currentTime - 1) < 0.1);
+    assert.equal(source.calls.filter(c => c.name === 'get_video_download_info').length, 1);
+    assert(source.calls.some(c => c.name === 'range'));
+    await fit(page, 390);
+    await shot(page, 'studio-player');
+    await fit(page, 1440, 900);
+    console.log('Passed on-demand dev video requests and annotation seek using fixture bytes.');
+  }
+  await click(dialog, '閉じる');
   await click(panel, '分析条件に反映');
   assert.equal(await panel.getByLabel('チーム ID', { exact: true }).inputValue(), 'north');
   assert.equal(await panel.getByLabel('試合 ID', { exact: true }).inputValue(), 'game0');
@@ -217,6 +231,6 @@ try {
   if (errors.length) console.error(errors);
   throw error;
 } finally {
-  await chrome.close();
   for (const task of tasks) await task();
+  await chrome.close();
 }
