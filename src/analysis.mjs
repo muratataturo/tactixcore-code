@@ -12,9 +12,9 @@ import { checkPlan } from './analysis-plan.mjs';
 import { artifactDigest, encodeReport } from './reports.mjs';
 
 export const analysisSkills = {
-  'soccer-ownteam': ['ownteam_analysis_adk', 'ownteam_analysis_adk.cli'],
-  'soccer-opponent': ['opponent_analysis_adk', 'opponent_analysis_adk.cli'],
-  'soccer-player': ['focus_player_comment', 'focus_player_comment.cli']
+  'soccer-ownteam': ['ownteam_analysis_adk', 'ownteam_analysis_adk.cli', 'ownanalysis'],
+  'soccer-opponent': ['opponent_analysis_adk', 'opponent_analysis_adk.cli', 'enemyanalysis'],
+  'soccer-player': ['focus_player_comment', 'focus_player_comment.cli', 'playeranalysis']
 };
 
 function inside(root, candidate, kind) {
@@ -30,6 +30,47 @@ const workspaceSkills = {
   'own-team-match-review': ['scripts/finalize_antigravity_review.py', 'templates/comprehensive_reference.html'],
   'opponent-scouting-gameplan': ['scripts/finalize_scouting_report.py', 'templates/scouting_cli_template.html']
 };
+
+function present(root, path, kind) {
+  try { return inside(root, path, kind); }
+  catch { return null; }
+}
+
+// Planning and offline diagnostics must look in the same places. Never run
+// the workspace interpreter or source its environment to check availability.
+export function adkResources(root, skill) {
+  const [dir, module, family] = analysisSkills[skill];
+  const engine = present(root, join('dataset_collector', dir), 'dir');
+  const moduleFile = engine && present(root, join(engine, 'src', dir, 'cli.py'), 'file');
+  const python = engine && ['.venv/bin/python', '../.venv/bin/python'].map(path => resolve(engine, path))
+    .find(path => {
+      try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; }
+    });
+  const base = present(root, join('temp', family), 'dir');
+  return { module, engine, moduleFile, python, base };
+}
+
+export function reviewResources(root, skill) {
+  if (!Object.hasOwn(workspaceSkills, skill)) throw new Error('Unknown review skill');
+  const local = readWorkspaceSkill(root, skill);
+  const packaged = fileURLToPath(new URL('../runtime/' + skill + '/', import.meta.url));
+  const [script, name] = workspaceSkills[skill];
+  return {
+    engine: local?.entrypoint ? local.engine : packaged,
+    entrypoint: local?.entrypoint ?? inside(packaged, script, 'file'),
+    template: local?.template ?? inside(packaged, name, 'file'),
+    definition: local?.definition ?? fileURLToPath(new URL('../skills/' + skill + '/SKILL.md', import.meta.url)),
+    local
+  };
+}
+
+function reviewRevision({ local, definition, template }) {
+  return {
+    definition_source: local ? 'playground' : 'bundled', definition_sha256: fileSha256(definition),
+    entrypoint_source: local?.entrypoint ? 'playground' : 'bundled',
+    template_source: local?.template ? 'playground' : 'bundled', template_sha256: fileSha256(template)
+  };
+}
 
 export function readWorkspaceSkill(playground, name) {
   if (!Object.hasOwn(workspaceSkills, name)) return null;
@@ -252,11 +293,8 @@ function planOpponentScouting(options) {
   const root = realpathSync(options.playground);
   const team = id(options.team);
   const opponent = id(options.opponent);
-  const local = readWorkspaceSkill(root, name);
-  const packaged = fileURLToPath(new URL('../runtime/opponent-scouting-gameplan/', import.meta.url));
-  const entrypoint = local?.entrypoint ?? inside(packaged, 'scripts/finalize_scouting_report.py', 'file');
-  const template = local?.template ?? inside(packaged, 'templates/scouting_cli_template.html', 'file');
-  const definition = local?.definition ?? fileURLToPath(new URL('../skills/opponent-scouting-gameplan/SKILL.md', import.meta.url));
+  const review = reviewResources(root, name);
+  const { engine, entrypoint, template } = review;
   const sources = options.videos ?? [options.video];
   if (sources.length < 1 || sources.length > 3) throw new Error('Provide 1–3 --video options');
   const keys = new Set(sources.map(source => opponentVideoKey(source, process.cwd())));
@@ -287,17 +325,13 @@ function planOpponentScouting(options) {
   const { bundle, sha256, game, gameIds } = matches[0];
   const output = ':native-output:';
   return {
-    skill: name, team, opponent, game, gameIds, root, runId: randomUUID(), engine: local?.entrypoint ? local.engine : packaged, python: 'python3',
+    skill: name, team, opponent, game, gameIds, root, runId: randomUUID(), engine, python: 'python3',
     runner: 'workspace-skill', reportParent, coverage: 'opponent-scouting',
     args: [entrypoint, '--review-bundle', bundle, '--bundle-sha256', sha256,
       '--reference-template', template, '--run-dir', output],
     artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
     manifestSha256: sha256, engineEntrypointSha256: fileSha256(entrypoint),
-    skillRevision: {
-      definition_source: local ? 'playground' : 'bundled', definition_sha256: fileSha256(definition),
-      entrypoint_source: local?.entrypoint ? 'playground' : 'bundled',
-      template_source: local?.template ? 'playground' : 'bundled', template_sha256: fileSha256(template)
-    }
+    skillRevision: reviewRevision(review)
   };
 }
 
@@ -311,7 +345,6 @@ export function planAnalysis(skill, options) {
   }
   if (skill === 'opponent-scouting-gameplan') return planOpponentScouting(options);
   if (!Object.hasOwn(analysisSkills, skill)) throw new Error('Unknown analysis skill');
-  const [dir, module] = analysisSkills[skill];
   const root = realpathSync(options.playground);
   const inputRoots = resolveAllowedInputRoots(root, { env: options.env, studioCacheDir: options.studioCacheDir });
   const team = id(options.team);
@@ -336,25 +369,19 @@ export function planAnalysis(skill, options) {
     if (!comprehensive && data.allow_antigravity_media !== true) {
       throw new Error('Set allow_antigravity_media to true for footage authorized to be sent to Antigravity');
     }
-    const packaged = fileURLToPath(new URL('../runtime/own-team-match-review/', import.meta.url));
-    const local = comprehensive ? readWorkspaceSkill(root, 'own-team-match-review') : null;
-    const engine = local?.entrypoint ? local.engine : packaged;
-    const template = comprehensive
-      ? local?.template ?? inside(packaged, 'templates/comprehensive_reference.html', 'file')
-      : null;
-    const definition = local?.definition ?? fileURLToPath(new URL('../skills/own-team-match-review/SKILL.md', import.meta.url));
+    const review = comprehensive ? reviewResources(root, 'own-team-match-review') : null;
+    const engine = review?.engine ?? fileURLToPath(new URL('../runtime/own-team-match-review/', import.meta.url));
     let input = data.video;
     if (!direct) {
       const video = label(input, 2048);
       input = /^https:\/\//i.test(video) ? supportedReviewUrl(video) : insideAny(inputRoots, video, 'file');
     }
     const output = ':native-output:';
-    const script = comprehensive ? 'finalize_antigravity_review.py' : 'antigravity_review.py';
-    const moduleFile = local?.entrypoint ?? inside(engine, join('scripts', script), 'file');
+    const moduleFile = review?.entrypoint ?? inside(engine, 'scripts/antigravity_review.py', 'file');
     const bundle = comprehensive && inside(inside(root, reportParent, 'dir'), resolve(root, label(data.review_bundle, 4096)), 'dir');
     const args = comprehensive
       ? ['--review-bundle', bundle,
-        '--team-id', team, '--game-id', game, '--source-ref', input, '--reference-template', template,
+        '--team-id', team, '--game-id', game, '--source-ref', input, '--reference-template', review.template,
         ...(direct ? ['--require-reference-layout'] : [])]
       : ['--input', input, '--team-name', label(data.team_name), '--own-kit', label(data.own_kit),
         '--allow-antigravity-media'];
@@ -366,28 +393,16 @@ export function planAnalysis(skill, options) {
       manifestSha256: sha256, engineEntrypointSha256: fileSha256(moduleFile),
       ...(comprehensive && {
         reviewSha256: ownReviewDigest(bundle, directReviewSha256),
-        skillRevision: {
-          definition_source: local ? 'playground' : 'bundled',
-          definition_sha256: fileSha256(definition),
-          entrypoint_source: local?.entrypoint ? 'playground' : 'bundled',
-          template_source: local?.template ? 'playground' : 'bundled',
-          template_sha256: fileSha256(template)
-        }
+        skillRevision: reviewRevision(review)
       })
     };
   }
   if (options.runner !== undefined && options.runner !== 'adk') throw new Error('Unknown analysis runner');
-  const engine = inside(root, join('dataset_collector', dir), 'dir');
-  const moduleFile = inside(root, join(engine, 'src', dir, 'cli.py'), 'file');
-  const python = ['.venv/bin/python', '../.venv/bin/python'].map(path => resolve(engine, path))
-    .find(path => {
-      try { accessSync(path, constants.X_OK); return true; } catch { return false; }
-    });
+  const { module, engine, moduleFile, python, base } = adkResources(root, skill);
+  if (!moduleFile) throw new Error('Playground analysis module unavailable');
   if (!python) throw new Error('Playground Python environment unavailable');
+  if (!base) throw new Error('Playground output directory unavailable');
   const runId = randomUUID();
-  const family = skill === 'soccer-ownteam' ? 'ownanalysis'
-    : skill === 'soccer-opponent' ? 'enemyanalysis' : 'playeranalysis';
-  const base = inside(root, join('temp', family), 'dir');
   const output = ':native-output:';
   const args = ['-m', module];
   let artifact;

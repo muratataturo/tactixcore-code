@@ -2,6 +2,8 @@
 
 Pi からサッカー分析の手順を相談し、playground の分析エンジンを CLI から実行するワークスペースです。実装順と受入条件は [PR 計画](docs/pull-request-plan.md) を参照してください。
 
+[変更履歴と互換性](CHANGELOG.md) · [分析入力と成果物](docs/analysis-inputs.md)
+
 ## インストール
 
 Node.js 22.19 以上と npm を用意し、このリポジトリのルートで実行します。
@@ -22,6 +24,31 @@ tactixcore-code --help
 ```
 
 インストール後に zsh でコマンドが見つからない場合は、`rehash` を実行してから再確認します。まだ見つからない場合は、`npm prefix --global` が返すディレクトリの `bin` が PATH に含まれているか確認してください。
+
+### 使用する Skill の準備を確認する
+
+```sh
+tactixcore-code doctor --playground /path/to/playground
+```
+
+5 種類の分析で必要なファイルとディレクトリをローカルで調べます。
+`soccer-code-readiness/v1` の `skills` から使いたい Skill を探し、`missing` を確認してください。
+映像レビューでは `entrypoint` に `bundled`（同梱）または `playground`（作業領域側）が表示されます。
+
+| `missing` の値 | 確認する場所 |
+| --- | --- |
+| `adk_entrypoint` | `dataset_collector/<エンジン>/src/<エンジン>/cli.py` |
+| `adk_python` | 各エンジンまたは `dataset_collector` 直下の `.venv/bin/python` |
+| `output_parent` | 書き込み可能な `temp/ownanalysis`、`temp/enemyanalysis` または `temp/playeranalysis` |
+| `python3_on_path` | PATH の絶対ディレクトリにある実行可能な `python3` |
+| `review_skill` | 対象の `SKILL.md`、`cli-contract.json`、スクリプトとテンプレートの対応 |
+| `review_parent` | 監査済み素材を置く `temp/artifacts/runs/<Skill名>/` の存在と書込権限 |
+
+診断の成功は終了コード 0 です。未導入の Skill がある場合も一覧を返します。
+Python やモデルは起動せず、動画も読みません。映像レビューには Python 3.11 以上が必要です。
+版は `python3 --version`、実際の試合の入力は `run … --dry-run` で別途確認してください。
+キーを調べる場合のみ `--key-file PATH` を追加します。指定したファイルを利用できない場合と
+作業領域を開けない場合は終了コード 1 です。
 
 ## Studio MCP（OAuth 認証・動画・トランジション注釈取得とキャッシュ管理）
 
@@ -61,7 +88,7 @@ tactixcore-code studio clean --videos-only
 初回だけ OpenRouter キーが入った外部 dotenv の場所を登録します。その後は、編集したいプロジェクトのディレクトリで起動します。
 
 ```sh
-tactixcore-code configure --env-file /path/to/tactixcore-playground/.env
+tactixcore-code configure --key-file /path/to/tactixcore-playground/.env
 tactixcore-code
 ```
 
@@ -94,16 +121,21 @@ tactixcore-code --resume SESSION_ID
 
 Pi が、互いの結果に依存しない複数の調査を並列化できると判断した場合、`parallel_research` を使います。1ターンに1バッチ、2〜3個のサブエージェントが現在のワークスペースを読み取り専用で調べます。親の Pi が結果を統合し、必要な編集を行います。サブエージェントの推論もセッションの使用量とトレースに含まれます。並列機能をオフにするには `tactixcore-code --no-parallel` で起動します。
 
-設定ファイルに保存するのは dotenv のパスです。OpenRouter キーは起動のたびに元ファイルから読みます。1回だけ別の設定を使う場合は `tactixcore-code --env-file PATH` を使えます。
+設定ファイルに保存するのは dotenv のパスです。OpenRouter キーは起動のたびに元ファイルから読みます。1回だけ別の設定を使う場合は `tactixcore-code --key-file PATH` を使えます。
 
 ## OpenRouter と Pi
 
-`--env-file` にリポジトリ外の dotenv を指定すると、`OPENROUTER_API_KEY` を実行時に読みます。すでに環境変数を設定している場合は省略できます。ファイルを明示した場合は、そのファイルを使います。
+`--key-file` にリポジトリ外の dotenv を指定すると、`OPENROUTER_API_KEY` を実行時に読みます。すでに環境変数を設定している場合は省略できます。ファイルを明示した場合は、そのファイルを使います。
+
+旧オプション `--env-file` は Node.js が CLI の起動前に処理する場合があります。
+既存のスクリプトでは `--key-file` へ置き換えてください。旧表記を使い続ける場合は
+`node -- bin/tactixcore-code.mjs doctor --env-file PATH` のように Node のオプションを区切ります。
+保存済みのプロファイルはそのまま使えます。
 
 ```sh
-tactixcore-code doctor --env-file ../tactixcore-playground/.env
-tactixcore-code check-openrouter --env-file ../tactixcore-playground/.env
-tactixcore-code pi --env-file ../tactixcore-playground/.env \
+tactixcore-code doctor --key-file ../tactixcore-playground/.env
+tactixcore-code check-openrouter --key-file ../tactixcore-playground/.env
+tactixcore-code pi --key-file ../tactixcore-playground/.env \
   --prompt '守備の振り返りで確認する観点を3つ挙げて'
 ```
 
@@ -114,7 +146,7 @@ tactixcore-code pi --env-file ../tactixcore-playground/.env \
 ```sh
 tactixcore-code skills list
 tactixcore-code skills show soccer-ownteam
-tactixcore-code pi --env-file ../tactixcore-playground/.env \
+tactixcore-code pi --key-file ../tactixcore-playground/.env \
   --skill soccer-ownteam --prompt '試合の分析に用意すべき入力は？'
 ```
 
@@ -128,7 +160,7 @@ tactixcore-code run soccer-ownteam --team TEAM_ID --game GAME_ID --input ownteam
 tactixcore-code run soccer-ownteam --team TEAM_ID --game GAME_ID --input ownteam.json
 tactixcore-code run soccer-opponent --team TEAM_ID --game GAME_ID --opponent OPPONENT_ID --input opponent.json
 tactixcore-code run soccer-player --team TEAM_ID --game GAME_ID --player PLAYER_ID --input player.json
-tactixcore-code pi --env-file "$TACTIXCORE_PLAYGROUND/.env" --skill soccer-ownteam \
+tactixcore-code pi --key-file "$TACTIXCORE_PLAYGROUND/.env" --skill soccer-ownteam \
   --team TEAM_ID --game GAME_ID --analysis-input ownteam.json --prompt '指定の試合を分析して'
 ```
 
@@ -176,7 +208,7 @@ Playground の敵チーム分析スキルの監査済み素材から9タブを�
 Pi の対話中は、例えば「JFAのU-18プレミアリーグ公式日程を検索して、公式ページを読んで」と依頼できます。Pi が `web_search` で出典候補を探し、`web_fetch` で公開ページの本文を確認します。検索に使った OpenRouter の使用量もセッションに記録します。
 
 ```sh
-tactixcore-code web-search --env-file ../tactixcore-playground/.env --query 'JFA U-18 プレミアリーグ 公式日程'
+tactixcore-code web-search --key-file ../tactixcore-playground/.env --query 'JFA U-18 プレミアリーグ 公式日程'
 tactixcore-code web-fetch --url 'https://www.jfa.jp/'
 ```
 

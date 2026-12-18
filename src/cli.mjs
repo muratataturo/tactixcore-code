@@ -5,16 +5,17 @@ import { candidateSchema, improveUsage, runImproveCommand } from './improve.mjs'
 import pkg from '../package.json' with { type: 'json' };
 import { planSchema, verifiedSchema } from './analysis-plan.mjs';
 import { reportsUsage, runReportsCommand } from './reports.mjs';
+import { inspectPlayground, readinessSchema } from './doctor.mjs';
 
 const help = `Usage
-  tactixcore-code [--resume SESSION_ID] [--env-file PATH] [--model MODEL] [--max-output-tokens N] [--no-session] [--no-parallel]
+  tactixcore-code [--resume SESSION_ID] [--key-file PATH] [--model MODEL] [--max-output-tokens N] [--no-session] [--no-parallel]
   tactixcore-code --version
   tactixcore-code capabilities
-  tactixcore-code configure --env-file PATH
-  tactixcore-code doctor [--env-file PATH]
-  tactixcore-code check-openrouter [--env-file PATH]
+  tactixcore-code configure --key-file PATH
+  tactixcore-code doctor [--playground DIR] [--key-file PATH]
+  tactixcore-code check-openrouter [--key-file PATH]
   tactixcore-code studio login|status|logout|teams|games|videos|annotations|results|fetch|cache|cache-policy|clean [--environment dev|prd] [--quiet]
-  tactixcore-code pi --prompt TEXT [--skill SKILL] [--env-file PATH] [--model MODEL]
+  tactixcore-code pi --prompt TEXT [--skill SKILL] [--key-file PATH] [--model MODEL]
   tactixcore-code pi --prompt TEXT --skill SKILL --playground PATH --team ID --game ID --analysis-input FILE
   tactixcore-code skills list
   tactixcore-code sessions list | inspect SESSION_ID | path SESSION_ID
@@ -22,11 +23,12 @@ const help = `Usage
   tactixcore-code run opponent-scouting-gameplan --team-id ID --opponent ID --video SOURCE [--video SOURCE ...]
   tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--dry-run | --expected-plan-sha256 HEX]
   ${reportsUsage}
-  tactixcore-code web-search --query PUBLIC_QUERY [--env-file PATH]
+  tactixcore-code web-search --query PUBLIC_QUERY [--key-file PATH]
   tactixcore-code web-fetch --url PUBLIC_HTTPS_URL
   ${improveUsage}
 
 Use an external dotenv file or an existing OPENROUTER_API_KEY environment variable.
+doctor --playground inspects local skill files without running engines.
 doctor checks local configuration. check-openrouter queries key status only.`;
 const maxEnvBytes = 64 * 1024;
 
@@ -77,7 +79,7 @@ export async function main(args, {
   if (command === 'capabilities') {
     if (flags.length) { err('Usage: tactixcore-code capabilities'); return 2; }
     out(JSON.stringify({ schema: 'soccer-harness-capabilities/v1', component: pkg.name,
-      version: pkg.version, provides: [candidateSchema, planSchema, verifiedSchema], accepts: [] }));
+      version: pkg.version, provides: [candidateSchema, planSchema, verifiedSchema, readinessSchema], accepts: [] }));
     return 0;
   }
   if (command === 'reports') return runReportsCommand(flags, { out, err });
@@ -102,10 +104,11 @@ export async function main(args, {
   }
   let values;
   try {
-    ({ values } = parseArgs({
-      args: flags,
+    const parsed = parseArgs({
+      args: flags, tokens: true,
       options: {
-        'env-file': { type: 'string' }, help: { type: 'boolean' },
+        'key-file': { type: 'string' }, 'env-file': { type: 'string' }, help: { type: 'boolean' },
+        ...(command === 'doctor' ? { playground: { type: 'string' } } : {}),
         ...(command === 'pi' ? {
           prompt: { type: 'string' }, model: { type: 'string' }, stage: { type: 'string' }, skill: { type: 'string' },
           'otlp-endpoint': { type: 'string' }, 'analysis-input': { type: 'string' },
@@ -117,7 +120,12 @@ export async function main(args, {
         ...(command === 'web-search' ? { query: { type: 'string' } } : {}),
         ...(command === 'web-fetch' ? { url: { type: 'string' } } : {})
       }
-    }));
+    });
+    values = parsed.values;
+    const names = parsed.tokens.filter(t => t.kind === 'option').map(t => t.name === 'env-file' ? 'key-file' : t.name);
+    if (names.filter(name => name === 'key-file').length > 1 || (command === 'doctor' && new Set(names).size !== names.length)) {
+      throw new Error('Repeated options');
+    }
   } catch {
     err(help);
     return 2;
@@ -155,17 +163,34 @@ export async function main(args, {
     }
   }
 
-  if (command === 'configure' && !values['env-file']) {
-    err('Usage: tactixcore-code configure --env-file PATH');
+  // Node may process --env-file before this CLI is loaded. Keep the old
+  // spelling for callers that pass a Node option terminator before the script.
+  const keyFile = values['key-file'] ?? values['env-file'];
+  if (command === 'doctor' && values.playground !== undefined) {
+    let keyStatus = 'not_checked';
+    if (keyFile !== undefined) {
+      try { readKey(keyFile, env); keyStatus = 'configured'; }
+      catch { keyStatus = 'unavailable'; }
+    }
+    try {
+      out(JSON.stringify(inspectPlayground(values.playground, env, keyStatus)));
+      return keyStatus === 'unavailable' ? 1 : 0;
+    } catch {
+      err('Playground unavailable. Check --playground DIR.');
+      return 1;
+    }
+  }
+  if (command === 'configure' && !keyFile) {
+    err('Usage: tactixcore-code configure --key-file PATH');
     return 2;
   }
   let key;
   let envFile;
   try {
-    envFile = selectEnvFile(values['env-file'], env);
+    envFile = selectEnvFile(keyFile, env);
     key = readKey(envFile, env);
   } catch {
-    err('OpenRouter key unavailable. Run tactixcore-code configure --env-file PATH.');
+    err('OpenRouter key unavailable. Run tactixcore-code configure --key-file PATH.');
     return 1;
   }
   if (command === 'configure') {
