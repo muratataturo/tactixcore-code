@@ -177,9 +177,28 @@ try {
   await page.locator('#dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.id === 'prompt');
 
+  // 8f. Bilingual Command Palette keywords & priority (pi #13398, v0.39)
+  await page.keyboard.press('Control+K');
+  await page.locator('#dialog input[type="search"]').fill('model');
+  const topPalette = await page.locator('#dialog .palette-list button.choice').first().innerText();
+  assert.match(topPalette, /エージェントを選択/);
+  await page.keyboard.press('Escape');
+  await page.locator('#dialog').waitFor({ state: 'hidden' });
+
+  // 8g. filesPanel Escape clears non-empty filter (v0.43)
+  await page.getByRole('button', { name: 'ファイル', exact: true }).click();
+  if (await page.getByRole('button', { name: '一覧に戻る' }).isVisible()) {
+    await page.getByRole('button', { name: '一覧に戻る' }).click();
+  }
+  const fileFilter = page.getByLabel('ファイルの絞り込み');
+  await fileFilter.waitFor({ state: 'visible' });
+  await fileFilter.fill('alpha');
+  await fileFilter.press('Escape');
+  assert.equal(await fileFilter.inputValue(), '');
+
   // 9. Zero CSP / console / page errors
   assert.deepEqual(issues, [], 'unexpected browser errors: ' + issues.join(' | '));
-  console.log('Passed all v0.15-v0.35 enhancement E2E flows (Broadcast, Toast Role, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight, Sidebar Keyboard Nav, @mention Kbd, Palette Empty & Focus Restore) with zero CSP/console errors.');
+  console.log('Passed all v0.15-v0.44 enhancement E2E flows (Broadcast, Toast Role, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight, Sidebar Keyboard Nav, @mention Kbd, Palette Empty/Bilingual/Escape & Focus Restore, Files Escape) with zero CSP/console errors.');
 } finally {
   await browser.close();
   await instance.close();
