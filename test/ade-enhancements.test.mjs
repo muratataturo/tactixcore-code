@@ -575,3 +575,13 @@ test('v0.29: fork collapses repeated suffix and derives title from user turn whe
   const tf2 = await c.read(f2.id);
   assert.equal((tf2.title.match(/ の分岐/g) ?? []).length, 1);
 });
+
+test('v0.33: store preserves newest-first order for same-millisecond thread creation', async t => {
+  const f = setup(t);
+  const c = f.start({ offline: true });
+  const a = await c.dispatch('create', { title: 'first' });
+  const b = await c.dispatch('create', { title: 'second' });
+  const state = await c.dispatch('state', { id: b.id });
+  const ids = state.threads.map(item => item.id);
+  assert.ok(ids.indexOf(b.id) < ids.indexOf(a.id));
+});

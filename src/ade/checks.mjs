@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { digest } from '../analysis-plan.mjs';
 import { matchData } from './match.mjs';
 import { allowedText } from './workspace.mjs';
-import { safeGitEnv } from './text.mjs';
+import { safeGitEnv, sliceUtf8Tail, flattenRetainedSlice } from './text.mjs';
 import { ensure, AdeError } from './errors.mjs';
 
 const maxLog = 48000;
@@ -43,7 +43,10 @@ async function nodeProcess(args, { root, input, signal, onText, timeout }) {
       signal.addEventListener('abort', stop, { once: true });
       const append = chunk => {
         output += chunk;
-        if (output.length > maxLog) { output = output.slice(-maxLog); truncated = true; }
+        if (output.length > maxLog) {
+          output = flattenRetainedSlice(sliceUtf8Tail(output, maxLog));
+          truncated = true;
+        }
         if (onText && Date.now() - last > 120) {
           last = Date.now();
           const tail = output.slice(0, output.lastIndexOf('\n') + 1);
@@ -52,7 +55,11 @@ async function nodeProcess(args, { root, input, signal, onText, timeout }) {
       };
       for (const stream of [proc.stdout, proc.stderr]) stream.setEncoding('utf8').on('data', append);
       proc.stdin.on('error', () => {}); // a cancelled command can close stdin early
-      proc.on('error', () => reject(new AdeError('CHECK_START', 'Node.js を起動できません。')));
+      proc.on('error', () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+        reject(new AdeError('CHECK_START', 'Node.js を起動できません。'));
+      });
       proc.once('close', code => {
         clearTimeout(timer);
         signal.removeEventListener('abort', stop);
