@@ -128,20 +128,24 @@ function lineCount(part) {
   return (part.text.match(/\n/g)?.length ?? 0) + Number(!part.text.endsWith('\n'));
 }
 
-function diffView(parts) {
+function diffView(parts, onReview) {
   let old = 1, next = 1;
   const lines = h('div', 'diff-scroll');
   let added = 0, removed = 0;
   for (const part of parts) {
     const n = lineCount(part);
     const add = part.kind === 'add', remove = part.kind === 'remove';
+    const startLine = add ? next : old;
     if (add) added += n;
     if (remove) removed += n;
     const numbers = start => n > 8000 ? '' : Array.from({ length: n }, (_, i) => start + i).join('\n');
     const prefix = add ? '+' : remove ? '−' : ' ';
+    const reviewBtn = onReview && (add || remove) && tool('この箇所にレビューコメントを添えて引用', 'quote',
+      () => onReview({ line: startLine, kind: part.kind, text: part.text }), 'tool chunk-review');
     lines.append(h('div', 'chunk ' + part.kind,
       h('pre', 'numbers', add ? '' : numbers(old)), h('pre', 'numbers', remove ? '' : numbers(next)),
       h('pre', 'signs', (prefix + '\n').repeat(n)), h('pre', '', part.text),
+      reviewBtn,
       !part.text.endsWith('\n') && h('small', '', '末尾に改行なし')));
     if (!add) old += n;
     if (!remove) next += n;
@@ -210,7 +214,18 @@ export async function changesPanel(ctx, s, draw) {
   if (s.reviews) return reviewPanel(ctx, s, draw);
   if (s.change || s.gitPath) {
     const diff = s.change ? await ctx.query('diff', { change: s.change }) : await ctx.query('gitDiff', { path: s.gitPath });
-    const { lines, added, removed, controls } = diffView(diff.parts);
+    const onReview = !thread.archived ? async ({ line, kind, text }) => {
+      const comment = await ask({
+        title: 'インラインレビューコメント',
+        placeholder: '例: ここ、境界値が0のときのガードも必要では？',
+        detail: [h('code', '', diff.path + ':L' + line), h('pre', 'raw', text.slice(0, 400))],
+        submit: '引用に追加'
+      });
+      if (!comment) return;
+      const snippet = `${diff.path}:L${line} (${kind === 'add' ? '追加' : '削除'})\n${text.trim().slice(0, 600)}\nレビューコメント: ${comment}`;
+      ctx.cite({ messageId: null, label: base(diff.path) + ':L' + line, text: snippet });
+    } : null;
+    const { lines, added, removed, controls } = diffView(diff.parts, onReview);
     async function decide(op) {
       await ctx.action(op, { change: diff.id });
       notify(({ approve: 'ファイルに反映しました', reject: '変更案を却下しました', undo: '反映前の内容に戻しました' })[op]);
@@ -235,10 +250,24 @@ export async function changesPanel(ctx, s, draw) {
   }
   const git = await ctx.query('git');
   const drafts = thread.changes.slice().reverse();
+  const pendingCount = drafts.filter(c => c.status === 'pending').length;
   return h('div', 'pane-content', heading('変更の確認',
     tool('テストを実行', 'play', ctx.tests, 'tool', { disabled: !!thread.running || thread.archived }),
     tool('再読み込み', 'refresh', () => draw())),
-    button('Skill の改善候補', 'layers', () => { s.reviews = true; draw(); }, 'btn compact'),
+    h('div', 'actions',
+      button('Skill の改善候補', 'layers', () => { s.reviews = true; draw(); }, 'btn compact'),
+      pendingCount > 1 && [
+        button('すべて反映 (' + pendingCount + ')', 'check', async () => {
+          await ctx.action('approveAll');
+          notify(pendingCount + ' 件の変更案を反映しました');
+          draw();
+        }, 'btn compact primary', { disabled: !!thread.running || thread.archived }),
+        button('すべて却下', 'close', async () => {
+          await ctx.action('rejectAll');
+          notify(pendingCount + ' 件の変更案を却下しました');
+          draw();
+        }, 'btn compact', { disabled: !!thread.running || thread.archived })
+      ]),
     h('div', 'section-heading', 'このスレッドの提案', h('span', 'count', drafts.length)),
     drafts.length ? drafts.map(c => h('button', { class: 'file-item', onclick: () => { s.change = c.id; draw(); } },
       icon(c.created ? 'plus' : 'diff'), h('span', 'truncate', c.path), h('span', 'push'),

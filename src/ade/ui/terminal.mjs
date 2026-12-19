@@ -1,6 +1,8 @@
 import { h, button, tool, ask, copy, duration, notify } from './render.mjs';
 import { icon } from './icons.mjs';
 
+let watchTimer = null, watchMeta = null;
+
 export function terminalPanel(ctx, s, draw) {
   const t = ctx.thread();
   const enabled = ctx.info().testsEnabled;
@@ -72,8 +74,29 @@ export function terminalPanel(ctx, s, draw) {
   button('実行', 'play', () => execute(input.value), 'btn primary compact', { disabled: !enabled || busy }),
   button('常駐', 'activity', () => startBg(input.value), 'btn compact', { disabled: !enabled || t.archived, title: 'バックグラウンドプロセスとして起動' }));
 
+  function toggleSchedule(minutes) {
+    if (watchTimer) {
+      clearInterval(watchTimer);
+      watchTimer = null;
+      watchMeta = null;
+      notify('定期チェックを停止しました');
+      draw(true);
+      return;
+    }
+    if (!enabled) return ctx.tests();
+    const targetCmd = (s.cmd || '').trim() || 'node --test';
+    watchMeta = { cmd: targetCmd, minutes, threadId: t.id };
+    watchTimer = setInterval(() => {
+      if (ctx.thread().id !== watchMeta?.threadId || ctx.thread().running || ctx.thread().archived) return;
+      ctx.action('execCommand', { command: watchMeta.cmd, confirm: true }).catch(() => {});
+    }, minutes * 60_000);
+    notify(minutes + '分ごとの定期チェックを開始しました: ' + targetCmd);
+    draw(true);
+  }
+
   return h('div', 'pane-content',
     h('div', 'line-title', h('h2', '', '端末'), h('span', 'push'),
+      watchMeta && h('span', 'badge good', watchMeta.minutes + '分監視中'),
       t.running && button('停止', 'stop', () => ctx.stop(t.running.id), 'btn compact')),
     h('div', 'crumb', icon(t.branch ? 'branch' : 'folder'),
       h('span', 'truncate maskable', ctx.state().rootPath || ctx.info().project),
@@ -82,9 +105,14 @@ export function terminalPanel(ctx, s, draw) {
     !enabled && h('div', 'callout',
       'コマンド実行を有効にするには、信頼できるプロジェクトで ', h('code', '', '--allow-tests'), ' を付けて起動してください。'),
     h('div', 'section-heading', 'クイック実行'),
-    h('div', 'term-presets', presets.map(p => button(p.label, 'terminal', () => execute(p.cmd), 'btn compact', {
-      disabled: !enabled || busy, title: p.desc
-    }))),
+    h('div', 'term-presets', [
+      ...presets.map(p => button(p.label, 'terminal', () => execute(p.cmd), 'btn compact', {
+        disabled: !enabled || busy, title: p.desc
+      })),
+      button(watchMeta ? '定期チェック停止' : '5分ごと自動チェック', 'clock', () => toggleSchedule(5), 'btn compact', {
+        disabled: !enabled || t.archived
+      })
+    ]),
     form,
     procs.length > 0 && [
       h('div', 'section-heading', 'バックグラウンドプロセス', h('span', 'count', procs.filter(p => p.status === 'running').length)),

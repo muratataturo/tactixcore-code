@@ -305,6 +305,15 @@ export function createHost(options) {
       save(t);
       return {};
     }
+    if (text.startsWith('/todo ')) {
+      const taskText = text.slice(6).trim();
+      ensure(taskText && taskText.length <= 200 && allowedText(taskText), 'BAD_TASK', 'タスクの内容を確認してください。');
+      t.tasks = Array.isArray(t.tasks) ? t.tasks : [];
+      ensure(t.tasks.length < 30, 'TASK_LIMIT', 'タスクは30件まで登録できます。');
+      t.tasks.push({ id: randomUUID(), text: taskText, done: false, at: Date.now() });
+      save(t);
+      return {};
+    }
     if (text === '/compact') {
       const keep = 4;
       if (t.messages.length <= keep + 1) {
@@ -380,6 +389,18 @@ export function createHost(options) {
       if (op !== 'reject') beforeCommit = () => workspace(t).apply(change, op === 'undo');
       change.status = ({ approve: 'applied', reject: 'rejected', undo: 'reverted' })[op];
       t.messages.push(message('system', change.path + ({ approve: ' を反映しました。', reject: ' の提案を却下しました。', undo: ' の反映を戻しました。' })[op]));
+    } else if (op === 'approveAll' || op === 'rejectAll') {
+      const pending = t.changes.filter(c => c.status === 'pending');
+      ensure(pending.length > 0, 'ALREADY_REVIEWED', '確認待ちの変更案がありません。', 409);
+      if (op === 'approveAll') {
+        const work = workspace(t);
+        beforeCommit = () => { for (const c of pending) work.apply(c, false); };
+        for (const c of pending) c.status = 'applied';
+        t.messages.push(message('system', pending.length + ' 件の変更案をすべて反映しました。'));
+      } else {
+        for (const c of pending) c.status = 'rejected';
+        t.messages.push(message('system', pending.length + ' 件の変更案をすべて却下しました。'));
+      }
     } else if (op === 'plan') {
       const plan = analysis.plan(input.spec);
       t.messages.push(message('assistant', skillNames[plan.spec.skill] + ' の実行計画', { plan, via: 'local' }));
@@ -395,6 +416,18 @@ export function createHost(options) {
         annotation = input.annotation;
       }
       t.messages.push(message('note', text, annotation ? { annotation } : {}));
+    } else if (op === 'taskAdd') {
+      const text = typeof input.text === 'string' ? input.text.trim() : '';
+      ensure(text && text.length <= 200 && allowedText(text), 'BAD_TASK', 'タスクの内容を確認してください。');
+      t.tasks = Array.isArray(t.tasks) ? t.tasks : [];
+      ensure(t.tasks.length < 30, 'TASK_LIMIT', 'タスクは30件まで登録できます。');
+      t.tasks.push({ id: randomUUID(), text, done: false, at: Date.now() });
+    } else if (op === 'taskToggle') {
+      t.tasks = Array.isArray(t.tasks) ? t.tasks : [];
+      const item = byId(t.tasks, input.taskId);
+      item.done = !item.done;
+    } else if (op === 'taskRemove') {
+      t.tasks = Array.isArray(t.tasks) ? t.tasks.filter(item => item.id !== input.taskId) : [];
     } else ensure(false, 'UNKNOWN_ACTION');
     save(t, beforeCommit);
     if (op === 'archive' && t.archived && !store.list().some(x => !x.archived)) save(newThread());

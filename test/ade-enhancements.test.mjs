@@ -216,3 +216,39 @@ test('multi-repository thread creation targets sibling repo files independently'
   const file = await c.dispatch('file', { id: created.id, path: 'harness-only.mjs' });
   assert.match(file.text, /harness = 42/);
 });
+
+test('batch approveAll/rejectAll and thread tasks checklist (/todo, toggle, remove)', async t => {
+  const f = setup(t);
+  writeFileSync(join(f.root, 'a.mjs'), 'export const a = 1;\n');
+  writeFileSync(join(f.root, 'b.mjs'), 'export const b = 1;\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+
+  const fa = await c.dispatch('file', { id: thread.id, path: 'a.mjs' });
+  const fb = await c.dispatch('file', { id: thread.id, path: 'b.mjs' });
+  await c.action('draft', { path: 'a.mjs', sha: fa.sha, text: 'export const a = 2;\n' }, thread.id);
+  await c.action('draft', { path: 'b.mjs', sha: fb.sha, text: 'export const b = 2;\n' }, thread.id);
+
+  await c.action('approveAll', {}, thread.id);
+  let after = await c.read(thread.id);
+  assert.ok(after.changes.every(ch => ch.status === 'applied'));
+
+  const fa2 = await c.dispatch('file', { id: thread.id, path: 'a.mjs' });
+  await c.action('draft', { path: 'a.mjs', sha: fa2.sha, text: 'export const a = 3;\n' }, thread.id);
+  await c.action('rejectAll', {}, thread.id);
+  after = await c.read(thread.id);
+  assert.equal(after.changes.at(-1).status, 'rejected');
+
+  await c.action('send', { prompt: '/todo 後半64分の絞り確認', model: 'local', mode: 'ask' }, thread.id);
+  after = await c.read(thread.id);
+  assert.equal(after.tasks.length, 1);
+  assert.equal(after.tasks[0].done, false);
+
+  await c.action('taskToggle', { taskId: after.tasks[0].id }, thread.id);
+  after = await c.read(thread.id);
+  assert.equal(after.tasks[0].done, true);
+
+  await c.action('taskRemove', { taskId: after.tasks[0].id }, thread.id);
+  after = await c.read(thread.id);
+  assert.equal(after.tasks.length, 0);
+});

@@ -314,3 +314,39 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   margin-bottom: 8px;
 }
 .proc-card .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+
+/* Diff inline review button */
+.diff-scroll .chunk { position: relative; }
+.chunk-review {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.diff-scroll .chunk:hover .chunk-review,
+.chunk-review:focus-visible { opacity: 1; }
+
+/* In-thread tasks checklist */
+.tasks-strip {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+}
+.tasks-strip > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  list-style: none;
+}
+.tasks-strip > summary::-webkit-details-marker { display: none; }
+.tasks-list { padding: 0 14px 8px; display: flex; flex-direction: column; gap: 4px; }
+.task-row { display: flex; align-items: center; gap: 8px; }
+.task-row input[type="checkbox"] { width: auto; flex: none; }
+.task-row .task-text { flex: 1 1 auto; min-width: 0; }
+.task-row.done .task-text { text-decoration: line-through; color: var(--muted); }
