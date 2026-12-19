@@ -199,6 +199,7 @@ export async function fetchPublic(value, resolveHost = lookup, userSignal) {
       res.on('data', chunk => {
         size += chunk.length;
         if (size > 512 * 1024) {
+          chunks.length = 0; // Release oversized buffer immediately (orca #73843).
           res.destroy(new Error('Document too large'));
           return;
         }
