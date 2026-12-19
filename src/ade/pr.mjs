@@ -82,7 +82,16 @@ export function fetchBranchPrStatus(root, { offline = false, demo = false, env =
       'pr', 'view', '--json', 'number,title,state,url,mergeStateStatus,statusCheckRollup,labels,autoMergeRequest'
     ], {
       cwd: root, shell: false, timeout: 5000, maxBuffer: 256 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-      env: { PATH: env.PATH, HOME: env.HOME, GH_TOKEN: env.GH_TOKEN, GITHUB_TOKEN: env.GITHUB_TOKEN, ...safeGitEnv }
+      env: {
+        PATH: env.PATH,
+        HOME: env.HOME,
+        GH_TOKEN: env.GH_TOKEN,
+        GITHUB_TOKEN: env.GITHUB_TOKEN,
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_NO_LAZY_FETCH: '1',
+        ...safeGitEnv
+      }
     }).toString('utf8');
     return { available: true, pr: normalizePrDetail(JSON.parse(out)) };
   } catch {
