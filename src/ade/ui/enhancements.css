@@ -1,0 +1,233 @@
+/* v0.15 ADE Enhancements: Annotations, Citations, Lean Diff Cards, Broadcast Mask, Queue, Lineage, Inline Progress, Pipelines */
+
+/* Broadcast / Screen-sharing mask mode */
+:root[data-broadcast="on"] .maskable,
+:root[data-broadcast="on"] .sn-saved b,
+:root[data-broadcast="on"] .sn-saved div,
+:root[data-broadcast="on"] .teams strong,
+:root[data-broadcast="on"] .shot-row .player,
+:root[data-broadcast="on"] .selection .player,
+:root[data-broadcast="on"] .result-path,
+:root[data-broadcast="on"] .status-cost {
+  filter: blur(6px);
+  user-select: none;
+  transition: filter .15s;
+}
+:root[data-broadcast="on"] .broadcast-pill {
+  background: var(--gold-wash);
+  color: var(--gold);
+  border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+}
+.broadcast-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 560;
+}
+
+/* Annotation editor */
+dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
+.annotate-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.annotate-colors { display: inline-flex; gap: 6px; margin-left: 4px; }
+.color-dot { width: 20px; height: 20px; border-radius: 999px; border: 2px solid var(--border); padding: 0; }
+.color-dot.active { outline: 2px solid var(--accent); outline-offset: 2px; }
+.annotate-stage { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; justify-content: center; }
+.annotate-canvas { max-width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none; }
+.note-annotation { margin-top: 8px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); max-width: 420px; }
+.note-annotation img { display: block; width: 100%; height: auto; cursor: zoom-in; }
+
+/* Lean changed-files card (Orca #72105) */
+.changed-card {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.changed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--soft);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.changed-card .changed-row {
+  width: 100%;
+  margin-top: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  text-align: left;
+  border-radius: 0;
+  background: transparent;
+}
+.changed-card .changed-row + .changed-row { border-top: 1px solid var(--line); }
+.changed-card .changed-row:hover { background: var(--hover); }
+.changed-name { font-weight: 560; color: var(--ink); flex-shrink: 0; }
+.changed-dir { color: var(--muted); font-size: 11.5px; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changed-counts { display: inline-flex; gap: 6px; font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.changed-add { color: var(--accent); }
+.changed-del { color: var(--negative); }
+.changed-state { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+
+/* Citation chips & message jump highlight (t3code #44977) */
+.cite-chip {
+  background: var(--wash-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--strong);
+  max-width: 260px;
+}
+.cite-jump { cursor: pointer; text-decoration: underline dotted; }
+@keyframes citeFlash {
+  0% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  100% { background: transparent; }
+}
+.cite-flash { animation: citeFlash 1.4s ease-out; border-radius: 8px; }
+
+/* Queued messages & steering (t3code #58422, #59515) */
+#queue-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12.5px;
+  cursor: grab;
+}
+.queue-item.dragging { opacity: .5; border-style: dashed; }
+.queue-item.steer { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--wash-soft); }
+.queue-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: var(--hover); color: var(--soft); font-weight: 600; flex-shrink: 0; }
+.queue-item.steer .queue-badge { background: var(--wash); color: var(--strong); }
+.queue-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Lineage & Inline Background Work (t3code #58083, #57935) */
+.lineage-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.lineage-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--soft);
+  font-size: 11.5px;
+  max-width: 220px;
+}
+.lineage-node:hover { background: var(--wash); color: var(--strong); }
+.lineage-node.current { background: var(--wash); color: var(--strong); font-weight: 600; }
+.thread-item.child-thread { padding-left: 26px; }
+.thread-item.child-thread::before {
+  content: '└';
+  color: var(--muted);
+  margin-right: 2px;
+  font-size: 11px;
+}
+
+.inline-bg-work {
+  margin: 4px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.inline-bg-work > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  list-style: none;
+  color: var(--soft);
+}
+.inline-bg-work > summary::-webkit-details-marker { display: none; }
+.inline-bg-rows { border-top: 1px solid var(--line); padding: 4px 8px; display: flex; flex-direction: column; gap: 4px; }
+.inline-bg-row { display: flex; align-items: center; gap: 7px; padding: 4px 4px; border-radius: 6px; }
+.inline-bg-row:hover { background: var(--hover); }
+
+/* @-mention completion popup (t3code #55413, #44864) */
+.mention-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin-bottom: 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.mention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  text-align: left;
+  border-radius: 6px;
+}
+.mention-item:hover, .mention-item.active { background: var(--wash); color: var(--strong); }
+.mention-repo { font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: var(--hover); color: var(--muted); flex-shrink: 0; }
+
+/* Pipeline starter cards (t3code #59781) */
+.pipeline-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pipeline-steps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--soft);
+}
+.pipeline-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+/* External agent badge */
+.agent-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--wash);
+  color: var(--strong);
+  font-weight: 560;
+}

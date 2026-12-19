@@ -4,7 +4,8 @@ import { icon } from './icons.mjs';
 const commands = [
   ['/match', 'シュートを集計', 'pitch'], ['/doctor', '分析環境を確認', 'activity'],
   ['/git', 'Git の状態を確認', 'branch'], ['/files', 'ファイル一覧', 'folder'],
-  ['/note ', 'ローカルメモ', 'note'], ['/help', '操作の一覧', 'info']
+  ['/note ', 'ローカルメモ', 'note'], ['/compact', '履歴を要約して圧縮', 'layers'],
+  ['/help', '操作の一覧', 'info']
 ];
 const modes = [
   ['ask', '相談', '会話と選んだ添付のみを送ります。'],
@@ -23,12 +24,12 @@ export function composer(ctx) {
     if (/^(?:dev(?:環境)?の?)?チーム一覧(?:を?(?:見せて|教えて|表示)(?:ください)?)?[。？?]?$/i.test(text.replace(/\s+/g, ''))) return '';
   }
   const drafts = new Map();
-  let current, sending = false, composing = false, pendingEdit = 0;
+  let current, sending = false, composing = false, pendingEdit = 0, mentionTimer = null;
   function draft() {
     const t = ctx.thread();
     const fresh = ctx.info().studio.landing && !t.messages.length;
     if (!drafts.has(t.id)) drafts.set(t.id, { prompt: '', model: ctx.info().providerAvailable ? (fresh ? 'auto' : t.model) : 'local',
-      mode: t.mode, attachments: [], skill: '', includeStudio: !!t.studio && ctx.info().studio.enabled });
+      mode: t.mode, attachments: [], citations: [], skill: '', includeStudio: !!t.studio && ctx.info().studio.enabled });
     return drafts.get(t.id);
   }
   function autoresize() {
@@ -55,7 +56,11 @@ export function composer(ctx) {
     $('context').replaceChildren(...d.attachments.map(file => button(file.path, 'close', () => {
       d.attachments = d.attachments.filter(a => file !== a);
       controls();
-    }, 'chip context-item')), ...(d.skill && !local ? [
+    }, 'chip context-item')), ...d.citations.map((c, idx) => h('span', 'chip context-item cite-chip',
+      h('button', { type: 'button', class: 'cite-jump truncate', title: '元の箇所へ移動: ' + c.text.slice(0, 80),
+        onclick: () => ctx.jumpToMessage?.(c.messageId) }, icon('quote', 12), ' ', c.text.replace(/\s+/g, ' ').slice(0, 28)),
+      tool('引用を削除', 'close', () => { d.citations.splice(idx, 1); controls(); }, 'tool', { style: 'width:18px;height:18px;' }))),
+    ...(d.skill && !local ? [
       button(ctx.info().skills[d.skill], 'close', () => { d.skill = ''; controls(); }, 'chip context-item')
     ] : []));
     if (ctx.thread().studio && !local && ctx.info().studio.enabled) {
@@ -64,12 +69,79 @@ export function composer(ctx) {
         controls(); suggestions();
       }, 'chip context-item sn-attachment', { 'aria-pressed': d.includeStudio }));
     }
-    $('submit').replaceChildren(running
-      ? tool('実行を停止', 'stop', () => ctx.stop(running.id), 'send stop')
-      : tool('送信', 'arrow', send, 'send', { disabled: sending || !prompt.value.trim() }));
-    prompt.placeholder = local ? 'ローカル操作を入力、または / で選択' :
-      studioEnabled && !d.includeStudio ? 'Pi に依頼、または /dev チーム名 で検索' : 'Pi に依頼する…';
+    const hasText = !!prompt.value.trim();
+    if (running) {
+      $('submit').replaceChildren(
+        hasText && button('途中修正', 'spark', () => steerCurrent(), 'btn compact', { disabled: sending, title: 'ツール実行を止めずに追加指示を送る' }),
+        hasText && button('キュー', 'queue', () => enqueueCurrent(), 'btn compact', { disabled: sending, title: '完了後に自動実行するキューに積む' }),
+        tool('実行を停止', 'stop', () => ctx.stop(running.id), 'send stop')
+      );
+    } else {
+      $('submit').replaceChildren(tool('送信', 'arrow', send, 'send', { disabled: sending || !hasText }));
+    }
+    renderQueue();
+    prompt.placeholder = running ? '実行中でも途中修正またはキューに追加できます…'
+      : local ? 'ローカル操作を入力、または / で選択'
+      : studioEnabled && !d.includeStudio ? 'Pi に依頼、または /dev チーム名 で検索' : 'Pi に依頼する…';
     hint(local);
+  }
+  let draggedQueueId = null;
+  function renderQueue() {
+    const bar = $('queue-bar');
+    if (!bar) return;
+    const queue = ctx.thread().queue ?? [];
+    if (!queue.length) { bar.replaceChildren(); return; }
+    bar.replaceChildren(...queue.map((item, idx) => {
+      const el = h('div', {
+        class: 'queue-item' + (item.steer ? ' steer' : ''),
+        draggable: 'true',
+        ondragstart: e => { draggedQueueId = item.id; el.classList.add('dragging'); e.dataTransfer?.setData('text/plain', item.id); },
+        ondragend: () => { draggedQueueId = null; el.classList.remove('dragging'); },
+        ondragover: e => { e.preventDefault(); },
+        ondrop: async e => {
+          e.preventDefault();
+          if (!draggedQueueId || draggedQueueId === item.id) return;
+          await ctx.query('queueReorder', { itemId: draggedQueueId, toIndex: idx });
+        }
+      },
+      h('span', 'queue-badge', '待機 ' + (idx + 1)),
+      h('span', 'queue-text', item.prompt),
+      idx > 0 && tool('上へ移動', 'up', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx - 1 }), 'tool', { style: 'width:24px;height:24px;' }),
+      idx < queue.length - 1 && tool('下へ移動', 'down', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx + 1 }), 'tool', { style: 'width:24px;height:24px;' }),
+      tool('キューから削除', 'close', () => ctx.query('queueRemove', { itemId: item.id }), 'tool', { style: 'width:24px;height:24px;' }));
+      return el;
+    }));
+  }
+  async function steerCurrent() {
+    const text = prompt.value.trim();
+    if (!text || sending) return;
+    sending = true;
+    try {
+      await ctx.query('steer', { prompt: text });
+      draft().prompt = '';
+      notify('進行中のターンへ途中修正を送りました');
+    } finally {
+      sending = false;
+      render();
+    }
+  }
+  async function enqueueCurrent() {
+    const d = draft();
+    const text = prompt.value.trim();
+    if (!text || sending) return;
+    sending = true;
+    try {
+      const { includeStudio, citations = [], ...rest } = d;
+      const citedBlock = citations.length ? '\n\n' + citations.map(c => c.text.replace(/^/gm, '> ')).join('\n\n') : '';
+      await ctx.query('queueAdd', { ...rest, prompt: text + citedBlock, studioConsent: includeStudio && ctx.thread().studio ? ctx.thread().studio.sha : undefined });
+      d.prompt = '';
+      d.attachments = [];
+      d.citations = [];
+      notify('実行キューに追加しました（ドラッグで並び替え可能）');
+    } finally {
+      sending = false;
+      render();
+    }
   }
   function hint(local) {
     const canAsk = ctx.info().providerAvailable;
@@ -84,6 +156,43 @@ export function composer(ctx) {
     const d = draft();
     const value = prompt.value;
     const list = $('suggest');
+    const atMatch = /(?:^|\s)@([^\s@]{0,60})$/.exec(value.slice(0, prompt.selectionStart ?? value.length));
+    if (atMatch && !ctx.thread().archived) {
+      const q = atMatch[1];
+      clearTimeout(mentionTimer);
+      mentionTimer = setTimeout(async () => {
+        try {
+          const { items } = await ctx.query('mention', { query: q });
+          if (!items.length) { list.replaceChildren(); list.classList.remove('mention-list'); return; }
+          list.classList.remove('command-list');
+          list.classList.add('mention-list');
+          list.replaceChildren(...items.slice(0, 10).map(item => h('button', {
+            type: 'button',
+            class: 'mention-item',
+            onclick: async () => {
+              const before = prompt.value.slice(0, prompt.selectionStart ?? prompt.value.length);
+              const after = prompt.value.slice(prompt.selectionStart ?? prompt.value.length);
+              const replaced = before.replace(/@[^\s@]{0,60}$/, item.repo ? '@' + item.label + ' ' : '');
+              draft().prompt = replaced + after;
+              prompt.value = draft().prompt;
+              list.replaceChildren();
+              list.classList.remove('mention-list');
+              if (!item.repo && ctx.info().providerAvailable) {
+                try {
+                  const file = await ctx.query('file', { path: item.path });
+                  attach(file);
+                } catch { /* fallback to path mention */ }
+              } else {
+                controls();
+                prompt.focus();
+              }
+            }
+          }, icon('file', 13), item.repo && h('span', 'mention-repo', item.repo), h('span', 'truncate', item.path))));
+        } catch { /* ignore transient */ }
+      }, 90);
+      return;
+    }
+    list.classList.remove('mention-list');
     if (value.startsWith('/') && !value.includes(' ') && !value.includes('\n')) {
       list.replaceChildren(...available.filter(([command]) => command.startsWith(value)).map(([command, desc, symbol]) =>
         button(command + '　' + desc, symbol, () => fill(command), 'choice')));
@@ -126,6 +235,17 @@ export function composer(ctx) {
     render();
     prompt.focus();
     prompt.setSelectionRange(text.length, text.length);
+  }
+  function cite({ messageId, label = '引用', text }) {
+    const d = draft();
+    if (d.citations.length >= 4) return notify('引用チップは4件まで追加できます。', true);
+    const cleaned = text.trim().slice(0, 1600);
+    if (!cleaned) return;
+    d.citations.push({ messageId, label, text: cleaned });
+    ctx.chat();
+    controls();
+    prompt.focus();
+    notify('引用チップを追加しました（クリックで元の箇所へ移動）');
   }
   function quote(text, intent = 'この内容を確認し、根拠と改善案を整理してください。') {
     const d = draft();
@@ -212,8 +332,11 @@ export function composer(ctx) {
       return ctx.open('studio', { library: { selection: [], teamSearch: team } });
     }
     const passesToPi = d.model !== 'local' && !text.startsWith('/');
-    const { includeStudio, ...rest } = d;
-    const action = { ...rest, prompt: text };
+    const { includeStudio, citations = [], ...rest } = d;
+    const citedBlock = citations.length
+      ? '\n\n' + citations.map(c => c.text.replace(/^/gm, '> ')).join('\n\n')
+      : '';
+    const action = { ...rest, prompt: text + citedBlock };
     const studio = passesToPi && includeStudio && ctx.thread().studio;
     if (studio) action.studioConsent = studio.sha;
     const scope = id + '/' + d.mode;
@@ -237,6 +360,7 @@ export function composer(ctx) {
       if (pendingEdit === edit || current !== id && d.prompt.trim() === text) {
         d.prompt = '';
         d.attachments = [];
+        d.citations = [];
       }
     } finally {
       sending = false;
@@ -251,16 +375,15 @@ export function composer(ctx) {
     draft().prompt = prompt.value;
     autoresize();
     suggestions();
-    hint(draft().model === 'local');
-    if (!ctx.thread().running) $('submit').firstElementChild.disabled = sending || !prompt.value.trim();
+    controls();
   };
-  $('composer').onsubmit = e => { e.preventDefault(); send().catch(showError); };
+  $('composer').onsubmit = e => { e.preventDefault(); (ctx.thread().running ? enqueueCurrent() : send()).catch(showError); };
   prompt.onkeydown = e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing && e.keyCode !== 229) {
       e.preventDefault();
-      send().catch(showError);
+      (ctx.thread().running ? enqueueCurrent() : send()).catch(showError);
     }
     if (e.key === 'Escape') $('suggest').classList.remove('command-list');
   };
-  return { render, fill, attach, quote, modelDialog, dirty: () => [...drafts.values()].some(d => d.prompt.trim()) };
+  return { render, fill, attach, quote, cite, modelDialog, dirty: () => [...drafts.values()].some(d => d.prompt.trim()) };
 }

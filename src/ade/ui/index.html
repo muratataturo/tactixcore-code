@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/layout.css">
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/enhancements.css">
   <script type="module" src="/app.mjs"></script>
 </head>
 <body>
@@ -26,8 +27,11 @@
     <header id="top"></header>
     <div id="panes">
       <main id="conversation">
+        <div id="lineage" hidden></div>
         <section id="timeline" aria-label="スレッドの内容" tabindex="0"><div id="messages"></div></section>
+        <div id="bg-work"></div>
         <div id="compose">
+          <div id="queue-bar"></div>
           <div id="suggest"></div>
           <form id="composer">
             <div id="context"></div>

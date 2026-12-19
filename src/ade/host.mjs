@@ -1,23 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { basename, join, relative, resolve, sep, isAbsolute } from 'node:path';
-import { realpathSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
 import pkg from '../../package.json' with { type: 'json' };
 import { digest } from '../analysis-plan.mjs';
 import { reviewCandidates } from '../improve.mjs';
 import { openStore, newThread, message } from './store.mjs';
-import { openWorkspace, checkout, changes, allowedText, isCheckout } from './workspace.mjs';
+import { openWorkspace, checkout, changes, allowedText, isCheckout, inspectWorktree, removeWorktree } from './workspace.mjs';
 import { analysisService } from './analysis.mjs';
 import { ensure, messageFor, line } from './errors.mjs';
 import { example, matchData } from './match.mjs';
 import { localReply, matchAnswer, skillNames } from './local.mjs';
 import { models } from './models.mjs';
+import { detectExternalAgents, handoffCommand } from './agents.mjs';
+import { pipelines } from './pipelines.mjs';
 import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
 
 function summarize(change) {
   const { before, after, ...summary } = change;
-  return { ...summary, created: before === null };
+  let added = 0, removed = 0;
+  for (const p of changes(before, after)) {
+    const n = (p.text.match(/\n/g)?.length ?? 0) + Number(!p.text.endsWith('\n'));
+    if (p.kind === 'add') added += n;
+    else if (p.kind === 'remove') removed += n;
+  }
+  return { ...summary, created: before === null, added, removed };
 }
 
 function historyFor(thread, studioSha) {
@@ -64,10 +72,29 @@ export function createHost(options) {
     return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
   };
   ensure(profile && !inside(resolve(profile), main.root), 'PROFILE', '保存用プロファイルを作業領域には指定できません。');
+  const externalAgents = detectExternalAgents({ env, offline, demo });
+  const relatedRepos = (() => {
+    if (demo) return [];
+    const parentDir = dirname(main.root);
+    const selfName = basename(main.root);
+    const known = ['tactixcore-code', 'tactixcore-harness', 'soccer-harnessrouter'];
+    const found = [];
+    for (const name of known) {
+      if (name === selfName) continue;
+      try {
+        const full = realpathSync(join(parentDir, name));
+        if (statSync(full).isDirectory()) {
+          found.push({ name, workspace: openWorkspace(full, { envFile, profile }) });
+        }
+      } catch { /* sibling not present */ }
+    }
+    return found;
+  })();
   const studio = studioService(profile, { enabled: !offline && options.studio !== 'off',
     transport: options.fetchStudio, opener: options.openStudioBrowser });
   const store = openStore(profile, main.root, field);
   const jobs = new Map();
+  const queues = new Map();
   const signal = new EventEmitter();
   signal.setMaxListeners(40);
   let cursor = 0;
@@ -145,7 +172,8 @@ export function createHost(options) {
     const thread = store.read(id ?? threads.find(t => !t.archived)?.id ?? threads[0]?.id);
     const { changes: diffs, running, ...rest } = thread;
     const active = jobs.get(thread.id)?.view;
-    const view = { ...rest, changes: diffs.map(summarize), running: active ?? null };
+    const queue = (queues.get(thread.id) ?? []).map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
+    const view = { ...rest, changes: diffs.map(summarize), running: active ?? null, queue };
     let git, rootPath;
     if (withGit) {
       try {
@@ -163,7 +191,7 @@ export function createHost(options) {
     const view = { id: randomUUID(), at: Date.now(), label, text: '', steps: [] };
     t.running = view.id;
     ensure(Buffer.byteLength(JSON.stringify(t)) < 6 * 1024 * 1024, 'THREAD_FULL', '新しいスレッドに切り替えてください。');
-    const job = { controller, view };
+    const job = { controller, view, steers: [] };
     jobs.set(t.id, job);
     try { save(t); } catch (error) { jobs.delete(t.id); throw error; }
     function progress(label, detail = '') {
@@ -171,6 +199,7 @@ export function createHost(options) {
       view.steps.push({ label, detail, at: Date.now() });
       publish();
     }
+    const consumeSteers = () => job.steers.splice(0, job.steers.length);
     const drafts = new Map();
     const onText = text => {
       if (!controller.signal.aborted) { view.text = text; publish(); }
@@ -185,13 +214,15 @@ export function createHost(options) {
       // Return an operation ID before any network request or engine starts.
       await new Promise(resolve => setImmediate(resolve));
       let response;
+      let succeeded = false;
       try {
         controller.signal.throwIfAborted();
-        const result = await start({ signal: controller.signal, onText, onUsage, progress, propose });
+        const result = await start({ signal: controller.signal, onText, onUsage, progress, propose, consumeSteers });
         controller.signal.throwIfAborted();
         const pending = [...drafts.values()];
         response = message('assistant', result.text, { ...result, proposals: pending.map(c => c.id) });
         t.changes.push(...pending);
+        succeeded = true;
       } catch (error) {
         response = message('system', controller.signal.aborted ? '実行を停止しました。' : messageFor(error),
           { failed: true, stopped: controller.signal.aborted, usage: view.usage, model: view.label });
@@ -209,6 +240,18 @@ export function createHost(options) {
         delete original.running;
         original.messages.push(message('system', '実行結果の保存に失敗しました。変更案は反映していません。', { failed: true }));
         save(original);
+        return;
+      }
+      if (succeeded && !closed) {
+        const q = queues.get(t.id);
+        if (q?.length) {
+          const next = q.shift();
+          if (!q.length) queues.delete(t.id);
+          try {
+            const fresh = store.read(t.id);
+            if (!fresh.archived) submit(fresh, next);
+          } catch { publish(); }
+        }
       }
     })();
     job.done.catch(() => publish());
@@ -240,6 +283,25 @@ export function createHost(options) {
     t.model = provider.id;
     if (text.startsWith('/note ')) {
       t.messages.push(message('note', text.slice(6).trim()));
+      save(t);
+      return {};
+    }
+    if (text === '/compact') {
+      const keep = 4;
+      if (t.messages.length <= keep + 1) {
+        t.messages.push(message('system', '圧縮できるほど古い履歴がありません（直近のやり取りを保持しています）。'));
+        save(t);
+        return {};
+      }
+      const older = t.messages.slice(0, -keep);
+      const recent = t.messages.slice(-keep);
+      const userLines = older.filter(m => m.role === 'user').map(m => '・' + m.text.replace(/\s+/g, ' ').slice(0, 80));
+      const summary = [
+        '過去のやり取り ' + older.length + ' 件を圧縮しました。',
+        userLines.length ? '主な依頼:\n' + userLines.slice(-8).join('\n') : ''
+      ].filter(Boolean).join('\n');
+      const preserved = older.filter(m => m.report || m.kind === 'studio');
+      t.messages = [...preserved, message('system', summary, { kind: 'compact' }), ...recent];
       save(t);
       return {};
     }
@@ -302,6 +364,18 @@ export function createHost(options) {
     } else if (op === 'plan') {
       const plan = analysis.plan(input.spec);
       t.messages.push(message('assistant', skillNames[plan.spec.skill] + ' の実行計画', { plan, via: 'local' }));
+    } else if (op === 'note') {
+      const text = typeof input.text === 'string' ? input.text.trim() : '';
+      ensure(text && allowedText(text) && Buffer.byteLength(text) <= 16384, 'BAD_NOTE', 'メモの内容を確認してください。');
+      let annotation;
+      if (input.annotation !== undefined) {
+        ensure(typeof input.annotation === 'string'
+          && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(input.annotation)
+          && Buffer.byteLength(input.annotation) <= 700 * 1024,
+        'BAD_ANNOTATION', '注釈画像の形式またはサイズを確認してください。');
+        annotation = input.annotation;
+      }
+      t.messages.push(message('note', text, annotation ? { annotation } : {}));
     } else ensure(false, 'UNKNOWN_ACTION');
     save(t, beforeCommit);
     if (op === 'archive' && t.archived && !store.list().some(x => !x.archived)) save(newThread());
@@ -324,13 +398,15 @@ export function createHost(options) {
       ...snapshot(input.id ?? (match && !store.list().find(t => t.id === startingThread)?.archived ? startingThread : undefined), true),
       version: pkg.version, project: basename(main.root), playground: basename(field),
       studio: { ...studio.status(), landing: !offline && (options.studio === 'dev' || (!options.studio && !match)) },
-      demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, skills: skillNames
+      demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, skills: skillNames,
+      agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name)
     };
     if (op === 'state') {
       if (!input.git && Number.isSafeInteger(input.revision)) {
         const threads = store.list();
         if (threads.some(t => t.id === input.id && t.revision === input.revision)) {
-          return { cursor, threads, running: jobs.get(input.id)?.view ?? null, unchanged: true };
+          const queue = (queues.get(input.id) ?? []).map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
+          return { cursor, threads, running: jobs.get(input.id)?.view ?? null, queue, unchanged: true };
         }
       }
       return snapshot(input.id, input.git === true);
@@ -349,6 +425,33 @@ export function createHost(options) {
     switch (op) {
       case 'list': return workspace(t).list(input.path);
       case 'browse': return workspace(t).browse(input.path, input.filter, input.offset);
+      case 'mention': {
+        const q = typeof input.query === 'string' ? input.query.trim().toLowerCase() : '';
+        const work = workspace(t);
+        const results = [];
+        const collect = (ws, repoName, dir = '', depth = 0) => {
+          if (results.length >= 20 || depth > 2) return;
+          let items;
+          try { items = ws.list(dir); } catch { return; }
+          for (const item of items) {
+            if (results.length >= 20) break;
+            if (item.directory) {
+              if (!q || item.path.toLowerCase().includes(q) || depth < 1) collect(ws, repoName, item.path, depth + 1);
+            } else {
+              const fullLabel = repoName ? repoName + '/' + item.path : item.path;
+              if (!q || fullLabel.toLowerCase().includes(q)) {
+                results.push({ repo: repoName, path: item.path, label: fullLabel });
+              }
+            }
+          }
+        };
+        collect(work, null);
+        for (const sibling of relatedRepos) {
+          if (results.length >= 20) break;
+          collect(sibling.workspace, sibling.name);
+        }
+        return { items: results };
+      }
       case 'file': return workspace(t).read(input.path);
       case 'git': return workspace(t).status();
       case 'gitDiff': return workspace(t).gitDiff(input.path);
@@ -361,11 +464,68 @@ export function createHost(options) {
         ensure(m.report, 'NO_REPORT');
         return analysis.preview(m.report, input.part);
       }
+      case 'worktreeInspect': {
+        ensure(t.branch, 'WORKTREE_MISSING', 'このスレッドには専用の作業ツリーがありません。', 404);
+        return inspectWorktree(main.root, store.dir, t.id, t.branch);
+      }
+      case 'handoff': {
+        const agent = externalAgents.find(a => a.id === input.agent);
+        ensure(agent, 'NO_AGENT', '指定した外部エージェントが見つかりません。', 404);
+        const work = workspace(t);
+        const brief = typeof input.brief === 'string' && allowedText(input.brief) ? input.brief.trim().slice(0, 400) : '';
+        return { agent, cwd: work.root, command: handoffCommand(agent.id, work.root, brief) };
+      }
       case 'stop': {
         const job = jobs.get(t.id);
         ensure(job && job.view.id === input.runId, 'RUN_FINISHED', 'この実行は終了しました。', 409);
         job.controller.abort();
         return {};
+      }
+      case 'steer': {
+        const job = jobs.get(t.id);
+        ensure(job, 'RUN_FINISHED', '実行中の処理がありません。', 409);
+        const note = typeof input.prompt === 'string' ? input.prompt.trim() : '';
+        ensure(note && allowedText(note) && Buffer.byteLength(note) <= 4096, 'BAD_PROMPT', '途中修正の内容を確認してください。');
+        ensure(job.steers.length < 5, 'QUEUE_FULL', '途中修正は5件までです。');
+        job.steers.push(note);
+        job.view.steps.push({ label: '途中修正を受付', detail: note.slice(0, 60), at: Date.now() });
+        publish();
+        return { queued: job.steers.length };
+      }
+      case 'queueAdd': {
+        ensure(!t.archived, 'ARCHIVED', '復元してから操作してください。');
+        const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
+        ensure(prompt && allowedText(prompt) && Buffer.byteLength(prompt) <= 16384, 'BAD_PROMPT', 'キーを含まない16 KiB以内のメッセージを入力してください。');
+        const q = queues.get(t.id) ?? [];
+        ensure(q.length < 10, 'QUEUE_FULL', 'キューは10件まで積めます。', 409);
+        const item = {
+          id: randomUUID(), prompt, model: input.model || t.model || 'local', mode: input.mode || t.mode || 'ask',
+          skill: input.skill || '', attachments: Array.isArray(input.attachments) ? input.attachments : [],
+          studioConsent: input.studioConsent, steer: !!input.steer
+        };
+        q.push(item);
+        queues.set(t.id, q);
+        publish();
+        return { id: item.id, count: q.length };
+      }
+      case 'queueReorder': {
+        const q = queues.get(t.id) ?? [];
+        const from = q.findIndex(item => item.id === input.itemId);
+        ensure(from >= 0, 'MISSING_ITEM', '対象が見つかりません。', 404);
+        const to = Math.max(0, Math.min(q.length - 1, Number(input.toIndex)));
+        ensure(Number.isInteger(to));
+        const [moved] = q.splice(from, 1);
+        q.splice(to, 0, moved);
+        publish();
+        return { count: q.length };
+      }
+      case 'queueRemove': {
+        const q = queues.get(t.id) ?? [];
+        const idx = q.findIndex(item => item.id === input.itemId);
+        if (idx >= 0) q.splice(idx, 1);
+        if (!q.length) queues.delete(t.id);
+        publish();
+        return { count: q.length };
       }
     }
     ensure(t.revision === input.revision, 'STALE_THREAD', 'スレッドが更新されました。もう一度確認してください。', 409);
@@ -410,6 +570,15 @@ export function createHost(options) {
         progress('成果物と根拠を照合', report.run_sha256.slice(0, 12));
         return { via: 'local', text: '分析を完了し、レポートと根拠を照合しました。', report };
       });
+    }
+    if (op === 'worktreeRemove') {
+      ensure(t.branch && input.confirm === true, 'WORKTREE_MISSING', '削除する作業ツリーを確認してください。');
+      const oldBranch = t.branch;
+      removeWorktree(main.root, store.dir, t.id, oldBranch, input.deleteBranch === true);
+      t.branch = null;
+      t.messages.push(message('system', '専用作業ツリー（' + oldBranch + '）を削除しました。会話履歴は保持されています。'));
+      save(t);
+      return {};
     }
     update(t, op, input);
     return {};

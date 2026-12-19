@@ -190,3 +190,39 @@ export function checkout(root, store, id, head, branch) {
     ensure(isCheckout(root, path, branch));
   } catch { throw new AdeError('WORKTREE_FAILED', '作業ツリーを作成できません。Git の状態と書き込み権限を確認してください。'); }
 }
+
+export function inspectWorktree(root, store, id, branch) {
+  ensure(/^[0-9a-f-]{36}$/.test(id) && branch === 'ade/' + id.slice(0, 12), 'WORKTREE_MISSING', '対象の作業ツリーが見つかりません。');
+  const path = join(store, 'trees', id);
+  if (!isCheckout(root, path, branch)) return { exists: false, branch, dirty: [], ignored: [] };
+  const raw = git(path, ['status', '--porcelain=v1', '-z', '--ignored=matching', '--untracked-files=all', '--no-renames', '--ignore-submodules=all'])
+    .toString().split('\0').filter(Boolean);
+  const dirty = [], ignored = [];
+  for (const row of raw) {
+    const code = row.slice(0, 2);
+    const file = row.slice(3);
+    if (code === '!!') {
+      if (ignored.length < 50) ignored.push(file);
+    } else if (dirty.length < 50) {
+      dirty.push({ code: code.trim(), path: file });
+    }
+  }
+  return { exists: true, branch, path, dirty, ignored };
+}
+
+export function removeWorktree(root, store, id, branch, deleteBranch = false) {
+  ensure(/^[0-9a-f-]{36}$/.test(id) && branch === 'ade/' + id.slice(0, 12), 'WORKTREE_MISSING', '対象の作業ツリーが見つかりません。');
+  const dir = join(store, 'trees');
+  const path = join(dir, id);
+  ensure(!dir.startsWith(root + sep), 'UNSAFE_WORKTREE', '作業領域の外にある保存先を使ってください。');
+  if (isCheckout(root, path, branch)) {
+    try {
+      git(root, ['worktree', 'remove', '--force', path]);
+    } catch {
+      throw new AdeError('WORKTREE_REMOVE_FAILED', '作業ツリーを削除できませんでした。開いているファイルや権限を確認してください。');
+    }
+  }
+  if (deleteBranch) {
+    try { git(root, ['branch', '-D', branch]); } catch { /* branch may already be removed or checked out */ }
+  }
+}
