@@ -75,3 +75,61 @@ export function redactSecrets(text) {
   if (typeof text !== 'string' || text.length < 16) return text;
   return text.replace(SECRET_RE, '[REDACTED_SECRET]');
 }
+
+// Ranked fuzzy matcher informed by Pi #13302:
+// Anchors a query's leading run of letters/digits at each occurrence so queries
+// like `opus55` or `host` don't match scattered letters from unrelated prefix words,
+// and tries swapped word+version forms (`55opus` -> `opus55`) whenever they score better.
+function alignFrom(query, text, start) {
+  const positions = [];
+  let next = start;
+  for (const ch of query) {
+    const idx = text.indexOf(ch, next);
+    if (idx === -1) return null;
+    positions.push(idx);
+    next = idx + 1;
+  }
+  return positions;
+}
+
+function scorePositions(text, positions) {
+  let score = 0;
+  for (let i = 0; i < positions.length; i++) {
+    const pos = positions[i];
+    if (pos === 0 || /[\s/_\-.]/.test(text[pos - 1])) score += 12;
+    if (i > 0) {
+      const gap = pos - positions[i - 1];
+      score += gap === 1 ? 8 : Math.max(-2, 4 - gap);
+    }
+  }
+  return score - positions[0] * 0.1;
+}
+
+function matchSingle(query, text) {
+  const direct = alignFrom(query, text, 0);
+  if (!direct) return null;
+  let best = scorePositions(text, direct);
+  const lead = query.match(/^(?:[a-z]+|[0-9]+)/)?.[0];
+  if (lead && lead.length > 1 && lead.length < query.length) {
+    for (let pos = text.indexOf(lead); pos !== -1; pos = text.indexOf(lead, pos + 1)) {
+      const anchored = alignFrom(query, text, pos);
+      if (!anchored) break;
+      const s = scorePositions(text, anchored);
+      if (s > best) best = s;
+    }
+  }
+  return best;
+}
+
+export function rankFuzzyMatch(rawQuery, rawCandidate) {
+  const q = normalizeSearchText(rawQuery).replace(/\s+/g, '');
+  const text = normalizeSearchText(rawCandidate);
+  if (!q) return 0;
+  let best = matchSingle(q, text);
+  const swap = q.match(/^([0-9]+(?:\.[0-9]+)?)([a-z]+)$/) || q.match(/^([a-z]+)([0-9]+(?:\.[0-9]+)?)$/);
+  if (swap) {
+    const swappedScore = matchSingle(swap[2] + swap[1], text);
+    if (swappedScore !== null && (best === null || swappedScore > best)) best = swappedScore;
+  }
+  return best;
+}

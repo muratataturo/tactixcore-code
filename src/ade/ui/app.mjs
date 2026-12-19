@@ -1,6 +1,6 @@
 import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy } from './render.mjs';
 import { icon } from './icons.mjs';
-import { normalizeSearchText } from './text.mjs';
+import { normalizeSearchText, rankFuzzyMatch } from './text.mjs';
 import { timeline, activeRun } from './timeline.mjs';
 import { composer } from './composer.mjs';
 import { inspector } from './inspector.mjs';
@@ -529,8 +529,16 @@ function quickOpenFile() {
   const close = modal('ファイルを開く（Quick Open）', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
   let timer;
   async function load() {
-    const { items } = await query('mention', { query: filter.value.trim() });
-    list.replaceChildren(...(items.length ? items.slice(0, 15).map(item => h('button', {
+    const q = filter.value.trim();
+    const { items } = await query('mention', { query: q });
+    const ranked = q
+      ? items
+        .map(item => ({ item, score: rankFuzzyMatch(q, item.label || item.path) }))
+        .filter(x => x.score !== null)
+        .sort((a, b) => b.score - a.score)
+        .map(x => x.item)
+      : items;
+    list.replaceChildren(...(ranked.length ? ranked.slice(0, 15).map(item => h('button', {
       type: 'button',
       class: 'choice',
       onclick: async () => {
@@ -644,8 +652,14 @@ function palette() {
     list.children[selected]?.scrollIntoView({ block: 'nearest' });
   }
   function draw() {
-    const q = normalizeSearchText(filter.value);
-    const filtered = choices.filter(([name]) => !q || normalizeSearchText(name).includes(q));
+    const q = filter.value.trim();
+    const filtered = q
+      ? choices
+        .map(row => ({ row, score: rankFuzzyMatch(q, row[0]) }))
+        .filter(x => x.score !== null)
+        .sort((a, b) => b.score - a.score)
+        .map(x => x.row)
+      : choices;
     list.replaceChildren(...filtered.map(([name, symbol, run]) =>
       button(name, symbol, () => { close(); return run(); }, 'choice')));
     select(0);

@@ -94,7 +94,15 @@ export function openStore(profile, root, playground) {
         beforeCommit?.();
         db.exec('COMMIT');
       } catch (error) {
-        try { db.exec('ROLLBACK'); } catch { /* SQLite may have already rolled back */ }
+        // Quiet top-level rollback so a failed SQLite error (e.g. disk full)
+        // keeps its original cause instead of being masked (t3code #60085).
+        try {
+          if (db.isTransaction !== false) db.exec('ROLLBACK');
+        } catch (rbErr) {
+          if (!/no transaction is active/i.test(String(rbErr?.message ?? ''))) {
+            // Preserve the original failure rather than throwing a secondary defect.
+          }
+        }
         throw error;
       }
       Object.assign(thread, saved);

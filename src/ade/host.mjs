@@ -357,15 +357,34 @@ export function createHost(options) {
         save(t);
         return {};
       }
+      const beforeBytes = Buffer.byteLength(JSON.stringify(t.messages));
       const older = t.messages.slice(0, -keep);
       const recent = t.messages.slice(-keep);
       const userLines = older.filter(m => m.role === 'user').map(m => '・' + m.text.replace(/\s+/g, ' ').slice(0, 80));
+      const preserved = older.filter(m => m.report || m.kind === 'studio');
+      const compactNote = message('system', 'placeholder', { kind: 'compact' });
+      const candidate = [...preserved, compactNote, ...recent];
+      // Prevent ineffective compaction loops (hermes-agent #173036).
+      const draftBytes = Buffer.byteLength(JSON.stringify(candidate));
+      if (older.length <= preserved.length || draftBytes >= beforeBytes) {
+        t.messages.push(message('system', 'これ以上圧縮できる履歴がありません。'));
+        save(t);
+        return {};
+      }
+      const fmt = n => n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KiB';
+      const removedCount = older.length - preserved.length;
       const summary = [
-        '過去のやり取り ' + older.length + ' 件を圧縮しました。',
+        '過去のやり取り ' + removedCount + ' 件を圧縮しました（' + fmt(beforeBytes) + ' → ' + fmt(draftBytes) + ' / −'
+          + Math.max(1, Math.round(((beforeBytes - draftBytes) / beforeBytes) * 100)) + '%）。',
         userLines.length ? '主な依頼:\n' + userLines.slice(-8).join('\n') : ''
       ].filter(Boolean).join('\n');
-      const preserved = older.filter(m => m.report || m.kind === 'studio');
-      t.messages = [...preserved, message('system', summary, { kind: 'compact' }), ...recent];
+      compactNote.text = summary;
+      compactNote.compacted = { beforeBytes, afterBytes: Buffer.byteLength(JSON.stringify(candidate)), removedCount };
+      t.messages = candidate;
+      // Release settled diff stats entries for non-pending changes on compaction (hermes-agent #173056).
+      for (const ch of t.changes) {
+        if (ch.status !== 'pending') diffStatsCache.delete(ch.id);
+      }
       save(t);
       return {};
     }

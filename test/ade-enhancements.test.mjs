@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
 import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
 import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries } from '../src/ade/text.mjs';
-import { splitCjkUrlToken, countSecrets, redactSecrets } from '../src/ade/ui/text.mjs';
+import { splitCjkUrlToken, countSecrets, redactSecrets, rankFuzzyMatch } from '../src/ade/ui/text.mjs';
 import { evaluatePrChecks, normalizePrDetail } from '../src/ade/pr.mjs';
 
 const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -454,4 +454,34 @@ test('v0.23: partial hunk approval applies only selected hunks, supports undo, a
   await c.action('undo', { change: changeId }, thread.id);
   const reverted = await c.dispatch('file', { id: thread.id, path: 'hunks.txt' });
   assert.equal(reverted.text, initial);
+});
+
+test('v0.25: Pi-style fuzzy ranking (word+version) and /compact byte-reduction stats & no-op guard', async t => {
+  // pi #13302: `opus55` and `55opus` rank Opus 5.5 above Sonnet 5.5
+  const opus = 'anthropic anthropic/claude-opus-5-5';
+  const sonnet = 'anthropic anthropic/claude-sonnet-5-5';
+  assert.ok(rankFuzzyMatch('opus55', opus) > rankFuzzyMatch('opus55', sonnet));
+  assert.ok(rankFuzzyMatch('55opus', opus) > rankFuzzyMatch('55opus', sonnet));
+  assert.equal(rankFuzzyMatch('nonexistent', opus), null);
+
+  // t3code #60124 + hermes-agent #173036: /compact reports byte reduction and skips ineffective re-compaction
+  const f = setup(t);
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  for (let i = 1; i <= 8; i++) {
+    await c.action('note', { text: `note-${i} ` + 'x'.repeat(300) }, thread.id);
+  }
+  await c.action('send', { prompt: '/compact', model: 'local', mode: 'ask' }, thread.id);
+  const after = await c.read(thread.id);
+  const note = after.messages.find(m => m.kind === 'compact');
+  assert.ok(note?.compacted);
+  assert.ok(note.compacted.beforeBytes > note.compacted.afterBytes);
+  assert.match(note.text, /→/);
+  assert.match(note.text, /−\d+%/);
+
+  // Calling /compact immediately again does not fabricate another compaction entry
+  const countBefore = after.messages.filter(m => m.kind === 'compact').length;
+  await c.action('send', { prompt: '/compact', model: 'local', mode: 'ask' }, thread.id);
+  const afterSecond = await c.read(thread.id);
+  assert.equal(afterSecond.messages.filter(m => m.kind === 'compact').length, countBefore);
 });
