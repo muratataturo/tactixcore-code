@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { digest } from '../analysis-plan.mjs';
 import { matchData } from './match.mjs';
 import { allowedText } from './workspace.mjs';
+import { safeGitEnv } from './text.mjs';
 import { ensure, AdeError } from './errors.mjs';
 
 const maxLog = 48000;
@@ -23,7 +24,7 @@ async function nodeProcess(args, { root, input, signal, onText, timeout }) {
   const env = {
     HOME: temp, USERPROFILE: temp, TMPDIR: temp, TEMP: temp, TMP: temp, LANG: 'C', NO_COLOR: '1',
     PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
-    SystemRoot: process.env.SystemRoot
+    SystemRoot: process.env.SystemRoot, ...safeGitEnv
   };
   const grouped = process.platform !== 'win32';
   try {

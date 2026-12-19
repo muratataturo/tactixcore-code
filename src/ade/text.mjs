@@ -1,0 +1,107 @@
+// Shared safe text helpers informed by real-world bugs in Orca and T3 Code:
+// - NFC/NFD safe search normalization preserving combining marks that distinguish
+//   words (Japanese dakuten/handakuten, Indic/Thai vowel signs) — t3code #60013, orca #65253
+// - CJK bare URL boundary splitting so unspaced Japanese/Chinese/Korean prose
+//   after a URL is not swallowed into the link — orca #73865 / #73836
+// - Detaching short slices from large backing strings in V8 — orca #73843
+
+const NON_ASCII = /[^\x00-\x7f]/;
+const CJK_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const PROSE_URL_TERMINATOR = /[\u3000-\u303f\uff00-\uffef]/;
+const URL_START_RE = /https?:\/\/|www\./gi;
+
+// Git environment guards against self-respawning maintenance/lazy-fetch storms
+// in partial clones with linked worktrees — t3code #59956.
+export const safeGitEnv = Object.freeze({
+  GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'maintenance.auto',
+  GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_KEY_1: 'gc.auto',
+  GIT_CONFIG_VALUE_1: '0'
+});
+
+export function normalizeSearchText(value) {
+  if (typeof value !== 'string') return '';
+  if (!NON_ASCII.test(value)) {
+    return value.toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  // Keep Japanese dakuten/handakuten (\u3099, \u309a) and non-Arabic vowel signs intact.
+  // Fold Latin accents, variation selectors, and optional Arabic marks (t3code #60013).
+  return value
+    .normalize('NFKD')
+    .replace(/(?=\p{M})(?![\u3099\u309a])[\p{Diacritic}\p{Variation_Selector}\p{scx=Arabic}]/gu, '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/ς/g, 'σ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizePathKey(value) {
+  return typeof value === 'string' ? value.normalize('NFC') : '';
+}
+
+export function flattenRetainedSlice(value) {
+  if (typeof value !== 'string' || value.length === 0) return '';
+  // Force V8 to allocate a compact flat string instead of retaining a huge parent.
+  return Buffer.from(value, 'utf8').toString('utf8');
+}
+
+export function sliceUtf8Tail(text, maxBytes) {
+  if (typeof text !== 'string' || maxBytes <= 0) return '';
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  const buf = Buffer.from(text, 'utf8');
+  let start = Math.max(0, buf.length - maxBytes);
+  // Skip UTF-8 continuation bytes (0b10xxxxxx) so we never cut inside a character.
+  while (start < buf.length && (buf[start] & 0xc0) === 0x80) start++;
+  return buf.subarray(start).toString('utf8');
+}
+
+export function sliceUtf8Head(text, maxBytes) {
+  if (typeof text !== 'string' || maxBytes <= 0) return '';
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  const buf = Buffer.from(text, 'utf8');
+  let end = Math.min(buf.length, maxBytes);
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--;
+  return buf.subarray(0, end).toString('utf8');
+}
+
+function cjkProseCutIndex(text, hostStart) {
+  let inHost = true;
+  let previous = '';
+  for (let index = hostStart; index < text.length;) {
+    const char = String.fromCodePoint(text.codePointAt(index));
+    if (/\s/.test(char) || PROSE_URL_TERMINATOR.test(char)) {
+      if (PROSE_URL_TERMINATOR.test(char) && previous) return index;
+      break;
+    }
+    if (inHost && '/?#'.includes(char)) {
+      inHost = false;
+    }
+    const boundary = inHost
+      ? /[A-Za-z0-9]/.test(previous)
+      : /\p{L}/u.test(previous) && !CJK_LETTER.test(previous);
+    if (previous && CJK_LETTER.test(char) && boundary) {
+      return index;
+    }
+    previous = char;
+    index += char.length;
+  }
+  return -1;
+}
+
+export function splitCjkUrlBoundaries(text) {
+  if (typeof text !== 'string' || !text.includes('http') && !text.includes('www.')) return text;
+  const cuts = [...text.matchAll(URL_START_RE)]
+    .map(match => cjkProseCutIndex(text, match.index + match[0].length))
+    .filter((cut, idx, all) => cut !== -1 && all.indexOf(cut) === idx)
+    .sort((a, b) => a - b);
+  if (!cuts.length) return text;
+  let out = '';
+  let start = 0;
+  for (const cut of cuts) {
+    out += text.slice(start, cut) + '\u200b';
+    start = cut;
+  }
+  return out + text.slice(start);
+}

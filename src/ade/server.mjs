@@ -13,7 +13,7 @@ const assets = new Map([
   ['/media.mjs', 'media.mjs'], ['/compare.mjs', 'compare.mjs'],
   ['/studio.mjs', 'studio.mjs'], ['/studio-detail.mjs', 'studio-detail.mjs'], ['/studio.css', 'studio.css'],
   ['/enhancements.css', 'enhancements.css'], ['/annotate.mjs', 'annotate.mjs'], ['/terminal.mjs', 'terminal.mjs'],
-  ['/source.mjs', 'source.mjs'],
+  ['/text.mjs', 'text.mjs'], ['/source.mjs', 'source.mjs'],
   ['/timeline.mjs', 'timeline.mjs'], ['/composer.mjs', 'composer.mjs'],
   ['/work.css', 'work.css'], ['/layout.css', 'layout.css'],
   ['/mascot.png', '../../../assets/mascot/idle.png']

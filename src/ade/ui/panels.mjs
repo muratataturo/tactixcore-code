@@ -259,12 +259,10 @@ export async function changesPanel(ctx, s, draw) {
       pendingCount > 1 && [
         button('すべて反映 (' + pendingCount + ')', 'check', async () => {
           await ctx.action('approveAll');
-          notify(pendingCount + ' 件の変更案を反映しました');
           draw();
         }, 'btn compact primary', { disabled: !!thread.running || thread.archived }),
         button('すべて却下', 'close', async () => {
           await ctx.action('rejectAll');
-          notify(pendingCount + ' 件の変更案を却下しました');
           draw();
         }, 'btn compact', { disabled: !!thread.running || thread.archived })
       ]),
@@ -286,8 +284,7 @@ export async function changesPanel(ctx, s, draw) {
           submit: 'コミットを作成'
         });
         if (msg) {
-          const res = await ctx.action('gitCommit', { message: msg, confirm: true });
-          notify('コミット ' + res.sha + ' を作成しました');
+          await ctx.action('gitCommit', { message: msg, confirm: true });
           draw();
         }
       }, 'btn compact primary', { disabled: !!thread.running || thread.archived }),

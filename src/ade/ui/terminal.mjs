@@ -27,7 +27,6 @@ export function terminalPanel(ctx, s, draw) {
     if (yes && ctx.thread().id === t.id) {
       s.cmd = '';
       await ctx.query('procStart', { command: trimmed, confirm: true });
-      notify('バックグラウンドプロセスを起動しました');
       draw(true);
     }
   }
@@ -124,7 +123,6 @@ export function terminalPanel(ctx, s, draw) {
           h('small', 'num', p.status === 'running' ? duration(Date.now() - p.startedAt) : p.status === 'stopped' ? '停止済み' : '終了 ' + p.exitCode),
           p.status === 'running' && button('停止', 'stop', async () => {
             await ctx.query('procStop', { procId: p.id });
-            notify('プロセスを停止しました');
             draw(true);
           }, 'text-btn')),
         p.output && h('pre', 'raw term-out', p.output),

@@ -27,16 +27,25 @@ export function composer(ctx) {
   const drafts = new Map();
   let current, sending = false, composing = false, pendingEdit = 0, mentionTimer = null;
   const SpeechRec = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-  let recognition = null, dictating = false;
+  let recognition = null, dictating = false, dictationThreadId = null;
+  let pendingAfterDictation = null;
+  function stopDictation() {
+    if (!recognition) { dictating = false; dictationThreadId = null; return; }
+    try { recognition.stop(); } catch { /* already stopped */ }
+  }
+  function flushAfterDictation() {
+    const fn = pendingAfterDictation;
+    pendingAfterDictation = null;
+    if (fn) Promise.resolve(fn()).catch(showError);
+  }
   function toggleDictation() {
     if (!SpeechRec) return notify('このブラウザは音声入力に対応していません。', true);
     if (dictating) {
-      recognition?.stop();
-      dictating = false;
-      controls();
+      stopDictation();
       return;
     }
     try {
+      const targetId = current;
       const rec = new SpeechRec();
       rec.lang = 'ja-JP';
       rec.continuous = true;
@@ -46,23 +55,40 @@ export function composer(ctx) {
         for (let i = e.resultIndex; i < e.results.length; i++) {
           if (e.results[i].isFinal) added += e.results[i][0].transcript;
         }
-        if (added) {
-          const cur = draft().prompt;
-          draft().prompt = cur + (cur && !/\s$/.test(cur) ? ' ' : '') + added.trim();
-          prompt.value = draft().prompt;
-          autoresize();
-          controls();
+        // Only write dictated words into the thread that started recording (orca #73889).
+        if (added && targetId && drafts.has(targetId)) {
+          const targetDraft = drafts.get(targetId);
+          targetDraft.prompt = targetDraft.prompt + (targetDraft.prompt && !/\s$/.test(targetDraft.prompt) ? ' ' : '') + added.trim();
+          if (current === targetId) {
+            prompt.value = targetDraft.prompt;
+            autoresize();
+            controls();
+          }
         }
       };
-      rec.onerror = () => { dictating = false; controls(); };
-      rec.onend = () => { dictating = false; controls(); };
+      rec.onerror = () => {
+        dictating = false;
+        dictationThreadId = null;
+        recognition = null;
+        controls();
+        flushAfterDictation();
+      };
+      rec.onend = () => {
+        dictating = false;
+        dictationThreadId = null;
+        recognition = null;
+        controls();
+        flushAfterDictation();
+      };
       recognition = rec;
       dictating = true;
+      dictationThreadId = targetId;
       rec.start();
       controls();
-      notify('音声入力を開始しました（もう一度押すと停止）');
     } catch {
       dictating = false;
+      dictationThreadId = null;
+      recognition = null;
       notify('音声入力を開始できませんでした。マイク権限を確認してください。', true);
     }
   }
@@ -265,6 +291,11 @@ export function composer(ctx) {
     const t = ctx.thread();
     const draftState = draft();
     if (current !== t.id || prompt.value !== draftState.prompt) {
+      // Stop any active dictation when switching threads so words cannot land in the wrong composer (orca #73889).
+      if (current && current !== t.id && dictating && dictationThreadId === current) {
+        pendingAfterDictation = null;
+        stopDictation();
+      }
       current = t.id;
       prompt.value = draftState.prompt;
     }
@@ -366,7 +397,17 @@ export function composer(ctx) {
   }
   const consented = new Set();
   async function send() {
-    if (composing || sending || !prompt.value.trim() || ctx.thread().running) return;
+    if (composing || sending || ctx.thread().running) return;
+    // Wait for pending dictated words before sending (orca #73889).
+    if (dictating && dictationThreadId === current) {
+      const originId = current;
+      pendingAfterDictation = () => {
+        if (current === originId && prompt.value.trim()) return send();
+      };
+      stopDictation();
+      return;
+    }
+    if (!prompt.value.trim()) return;
     const id = current;
     const d = draft();
     const text = prompt.value.trim();

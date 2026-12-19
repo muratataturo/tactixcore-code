@@ -185,6 +185,16 @@ export async function openAnnotator(ctx, { source, title, caption = '' }) {
     h('small', 'muted', '注釈画像はローカルメモとして端末内のみに保存され、Pi には送信されません。'),
     h('div', 'actions end',
       button('キャンセル', null, () => close()),
+      button('引用して質問', 'quote', () => {
+        const labels = shapes.filter(s => s.type === 'text').map(s => s.text);
+        const summary = [
+          noteInput.value.trim() || title,
+          labels.length ? '注釈ラベル: ' + labels.join(' / ') : '',
+          shapes.filter(s => s.type === 'arrow').length ? '矢印マーク: ' + shapes.filter(s => s.type === 'arrow').length + '箇所' : ''
+        ].filter(Boolean).join('\n');
+        close();
+        ctx.quote(summary, 'この注釈メモの局面について、確認観点と改善仮説を整理してください。');
+      }, 'btn'),
       button('メモに保存', 'note', async () => {
         const dataUrl = canvas.toDataURL('image/png');
         const labels = shapes.filter(s => s.type === 'text').map(s => s.text);
@@ -192,7 +202,6 @@ export async function openAnnotator(ctx, { source, title, caption = '' }) {
         await ctx.action('note', { text: summary, annotation: dataUrl });
         close();
         ctx.chat();
-        notify('注釈付きメモを保存しました');
       }, 'btn primary')
     )
   );

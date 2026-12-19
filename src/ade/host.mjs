@@ -14,6 +14,7 @@ import { localReply, matchAnswer, skillNames } from './local.mjs';
 import { models } from './models.mjs';
 import { detectExternalAgents, handoffCommand } from './agents.mjs';
 import { pipelines } from './pipelines.mjs';
+import { normalizeSearchText } from './text.mjs';
 import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
 import { commandPresets, runTerminalCommand, createProcessManager } from './terminal.mjs';
@@ -478,7 +479,7 @@ export function createHost(options) {
       case 'list': return workspace(t).list(input.path);
       case 'browse': return workspace(t).browse(input.path, input.filter, input.offset);
       case 'mention': {
-        const q = typeof input.query === 'string' ? input.query.trim().toLowerCase() : '';
+        const q = normalizeSearchText(input.query ?? '');
         const work = workspace(t);
         const results = [];
         const collect = (ws, repoName, dir = '', depth = 0) => {
@@ -488,10 +489,10 @@ export function createHost(options) {
           for (const item of items) {
             if (results.length >= 20) break;
             if (item.directory) {
-              if (!q || item.path.toLowerCase().includes(q) || depth < 1) collect(ws, repoName, item.path, depth + 1);
+              if (!q || normalizeSearchText(item.path).includes(q) || depth < 1) collect(ws, repoName, item.path, depth + 1);
             } else {
               const fullLabel = repoName ? repoName + '/' + item.path : item.path;
-              if (!q || fullLabel.toLowerCase().includes(q)) {
+              if (!q || normalizeSearchText(fullLabel).includes(q)) {
                 results.push({ repo: repoName, path: item.path, label: fullLabel });
               }
             }
@@ -620,8 +621,12 @@ export function createHost(options) {
       next.messages = t.messages.slice(0, t.messages.indexOf(last) + 1).map(({ proposals, plan, usage, ...m }) => m);
       next.model = t.model;
       next.match = t.match;
+      // Preserve origin repository & title so forks stay in their original project
+      // and retain context lineage even if the parent is archived or removed (t3code #59996 / #59707).
+      if (!input.repo && t.repo) next.repo = t.repo;
       next.source = t.id;
-      return create(next, input);
+      next.sourceTitle = t.title;
+      return create(next, { ...input, repo: input.repo ?? t.repo });
     }
     ensure(!jobs.has(t.id), 'RUNNING', 'このスレッドは実行中です。', 409);
     ensure(!t.archived || op === 'archive', 'ARCHIVED', '復元してから操作してください。');

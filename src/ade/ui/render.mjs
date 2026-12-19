@@ -1,5 +1,6 @@
 import { marked } from '/marked.mjs';
 import { icon } from './icons.mjs';
+import { splitCjkUrlToken } from './text.mjs';
 
 export const $ = id => document.getElementById(id);
 export function h(tag, props = {}, ...children) {
@@ -109,6 +110,16 @@ function inline(tokens) {
     if (t.type === 'br') return h('br');
     if (t.type === 'link' || t.type === 'image') {
       // Network resources are never fetched just because a model mentioned them.
+      // Split bare autolinks before glued CJK prose (e.g. `https://example.comを確認`)
+      // so Japanese/Chinese/Korean text is not swallowed into the URL (orca #73865).
+      const isBareAutolink = t.type === 'link' && (t.text === t.href || t.raw === t.href);
+      if (isBareAutolink) {
+        const parts = splitCjkUrlToken(t.href);
+        if (parts.length > 1) {
+          const [cleanUrl, ...rest] = parts;
+          return [h('span', 'reference', cleanUrl, ' ', h('code', '', cleanUrl)), rest.join('')];
+        }
+      }
       return h('span', 'reference', t.text, ' ', h('code', '', t.href));
     }
     return t.tokens ? inline(t.tokens) : t.text ?? t.raw;

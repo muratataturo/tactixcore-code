@@ -1,5 +1,6 @@
 import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy } from './render.mjs';
 import { icon } from './icons.mjs';
+import { normalizeSearchText } from './text.mjs';
 import { timeline, activeRun } from './timeline.mjs';
 import { composer } from './composer.mjs';
 import { inspector } from './inspector.mjs';
@@ -24,7 +25,7 @@ function toggleBroadcast() {
   const next = !broadcast();
   document.documentElement.dataset.broadcast = next ? 'on' : 'off';
   localStorage.setItem('ade.broadcast', next ? 'on' : 'off');
-  notify(next ? '画面共有マスクを ON にしました（チーム名・選手名・パス・費用を伏せます）' : '画面共有マスクを OFF にしました');
+  notify(next ? '画面共有マスク ON' : '画面共有マスク OFF');
   if (state) render();
 }
 
@@ -192,6 +193,7 @@ async function switchTo(id, internal = false, viewState) {
     if (panel.current().library) await panel.checkStudio().catch(() => {});
     archive = thread().archived;
     sessionStorage.setItem('ade.thread', thread().id);
+    if ($('find-bar') && !$('find-bar').hidden) { $('find-bar').hidden = true; $('find-bar').replaceChildren(); }
     $('panel').replaceChildren();
     chat();
     render(true, true);
@@ -356,7 +358,6 @@ async function removeWorktreeDialog() {
   });
   if (yes && thread().id === t.id) {
     await action('worktreeRemove', { confirm: true, deleteBranch: false });
-    notify('作業ツリーを削除しました');
   }
 }
 function openFindBar() {
@@ -364,7 +365,7 @@ function openFindBar() {
   if (!bar) return;
   bar.hidden = false;
   bar.className = 'find-bar';
-  let matches = [], idx = 0;
+  let matches = [], idx = 0, caseSensitive = false;
   const counter = h('span', 'count', '0 件');
   const input = h('input', {
     type: 'search',
@@ -377,9 +378,32 @@ function openFindBar() {
       if (e.key === 'Escape') closeFind();
     }
   });
+  // Always recompute matches and reset stale counts when toggling options (orca #73819).
+  const caseBtn = h('button', {
+    type: 'button',
+    class: 'group-pill',
+    title: '大文字・小文字を区別',
+    'aria-pressed': 'false',
+    onclick: () => {
+      caseSensitive = !caseSensitive;
+      caseBtn.classList.toggle('active', caseSensitive);
+      caseBtn.setAttribute('aria-pressed', String(caseSensitive));
+      runSearch(0);
+    }
+  }, 'Aa');
   function runSearch(nextIdx) {
-    const q = input.value.trim().toLowerCase();
-    matches = q ? thread().messages.filter(m => (m.text || '').toLowerCase().includes(q)).map(m => m.id) : [];
+    const raw = input.value.trim();
+    if (!raw) {
+      matches = [];
+      idx = 0;
+      counter.textContent = '0 件';
+      return;
+    }
+    const q = caseSensitive ? raw.normalize('NFC') : normalizeSearchText(raw);
+    matches = thread().messages.filter(m => {
+      const hay = m.text || '';
+      return caseSensitive ? hay.normalize('NFC').includes(q) : normalizeSearchText(hay).includes(q);
+    }).map(m => m.id);
     idx = matches.length ? ((nextIdx % matches.length) + matches.length) % matches.length : 0;
     counter.textContent = matches.length ? (idx + 1) + ' / ' + matches.length : '0 件';
     if (matches.length) ctx.jumpToMessage(matches[idx]);
@@ -394,7 +418,7 @@ function openFindBar() {
     bar.hidden = true;
     bar.replaceChildren();
   }
-  bar.replaceChildren(icon('search', 14), input, counter,
+  bar.replaceChildren(icon('search', 14), input, caseBtn, counter,
     tool('前の一致', 'up', () => step(-1)),
     tool('次の一致', 'down', () => step(1)),
     tool('検索を閉じる', 'close', closeFind));
@@ -540,7 +564,8 @@ function palette() {
     list.children[selected]?.scrollIntoView({ block: 'nearest' });
   }
   function draw() {
-    const filtered = choices.filter(([name]) => name.toLowerCase().includes(filter.value.trim().toLowerCase()));
+    const q = normalizeSearchText(filter.value);
+    const filtered = choices.filter(([name]) => !q || normalizeSearchText(name).includes(q));
     list.replaceChildren(...filtered.map(([name, symbol, run]) =>
       button(name, symbol, () => { close(); return run(); }, 'choice')));
     select(0);
@@ -624,6 +649,17 @@ function renderLineage() {
   }
   const children = state.threads.filter(item => item.source === t.id && !item.archived);
   if (!ancestors.length && !children.length) {
+    if (t.source && t.sourceTitle) {
+      bar.hidden = false;
+      bar.className = 'lineage-strip';
+      bar.replaceChildren(
+        h('span', 'muted', icon('fork', 13), ' 元のスレッド:'),
+        h('span', 'lineage-node truncate', t.sourceTitle),
+        icon('right', 12),
+        h('span', 'lineage-node current truncate', icon(t.branch ? 'branch' : 'thread', 12), h('span', 'truncate', t.title))
+      );
+      return;
+    }
     bar.hidden = true;
     bar.replaceChildren();
     return;
@@ -668,13 +704,13 @@ function renderBgWork() {
 }
 
 function renderThreads() {
-  const q = threadQuery.trim().toLowerCase();
+  const q = normalizeSearchText(threadQuery);
   const baseList = state.threads.filter(t => t.archived === archive);
   const list = baseList.filter(t => {
     if (!archive && threadGroup === 'dev' && !t.studioTeam) return false;
     if (!archive && threadGroup === 'worktree' && !t.branch) return false;
     if (q) {
-      const hay = [t.title, t.studioTeam, t.studioGame, t.branch].filter(Boolean).join(' ').toLowerCase();
+      const hay = normalizeSearchText([t.title, t.studioTeam, t.studioGame, t.branch, t.repo].filter(Boolean).join(' '));
       if (!hay.includes(q)) return false;
     }
     return true;
