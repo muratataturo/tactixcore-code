@@ -18,16 +18,48 @@ import { normalizeSearchText } from './text.mjs';
 import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
 import { commandPresets, runTerminalCommand, createProcessManager } from './terminal.mjs';
+import { fetchBranchPrStatus } from './pr.mjs';
+
+// Idle-evicting diff stats cache (matching Orca #63841 SettledDiffCache).
+const diffStatsCache = new Map();
+const DIFF_CACHE_IDLE_MS = 10 * 60_000;
+let diffEvictTimer;
+function touchDiffCache(key, stats) {
+  diffStatsCache.set(key, { stats, at: Date.now() });
+  if (diffStatsCache.size > 256) {
+    const oldest = diffStatsCache.keys().next().value;
+    diffStatsCache.delete(oldest);
+  }
+  if (!diffEvictTimer) {
+    diffEvictTimer = setInterval(() => {
+      const cutoff = Date.now() - DIFF_CACHE_IDLE_MS;
+      for (const [k, v] of diffStatsCache) {
+        if (v.at < cutoff) diffStatsCache.delete(k);
+      }
+      if (!diffStatsCache.size) {
+        clearInterval(diffEvictTimer);
+        diffEvictTimer = undefined;
+      }
+    }, DIFF_CACHE_IDLE_MS);
+    diffEvictTimer.unref?.();
+  }
+}
 
 function summarize(change) {
   const { before, after, ...summary } = change;
-  let added = 0, removed = 0;
-  for (const p of changes(before, after)) {
-    const n = (p.text.match(/\n/g)?.length ?? 0) + Number(!p.text.endsWith('\n'));
-    if (p.kind === 'add') added += n;
-    else if (p.kind === 'remove') removed += n;
+  const key = change.id;
+  let stats = diffStatsCache.get(key)?.stats;
+  if (!stats) {
+    let added = 0, removed = 0;
+    for (const p of changes(before, after)) {
+      const n = (p.text.match(/\n/g)?.length ?? 0) + Number(!p.text.endsWith('\n'));
+      if (p.kind === 'add') added += n;
+      else if (p.kind === 'remove') removed += n;
+    }
+    stats = { added, removed };
   }
-  return { ...summary, created: before === null, added, removed };
+  touchDiffCache(key, stats);
+  return { ...summary, created: before === null, ...stats };
 }
 
 function historyFor(thread, studioSha) {
@@ -507,6 +539,14 @@ export function createHost(options) {
       }
       case 'file': return workspace(t).read(input.path);
       case 'git': return workspace(t).status();
+      case 'prStatus': return fetchBranchPrStatus(workspace(t).root, { offline, demo, env });
+      case 'allDiffs': {
+        const items = [];
+        for (const c of t.changes.filter(ch => ch.status === 'pending')) {
+          items.push({ ...summarize(c), parts: changes(c.before, c.after) });
+        }
+        return { items };
+      }
       case 'gitDiff': return workspace(t).gitDiff(input.path);
       case 'prDraft': {
         const work = workspace(t);

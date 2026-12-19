@@ -93,6 +93,7 @@ export function inspector(ctx) {
     if (key === 'changes') {
       state.change = state.gitPath = state.candidate = null;
       state.reviews = false;
+      state.allDiffs = false;
     }
     if (key === 'analysis') state.report = null;
     Object.assign(state, { tab: key }, extra);
