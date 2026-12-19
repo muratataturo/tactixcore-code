@@ -7,6 +7,7 @@ import { setup } from '../test-support/ade.mjs';
 import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
 import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries } from '../src/ade/text.mjs';
 import { splitCjkUrlToken, countSecrets, redactSecrets } from '../src/ade/ui/text.mjs';
+import { evaluatePrChecks, normalizePrDetail } from '../src/ade/pr.mjs';
 
 const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -364,4 +365,51 @@ test('v0.20: nested worktree deletion guard, sampled dirty totals, inline secret
   execFileSync('git', ['worktree', 'remove', '--force', nestedPath], { cwd: f.root });
   await c.action('worktreeRemove', { confirm: true, deleteBranch: true }, id);
   assert.equal((await c.read(id)).branch, null);
+});
+
+test('v0.21: STALE PR check rollup, unavailable labels distinction, allDiffs combined view & incremental store summaries', async t => {
+  // t3code #60001: STALE check is pending (never passing), but a newer SUCCESS retry supersedes it in either order
+  const lint = { name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS', completedAt: '2026-12-19T01:00:00Z' };
+  const staleBuild = { name: 'build', status: 'COMPLETED', conclusion: 'STALE', isRequired: true, completedAt: '2026-12-19T01:00:00Z' };
+  const okBuild = { name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS', isRequired: true, completedAt: '2026-12-19T02:00:00Z' };
+
+  const expired = evaluatePrChecks([lint, staleBuild]);
+  assert.equal(expired.state, 'pending');
+  assert.equal(expired.pending, 1);
+
+  assert.equal(evaluatePrChecks([lint, staleBuild, okBuild]).state, 'passing');
+  assert.equal(evaluatePrChecks([lint, okBuild, staleBuild]).state, 'passing');
+
+  // t3code #59730: unavailable labels stay null rather than empty array []
+  const missingLabels = normalizePrDetail({ number: 42, title: 'Fix', state: 'OPEN', statusCheckRollup: [] });
+  assert.equal(missingLabels.labels, null);
+  const emptyLabels = normalizePrDetail({ number: 43, title: 'Docs', state: 'OPEN', labels: [], statusCheckRollup: [] });
+  assert.deepEqual(emptyLabels.labels, []);
+
+  // Combined diff view + incremental store summary updates
+  const f = setup(t);
+  writeFileSync(join(f.root, 'x.mjs'), 'export const x = 1;\n');
+  writeFileSync(join(f.root, 'y.mjs'), 'export const y = 1;\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  const fx = await c.dispatch('file', { id: thread.id, path: 'x.mjs' });
+  const fy = await c.dispatch('file', { id: thread.id, path: 'y.mjs' });
+  await c.action('draft', { path: 'x.mjs', sha: fx.sha, text: 'export const x = 2;\nexport const x2 = 3;\n' }, thread.id);
+  await c.action('draft', { path: 'y.mjs', sha: fy.sha, text: 'export const y = 9;\n' }, thread.id);
+
+  const combined = await c.dispatch('allDiffs', { id: thread.id });
+  assert.equal(combined.items.length, 2);
+  assert.equal(combined.items[0].added, 2);
+  assert.equal(combined.items[0].removed, 1);
+  assert.equal(combined.items[1].added, 1);
+  assert.equal(combined.items[1].removed, 1);
+
+  // Rename & pin update the incremental summary index immediately
+  await c.action('rename', { title: 'Updated Summary' }, thread.id);
+  await c.action('pin', {}, thread.id);
+  const state = await c.dispatch('state', { id: thread.id });
+  const row = state.threads.find(item => item.id === thread.id);
+  assert.equal(row.title, 'Updated Summary');
+  assert.equal(row.pinned, true);
+  assert.equal(row.pending, 2);
 });

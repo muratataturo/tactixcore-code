@@ -212,6 +212,37 @@ async function reviewPanel(ctx, s, draw) {
 export async function changesPanel(ctx, s, draw) {
   const thread = ctx.thread();
   if (s.reviews) return reviewPanel(ctx, s, draw);
+  if (s.allDiffs) {
+    const { items } = await ctx.query('allDiffs');
+    const disabled = thread.archived || !!thread.running;
+    const totalAdd = items.reduce((n, c) => n + c.added, 0);
+    const totalDel = items.reduce((n, c) => n + c.removed, 0);
+    return h('div', 'file-page',
+      h('div', 'subnav',
+        tool('変更一覧に戻る', 'back', () => { s.allDiffs = false; draw(); }),
+        h('b', '', 'まとめて差分表示（' + items.length + ' 件）'),
+        h('span', 'push'),
+        h('span', 'positive', '+' + totalAdd),
+        h('span', 'negative', '−' + totalDel)),
+      h('div', 'combined-diff-scroll',
+        items.length
+          ? items.map(item => {
+            const { lines } = diffView(item.parts);
+            return h('details', { class: 'combined-section', open: '' },
+              h('summary', '', icon(item.created ? 'plus' : 'diff', 14),
+                h('b', 'truncate', item.path),
+                h('span', 'push'),
+                h('span', 'positive mono', '+' + item.added),
+                h('span', 'negative mono', '−' + item.removed),
+                button('個別表示', null, e => { e.preventDefault(); s.allDiffs = false; s.change = item.id; draw(); }, 'text-btn')),
+              lines);
+          })
+          : empty('確認待ちの変更案はありません', 'ファイルを編集するか、Pi の変更提案を作成するとまとめてレビューできます。')),
+      items.length > 0 && h('div', 'bottom-bar',
+        button('すべて却下', 'close', async () => { await ctx.action('rejectAll'); s.allDiffs = false; draw(); }, 'btn', { disabled }),
+        h('span', 'push'),
+        button('すべて反映 (' + items.length + ')', 'check', async () => { await ctx.action('approveAll'); s.allDiffs = false; draw(); }, 'btn primary', { disabled })));
+  }
   if (s.change || s.gitPath) {
     const diff = s.change ? await ctx.query('diff', { change: s.change }) : await ctx.query('gitDiff', { path: s.gitPath });
     const onReview = !thread.archived ? async ({ line, kind, text }) => {
@@ -257,6 +288,7 @@ export async function changesPanel(ctx, s, draw) {
     h('div', 'actions',
       button('Skill の改善候補', 'layers', () => { s.reviews = true; draw(); }, 'btn compact'),
       pendingCount > 1 && [
+        button('まとめて差分', 'diff', () => { s.allDiffs = true; draw(); }, 'btn compact'),
         button('すべて反映 (' + pendingCount + ')', 'check', async () => {
           await ctx.action('approveAll');
           draw();
@@ -271,7 +303,25 @@ export async function changesPanel(ctx, s, draw) {
       icon(c.created ? 'plus' : 'diff'), h('span', 'truncate', c.path), h('span', 'push'),
       h('span', 'badge ' + c.status, terms[c.status]), icon('right', 13)))
       : h('div', 'callout', '承認した提案だけが反映されます。ファイルを開いて編集すると、ここで差分を確認できます。'),
-    h('div', 'section-heading', icon('branch'), git?.branch || 'Git', h('span', 'push'), h('small', 'mono', git?.head?.slice(0, 8))),
+    h('div', 'section-heading', icon('branch'), git?.branch || 'Git', h('span', 'push'),
+      !ctx.info().offline && !ctx.info().demo && git && tool('PR 状態を確認', 'refresh', async () => {
+        s.prStatus = await ctx.query('prStatus');
+        draw(true);
+      }),
+      h('small', 'mono', git?.head?.slice(0, 8))),
+    s.prStatus?.pr && h('div', 'pr-status-card',
+      h('div', 'meta',
+        icon('link', 13),
+        h('b', '', '#' + s.prStatus.pr.number),
+        h('span', 'truncate', s.prStatus.pr.title),
+        h('span', 'push'),
+        h('span', 'badge ' + (s.prStatus.pr.checks.state === 'passing' ? 'good' : s.prStatus.pr.checks.state === 'pending' ? 'pending' : ''),
+          s.prStatus.pr.queued ? 'Merge queue' : s.prStatus.pr.checks.state === 'passing' ? 'チェック合格'
+            : s.prStatus.pr.checks.state === 'failing' ? '失敗 ' + s.prStatus.pr.checks.failed
+              : s.prStatus.pr.checks.state === 'pending' ? '待機/期限切れ ' + s.prStatus.pr.checks.pending
+                : s.prStatus.pr.state)),
+      s.prStatus.pr.url && h('div', 'actions',
+        button('URL をコピー', 'copy', () => copy(s.prStatus.pr.url), 'text-btn'))),
     git && h('div', 'actions',
       git.files.length > 0 && button('変更をコミット', 'check', async () => {
         const msg = await ask({

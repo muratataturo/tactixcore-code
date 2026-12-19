@@ -30,16 +30,52 @@ export function openStore(profile, root, playground) {
 
   const db = new DatabaseSync(file);
   try {
-    // Keep a single writer for this workspace. A second ADE must not mark
-    // the first one's active turns as interrupted.
-    db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;');
+    // Bound SQLite page cache to 8 MiB (matching Orca #63841) and avoid full
+    // temp files for small sorts. Hot pages remain in OS page cache.
+    db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY; BEGIN EXCLUSIVE; COMMIT;');
     chmodSync(file, 0o600);
     const version = db.prepare('PRAGMA user_version').get().user_version;
     ensure(version === 0 || version === schema, 'SCHEMA', '保存データに対応する新しい Code を使ってください。');
-    db.exec('CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, revision INTEGER, updated INTEGER, data TEXT); PRAGMA user_version=1;');
+    db.exec(`CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, revision INTEGER, updated INTEGER, data TEXT);
+      CREATE INDEX IF NOT EXISTS idx_threads_updated ON threads(updated DESC);
+      PRAGMA user_version=1;`);
     const select = db.prepare('SELECT data FROM threads WHERE id=?');
-    let cache;
     const write = db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, updated=excluded.updated, data=excluded.data WHERE threads.revision=excluded.revision-1');
+    const summaries = db.prepare(`SELECT id,revision,updated,json_extract(data,'$.title') title,
+      json_extract(data,'$.branch') branch,json_extract(data,'$.pinned') pinned,
+      json_extract(data,'$.archived') archived,json_extract(data,'$.running') running,
+      json_extract(data,'$.source') source,json_extract(data,'$.sourceTitle') sourceTitle,
+      json_extract(data,'$.repo') repo,
+      json_extract(data,'$.studio.team') studioTeam, json_extract(data,'$.studio.games[0]') studioGame,
+      json_extract(data,'$.model') model,json_extract(data,'$.matchKey') matchKey,json_extract(data,'$.pending') pending
+      FROM threads ORDER BY pinned DESC, updated DESC,rowid DESC`);
+
+    // Maintain an incremental in-memory summary index so saving one thread
+    // never re-parses json_extract() across every 8 MiB thread in SQLite.
+    const summaryById = new Map();
+    let cache;
+    const toSummary = row => Object.freeze({
+      id: row.id,
+      revision: row.revision,
+      updated: row.updated,
+      title: row.title,
+      branch: row.branch ?? null,
+      pinned: !!row.pinned,
+      archived: !!row.archived,
+      running: !!row.running,
+      source: row.source ?? null,
+      sourceTitle: row.sourceTitle ?? null,
+      repo: row.repo ?? null,
+      studioTeam: row.studioTeam ?? null,
+      studioGame: row.studioGame ?? null,
+      model: row.model ?? null,
+      matchKey: row.matchKey ?? null,
+      pending: row.pending ?? 0
+    });
+    for (const row of summaries.all()) {
+      summaryById.set(row.id, toSummary(row));
+    }
+
     function read(id) {
       const row = typeof id === 'string' && select.get(id);
       ensure(row, 'NOT_FOUND', 'スレッドが見つかりません。', 404);
@@ -62,22 +98,19 @@ export function openStore(profile, root, playground) {
         throw error;
       }
       Object.assign(thread, saved);
+      summaryById.set(saved.id, toSummary({
+        ...saved,
+        studioTeam: saved.studio?.team,
+        studioGame: saved.studio?.games?.[0]
+      }));
       cache = undefined;
       return thread;
     }
-    const summaries = db.prepare(`SELECT id,revision,updated,json_extract(data,'$.title') title,
-      json_extract(data,'$.branch') branch,json_extract(data,'$.pinned') pinned,
-      json_extract(data,'$.archived') archived,json_extract(data,'$.running') running,
-      json_extract(data,'$.source') source,json_extract(data,'$.sourceTitle') sourceTitle,
-      json_extract(data,'$.repo') repo,
-      json_extract(data,'$.studio.team') studioTeam, json_extract(data,'$.studio.games[0]') studioGame,
-      json_extract(data,'$.model') model,json_extract(data,'$.matchKey') matchKey,json_extract(data,'$.pending') pending
-      FROM threads ORDER BY pinned DESC, updated DESC,rowid DESC`);
     function list() {
-      // This store is the exclusive writer. While Pi streams tokens, there
-      // is no need to parse every stored conversation for each notification.
-      return cache ??= Object.freeze(summaries.all().map(t => Object.freeze({ ...t, pinned: !!t.pinned,
-        archived: !!t.archived, running: !!t.running })));
+      // Sorted matching `ORDER BY pinned DESC, updated DESC`.
+      return cache ??= Object.freeze(
+        [...summaryById.values()].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
+      );
     }
     for (const item of list().filter(t => t.running)) {
       const t = read(item.id);
