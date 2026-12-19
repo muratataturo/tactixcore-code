@@ -718,9 +718,12 @@ export function createHost(options) {
     }
     ensure(t.revision === input.revision, 'STALE_THREAD', 'スレッドが更新されました。もう一度確認してください。', 409);
     if (op === 'fork') {
-      const next = newThread((t.title.slice(0, 112) + ' の分岐'));
       const last = byId(t.messages, input.message);
-      next.messages = t.messages.slice(0, t.messages.indexOf(last) + 1).map(({ proposals, plan, usage, ...m }) => m);
+      const sliced = t.messages.slice(0, t.messages.indexOf(last) + 1).map(({ proposals, plan, usage, ...m }) => m);
+      const baseTitle = t.title.replace(/(?: の分岐)+$/, '');
+      const fallbackUser = baseTitle === '新しいスレッド' ? sliced.find(m => m.role === 'user')?.text?.replace(/\s+/g, ' ').slice(0, 44) : '';
+      const next = newThread(((fallbackUser || baseTitle).slice(0, 112) + ' の分岐'));
+      next.messages = sliced;
       next.model = t.model;
       next.match = t.match;
       // Preserve origin repository & title so forks stay in their original project
