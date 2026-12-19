@@ -450,3 +450,26 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   border-radius: 4px;
   padding: 1px 6px;
 }
+
+/* Preserved partial reply text on failed/stopped turns (hermes-agent #173288) */
+.partial-reply {
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  margin-bottom: 6px;
+}
+.partial-reply > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  list-style: none;
+}
+.partial-reply > summary::-webkit-details-marker { display: none; }
+.partial-reply-body {
+  padding: 8px 12px;
+  border-top: 1px dashed var(--line);
+  opacity: 0.9;
+}
