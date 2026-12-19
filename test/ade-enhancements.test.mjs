@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
 import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
 import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries } from '../src/ade/text.mjs';
-import { splitCjkUrlToken } from '../src/ade/ui/text.mjs';
+import { splitCjkUrlToken, countSecrets, redactSecrets } from '../src/ade/ui/text.mjs';
 
 const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -312,4 +312,56 @@ test('v0.19 hardening: safeGitEnv, NFC/NFD search folding, CJK bare URL boundari
   const snap = await c2.dispatch('state', { id: forked.id });
   const summary = snap.threads.find(item => item.id === forked.id);
   assert.equal(summary.sourceTitle, 'Harness Parent');
+});
+
+test('v0.20: nested worktree deletion guard, sampled dirty totals, inline secret redaction & repo-care pipeline', async t => {
+  // t3code #57906: inline secret detection & one-click redaction
+  const fakeKey = 'sk-or-v1-' + 'a'.repeat(32);
+  const fakeGh = 'ghp_' + 'B'.repeat(30);
+  const mixed = `Check ${fakeKey} and ${fakeGh} please`;
+  assert.equal(countSecrets(mixed), 2);
+  assert.equal(countSecrets('ordinary message without secrets'), 0);
+  const redacted = redactSecrets(mixed);
+  assert.equal(countSecrets(redacted), 0);
+  assert.equal(redacted, 'Check [REDACTED_SECRET] and [REDACTED_SECRET] please');
+
+  // orca #72364 & #72697: dirty/ignored totals and refusing deletion if nested worktree exists
+  const f = setup(t);
+  writeFileSync(join(f.root, '.gitignore'), 'tmp_ignored/\n');
+  writeFileSync(join(f.root, 'root.mjs'), 'export const r = 1;\n');
+  execFileSync('git', ['init', '-q'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: f.root });
+  execFileSync('git', ['add', '.gitignore', 'root.mjs'], { cwd: f.root });
+  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: f.root });
+
+  const c = f.start({ offline: true });
+  const init = await c.dispatch('init');
+  // t3code #59781: repo-care built-in starter pipeline exists
+  assert.ok(init.pipelines.some(p => p.id === 'repo-care'));
+
+  const { head } = await c.dispatch('main');
+  const { id } = await c.dispatch('create', { title: 'Outer WT', isolated: true, head });
+  const snap = await c.dispatch('state', { id, git: true });
+  for (let i = 0; i < 18; i++) writeFileSync(join(snap.rootPath, `dirty-${i}.txt`), 'x');
+
+  // Register a nested worktree inside the outer worktree
+  const nestedPath = join(snap.rootPath, 'nested-wt');
+  execFileSync('git', ['worktree', 'add', '--quiet', '-b', 'nested-test', nestedPath, head], { cwd: f.root });
+
+  const inspected = await c.dispatch('worktreeInspect', { id });
+  // 18 dirty-*.txt files + 1 nested-wt/ directory (sampled to 15 rows)
+  assert.equal(inspected.dirtyTotal, 19);
+  assert.equal(inspected.dirty.length, 15);
+  assert.deepEqual(inspected.nestedWorktrees, ['nested-wt']);
+
+  await assert.rejects(
+    c.action('worktreeRemove', { confirm: true, deleteBranch: false }, id),
+    err => err.code === 'NESTED_WORKTREE'
+  );
+
+  // Removing the nested worktree first allows safe deletion of the outer worktree
+  execFileSync('git', ['worktree', 'remove', '--force', nestedPath], { cwd: f.root });
+  await c.action('worktreeRemove', { confirm: true, deleteBranch: true }, id);
+  assert.equal((await c.read(id)).branch, null);
 });

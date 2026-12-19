@@ -214,23 +214,52 @@ export function checkout(root, store, id, head, branch) {
   } catch { throw new AdeError('WORKTREE_FAILED', '作業ツリーを作成できません。Git の状態と書き込み権限を確認してください。'); }
 }
 
+function listNestedWorktrees(root, targetPath) {
+  let canonical;
+  try { canonical = realpathSync(targetPath); } catch { return []; }
+  const prefix = canonical.endsWith(sep) ? canonical : canonical + sep;
+  try {
+    const raw = git(root, ['worktree', 'list', '--porcelain', '-z']).toString().split('\0');
+    const nested = [];
+    for (const row of raw) {
+      if (!row.startsWith('worktree ')) continue;
+      const entry = row.slice(9);
+      let real;
+      try { real = realpathSync(entry); } catch { real = resolve(entry); }
+      if (real !== canonical && real.startsWith(prefix)) {
+        nested.push(relative(canonical, real).split(sep).join('/') || entry);
+      }
+    }
+    return nested;
+  } catch {
+    // Fail closed if we cannot confirm registered worktrees (orca #72697).
+    throw new AdeError('WORKTREE_REMOVE_FAILED', '登録済みの作業ツリー一覧を確認できませんでした。');
+  }
+}
+
 export function inspectWorktree(root, store, id, branch) {
   ensure(/^[0-9a-f-]{36}$/.test(id) && branch === 'ade/' + id.slice(0, 12), 'WORKTREE_MISSING', '対象の作業ツリーが見つかりません。');
   const path = join(store, 'trees', id);
-  if (!isCheckout(root, path, branch)) return { exists: false, branch, dirty: [], ignored: [] };
+  if (!isCheckout(root, path, branch)) {
+    return { exists: false, branch, dirty: [], ignored: [], dirtyTotal: 0, ignoredTotal: 0, nestedWorktrees: [] };
+  }
+  const nestedWorktrees = listNestedWorktrees(root, path);
   const raw = git(path, ['status', '--porcelain=v1', '-z', '--ignored=matching', '--untracked-files=all', '--no-renames', '--ignore-submodules=all'])
     .toString().split('\0').filter(Boolean);
   const dirty = [], ignored = [];
+  let dirtyTotal = 0, ignoredTotal = 0;
   for (const row of raw) {
     const code = row.slice(0, 2);
     const file = row.slice(3);
     if (code === '!!') {
-      if (ignored.length < 50) ignored.push(file);
-    } else if (dirty.length < 50) {
-      dirty.push({ code: code.trim(), path: file });
+      ignoredTotal++;
+      if (ignored.length < 15) ignored.push(file);
+    } else {
+      dirtyTotal++;
+      if (dirty.length < 15) dirty.push({ code: code.trim(), path: file });
     }
   }
-  return { exists: true, branch, path, dirty, ignored };
+  return { exists: true, branch, path, dirty, ignored, dirtyTotal, ignoredTotal, nestedWorktrees };
 }
 
 export function removeWorktree(root, store, id, branch, deleteBranch = false) {
@@ -239,6 +268,11 @@ export function removeWorktree(root, store, id, branch, deleteBranch = false) {
   const path = join(dir, id);
   ensure(!dir.startsWith(root + sep), 'UNSAFE_WORKTREE', '作業領域の外にある保存先を使ってください。');
   if (isCheckout(root, path, branch)) {
+    // Re-list registered worktrees right before deletion so a nested checkout
+    // created since inspection cannot be deleted with the parent (orca #72697).
+    const nested = listNestedWorktrees(root, path);
+    ensure(nested.length === 0, 'NESTED_WORKTREE',
+      'この作業ツリーの内部に別の Git 作業ツリーが存在するため削除を中止しました: ' + nested.slice(0, 3).join(', '), 409);
     try {
       git(root, ['worktree', 'remove', '--force', path]);
     } catch {

@@ -22,5 +22,13 @@ export const pipelines = [
     steps: ['環境を診断 (/doctor)', '関連ファイルを参照', '変更案とテスト確認'],
     targetTab: 'files',
     prompt: '/doctor'
+  },
+  {
+    id: 'repo-care',
+    name: 'Repo Care（品質点検）',
+    summary: 'Git 状態・公開ツリー・テスト実行をまとめて確認し、改善候補を洗い出します。',
+    steps: ['Git 状態確認 (/git)', 'テスト・公開検査', '改善候補の整理'],
+    targetTab: 'terminal',
+    prompt: '/git'
   }
 ];

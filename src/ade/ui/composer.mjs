@@ -1,5 +1,6 @@
 import { $, h, button, tool, ask, modal, select, notify, showError } from './render.mjs';
 import { icon } from './icons.mjs';
+import { countSecrets, redactSecrets } from './text.mjs';
 
 const commands = [
   ['/match', 'シュートを集計', 'pitch'], ['/doctor', '分析環境を確認', 'activity'],
@@ -138,6 +139,16 @@ export function composer(ctx) {
         controls(); suggestions();
       }, 'chip context-item sn-attachment', { 'aria-pressed': d.includeStudio }));
     }
+    const secretHits = countSecrets(prompt.value);
+    if (secretHits > 0) {
+      $('context').prepend(button('秘密情報 ' + secretHits + ' 件を伏せ字にする', 'shield', () => {
+        const cleaned = redactSecrets(prompt.value);
+        draft().prompt = cleaned;
+        prompt.value = cleaned;
+        autoresize();
+        controls();
+      }, 'chip context-item secret-warn'));
+    }
     const hasText = !!prompt.value.trim();
     if (running) {
       $('submit').replaceChildren(
@@ -177,6 +188,11 @@ export function composer(ctx) {
       h('span', 'queue-text', item.prompt),
       idx > 0 && tool('上へ移動', 'up', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx - 1 }), 'tool', { style: 'width:24px;height:24px;' }),
       idx < queue.length - 1 && tool('下へ移動', 'down', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx + 1 }), 'tool', { style: 'width:24px;height:24px;' }),
+      tool('入力欄に戻して編集', 'edit', async () => {
+        await ctx.query('queueRemove', { itemId: item.id });
+        // Keep slash commands and exact message text when editing a queued item (t3code #56026).
+        fill(item.prompt);
+      }, 'tool', { style: 'width:24px;height:24px;' }),
       tool('キューから削除', 'close', () => ctx.query('queueRemove', { itemId: item.id }), 'tool', { style: 'width:24px;height:24px;' }));
       return el;
     }));
