@@ -1,4 +1,4 @@
-import { appendFileSync, constants, existsSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, constants, existsSync, fstatSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, isAbsolute, sep } from 'node:path';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { createUsageLedger } from './usage.mjs';
@@ -45,9 +45,15 @@ export function readSessionDiagnostics(profile, id) {
   if (!existsSync(file)) return [];
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
-    return readFileSync(fd, 'utf8').split('\n').filter(Boolean).flatMap(line => {
-      try { return [JSON.parse(line)]; } catch { return []; }
-    });
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > 8 * 1024 * 1024) return [];
+    const lines = readFileSync(fd, 'utf8').split('\n');
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue;
+      try { out.push(JSON.parse(lines[i])); } catch { /* skip malformed line */ }
+    }
+    return out;
   } finally { closeSync(fd); }
 }
 
