@@ -181,6 +181,9 @@ export function studioService(profile, { enabled, transport, opener }) {
       for (const game of selection) entry.sources.set(game.key, sources.get(game.key) ?? new Map());
       const ticket = randomUUID(), at = Date.now();
       const brief = { summary, at, sha: digest(summary), team: team.name, games: rows.map(r => r.game.name) };
+      for (const [k, saved] of briefs) {
+        if (at - saved.brief.at > 15 * 60000) briefs.delete(k);
+      }
       if (briefs.size >= 32) briefs.delete(briefs.keys().next().value);
       briefs.set(ticket, { brief, entry, games });
       return { rows, summary, ticket, at };
