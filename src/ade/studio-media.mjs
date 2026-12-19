@@ -56,7 +56,11 @@ export function studioMedia(read, connected) {
     return { handle };
   }
   function permits(path) {
-    return [...grants.values()].some(g => g.path === path && g.valid() && g.until > Date.now());
+    const now = Date.now();
+    for (const g of grants.values()) {
+      if (g.path === path && g.valid() && g.until > now) return true;
+    }
+    return false;
   }
   async function range(handle, header, signal) {
     const grant = grants.get(handle);
