@@ -26,7 +26,7 @@ export function composer(ctx) {
     if (/^(?:dev(?:環境)?の?)?チーム一覧(?:を?(?:見せて|教えて|表示)(?:ください)?)?[。？?]?$/i.test(text.replace(/\s+/g, ''))) return '';
   }
   const drafts = new Map();
-  let current, sending = false, composing = false, pendingEdit = 0, mentionTimer = null;
+  let current, sending = false, composing = false, pendingEdit = 0, mentionTimer = null, mentionSeq = 0, activeMention = -1;
   const SpeechRec = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
   let recognition = null, dictating = false, dictationThreadId = null;
   let pendingAfterDictation = null;
@@ -242,6 +242,20 @@ export function composer(ctx) {
       : h('span', '', 'OpenRouter に送信 ・ 利用料が発生します'),
     h('span', 'push'), h('span', 'keyboard-hint', modHint));
   }
+  function clearMentionPopup() {
+    clearTimeout(mentionTimer);
+    mentionSeq++;
+    activeMention = -1;
+    const list = $('suggest');
+    if (list) list.classList.remove('mention-list');
+  }
+  function setActiveMention(idx) {
+    const items = [...$('suggest').querySelectorAll('button.mention-item')];
+    if (!items.length) { activeMention = -1; return; }
+    activeMention = ((idx % items.length) + items.length) % items.length;
+    items.forEach((el, i) => el.classList.toggle('active', i === activeMention));
+    items[activeMention].scrollIntoView({ block: 'nearest' });
+  }
   function suggestions() {
     const d = draft();
     const value = prompt.value;
@@ -249,24 +263,27 @@ export function composer(ctx) {
     const atMatch = /(?:^|\s)@([^\s@]{0,60})$/.exec(value.slice(0, prompt.selectionStart ?? value.length));
     if (atMatch && !ctx.thread().archived) {
       const q = atMatch[1];
+      const originId = current;
+      const reqId = ++mentionSeq;
       clearTimeout(mentionTimer);
       mentionTimer = setTimeout(async () => {
         try {
           const { items } = await ctx.query('mention', { query: q });
-          if (!items.length) { list.replaceChildren(); list.classList.remove('mention-list'); return; }
+          if (reqId !== mentionSeq || current !== originId || document.activeElement !== prompt) return;
+          if (!items.length) { list.replaceChildren(); list.classList.remove('mention-list'); activeMention = -1; return; }
           list.classList.remove('command-list');
           list.classList.add('mention-list');
-          list.replaceChildren(...items.slice(0, 10).map(item => h('button', {
+          list.replaceChildren(...items.slice(0, 10).map((item, idx) => h('button', {
             type: 'button',
-            class: 'mention-item',
+            class: 'mention-item' + (idx === 0 ? ' active' : ''),
             onclick: async () => {
               const before = prompt.value.slice(0, prompt.selectionStart ?? prompt.value.length);
               const after = prompt.value.slice(prompt.selectionStart ?? prompt.value.length);
               const replaced = before.replace(/@[^\s@]{0,60}$/, item.repo ? '@' + item.label + ' ' : '');
               draft().prompt = replaced + after;
               prompt.value = draft().prompt;
+              clearMentionPopup();
               list.replaceChildren();
-              list.classList.remove('mention-list');
               if (!item.repo && ctx.info().providerAvailable) {
                 try {
                   const file = await ctx.query('file', { path: item.path });
@@ -278,11 +295,12 @@ export function composer(ctx) {
               }
             }
           }, icon('file', 13), item.repo && h('span', 'mention-repo', item.repo), h('span', 'truncate', item.path))));
+          activeMention = 0;
         } catch { /* ignore transient */ }
       }, 90);
       return;
     }
-    list.classList.remove('mention-list');
+    clearMentionPopup();
     if (value.startsWith('/') && !value.includes(' ') && !value.includes('\n')) {
       list.replaceChildren(...available.filter(([command]) => command.startsWith(value)).map(([command, desc, symbol]) =>
         button(command + '　' + desc, symbol, () => fill(command), 'choice')));
@@ -325,6 +343,7 @@ export function composer(ctx) {
   }
   function fill(text) {
     pendingEdit++;
+    clearMentionPopup();
     draft().prompt = text;
     ctx.chat();
     render();
@@ -484,6 +503,17 @@ export function composer(ctx) {
   };
   $('composer').onsubmit = e => { e.preventDefault(); (ctx.thread().running ? enqueueCurrent() : send()).catch(showError); };
   prompt.onkeydown = e => {
+    const list = $('suggest');
+    const mentionOpen = list?.classList.contains('mention-list');
+    if (mentionOpen && !e.isComposing && !composing && e.keyCode !== 229) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActiveMention(activeMention + 1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setActiveMention(activeMention - 1); return; }
+      if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+        const target = list.querySelectorAll('button.mention-item')[activeMention];
+        if (target) { e.preventDefault(); target.click(); return; }
+      }
+      if (e.key === 'Escape') { e.preventDefault(); clearMentionPopup(); list.replaceChildren(); return; }
+    }
     const isSend = useModEnter()
       ? (e.key === 'Enter' && (e.metaKey || e.ctrlKey))
       : (e.key === 'Enter' && !e.shiftKey);
@@ -491,7 +521,10 @@ export function composer(ctx) {
       e.preventDefault();
       (ctx.thread().running ? enqueueCurrent() : send()).catch(showError);
     }
-    if (e.key === 'Escape') $('suggest').classList.remove('command-list');
+    if (e.key === 'Escape') {
+      clearMentionPopup();
+      list?.classList.remove('command-list');
+    }
   };
   return { render, renderQueue, fill, attach, quote, cite, modelDialog, dirty: () => [...drafts.values()].some(d => d.prompt.trim()) };
 }
