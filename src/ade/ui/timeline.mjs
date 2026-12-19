@@ -92,8 +92,13 @@ function messageView(ctx, m) {
         onclick: () => modal('注釈画像', h('div', 'dialog-body', h('img', { src: m.annotation, alt: '注釈画像', class: 'annotation-full' })))
       })));
   }
-  if (m.role === 'system') return h('div', { 'data-msg-id': m.id }, h('div', 'journal' + (m.failed ? ' failure' : ''),
-    icon(m.failed ? 'info' : 'check'), h('span', '', m.text), stamps), changedFilesCard(ctx, m.proposals));
+  if (m.role === 'system') {
+    const lastUser = m.stopped ? t.messages.slice(0, t.messages.indexOf(m)).findLast(x => x.role === 'user') : null;
+    return h('div', { 'data-msg-id': m.id }, h('div', 'journal' + (m.failed ? ' failure' : ''),
+      icon(m.failed ? 'info' : 'check'), h('span', '', m.text),
+      lastUser && button('入力欄に戻す', 'undo', () => ctx.fill(lastUser.text), 'text-btn'),
+      stamps), changedFilesCard(ctx, m.proposals));
+  }
   const showPitch = m.kind === 'shots' && m.matchHash === t.matchKey && t.match?.shots.some(shot => shot.id === m.focus);
   const refs = m.report;
   const article = h('article', { class: 'answer', 'data-msg-id': m.id }, h('div', 'author', h('img', { src: '/mark.svg', width: 24, height: 24, alt: '' }),

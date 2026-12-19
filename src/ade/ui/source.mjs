@@ -52,8 +52,10 @@ export function selection(file) {
 }
 
 export function editor(text, onInput, submit) {
+  // Leave pure LF files untouched when normalizing line endings (orca #74069).
   const crlf = text.includes('\r\n') && !/(^|[^\r])\n/.test(text);
-  const nums = h('pre', { class: 'numbers', 'aria-hidden': true }, gutter(text));
+  const initialText = text.includes('\r') && !crlf ? text.replace(/\r\n?/g, '\n') : text;
+  const nums = h('pre', { class: 'numbers', 'aria-hidden': true }, gutter(initialText));
   const cursor = h('div', 'cursor');
   let tabMovesFocus = false;
   const input = h('textarea', {
@@ -96,7 +98,7 @@ export function editor(text, onInput, submit) {
     cursor.textContent = '行 ' + before.split('\n').length + ' ・ 列 ' + (before.length - before.lastIndexOf('\n'))
       + (crlf ? '　CRLF' : '　LF') + '　　Esc → Tab で移動';
   }
-  input.value = text;
+  input.value = initialText;
   locate();
   requestAnimationFrame(() => { if (input.isConnected) input.focus({ preventScroll: true }); });
   return h('div', 'editor-frame', nums, input, cursor);
