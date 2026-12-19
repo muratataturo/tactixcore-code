@@ -8,14 +8,31 @@ const group = { own: '自チーム', enemy: '対戦相手', individual: '選手'
 function filterList({ search, state, placeholder, items, describe, render, toggle, blank }) {
   const results = h('div', 'sn-list');
   const count = h('small', { 'aria-live': 'polite' });
+  // Pre-normalize searchable text once per list render instead of on every keystroke.
+  const indexed = items.map(item => ({ item, hay: normalize(describe(item)) }));
   const field = h('input', { type: 'search', 'aria-label': placeholder, placeholder, value: state[search] ?? '',
-    oninput: e => { state[search] = e.target.value; paint(); } });
+    oninput: e => { state[search] = e.target.value; paint(); },
+    onkeydown: e => {
+      if (e.key === 'Escape' && e.target.value) {
+        e.preventDefault();
+        e.target.value = '';
+        state[search] = '';
+        paint();
+      }
+    } });
   const check = toggle && h('input', { type: 'checkbox', checked: !!state[toggle.key],
     onchange: e => { state[toggle.key] = e.target.checked; paint(); } });
   function paint() {
-    const terms = normalize(field.value).split(/\s+/);
-    const rows = items.filter(item => (!check?.checked || toggle.test(item))
-      && terms.every(q => normalize(describe(item)).includes(q)));
+    const raw = normalize(field.value);
+    const terms = raw ? raw.split(/\s+/) : null;
+    const onlyToggled = !!check?.checked;
+    const rows = [];
+    for (let i = 0; i < indexed.length; i++) {
+      const entry = indexed[i];
+      if (onlyToggled && !toggle.test(entry.item)) continue;
+      if (terms && !terms.every(q => entry.hay.includes(q))) continue;
+      rows.push(entry.item);
+    }
     count.textContent = rows.length + ' / ' + items.length + ' 件';
     let limit = 60;
     function more() {
