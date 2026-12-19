@@ -499,6 +499,14 @@ function threadMenu() {
   option('会話を Markdown でコピー', 'copy', () => copy('# ' + t.title + '\n\n' +
     t.messages.map(m => '## ' + ({ user: 'あなた', assistant: 'TactixCore', system: '操作記録', note: 'メモ' })[m.role]
       + '\n\n' + m.text).join('\n\n')));
+  option('会話を JSON でコピー', 'code', () => copy(JSON.stringify({
+    schema: 'tactixcore-ade-thread/v1',
+    title: t.title,
+    repo: t.repo ?? info.project,
+    branch: t.branch ?? null,
+    tasks: t.tasks ?? [],
+    messages: t.messages.map(({ annotation, ...m }) => annotation ? { ...m, hasAnnotation: true } : m)
+  }, null, 2)));
   if (!t.archived && t.messages.length) option('会話を Markdown ファイルに保存', 'file', exportThreadToFile, !!t.running);
   option(t.archived ? '復元する' : 'アーカイブ', 'archive', () => action('archive'), !!t.running);
 }
@@ -879,6 +887,10 @@ function renderStatus() {
     button(t.branch ?? state.git?.branch ?? info.project, state.git ? 'branch' : 'folder',
       () => panel.open(state.git ? 'changes' : 'files'), 'footer-item'),
     button(jobs.length ? jobs.length + ' 件を実行中' : '実行ログ', 'terminal', logDialog, 'footer-item'),
+    ...(t.storage?.pct >= 50 ? [button('容量 ' + t.storage.pct + '%', 'layers',
+      () => ctx.sendLocal('/compact'),
+      'footer-item ' + (t.storage.pct >= 80 ? 'storage-warn' : ''),
+      { title: 'クリックすると古い履歴を要約圧縮（/compact）します', disabled: !!t.running || t.archived })] : []),
     h('span', 'push'),
     ...(tps > 0 ? [h('span', 'num', tps + ' tok/s')] : []),
     ...(usage.length ? [button((total('input') + total('output')).toLocaleString()

@@ -423,3 +423,35 @@ test('v0.22: /help lists /todo, /compact and /dev', async t => {
   assert.match(reply.text, /\/compact/);
   assert.match(reply.text, /\/dev/);
 });
+
+test('v0.23: partial hunk approval applies only selected hunks, supports undo, and reports thread storage', async t => {
+  const f = setup(t);
+  const initial = 'line1\nline2\nline3\nline4\nline5\n';
+  const proposed = 'LINE1\nline2\nline3\nline4\nLINE5\n';
+  writeFileSync(join(f.root, 'hunks.txt'), initial);
+
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  assert.ok(thread.storage && thread.storage.limit === 8 * 1024 * 1024 && thread.storage.pct >= 0);
+
+  const file = await c.dispatch('file', { id: thread.id, path: 'hunks.txt' });
+  await c.action('draft', { path: 'hunks.txt', sha: file.sha, text: proposed }, thread.id);
+  const afterDraft = await c.read(thread.id);
+  const changeId = afterDraft.changes[0].id;
+  const diff = await c.dispatch('diff', { id: thread.id, change: changeId });
+
+  // Apply only the first hunk (replace line1 -> LINE1), skip the last hunk (line5 -> LINE5)
+  const firstHunkIndices = diff.parts
+    .map((p, idx) => ({ p, idx }))
+    .filter(({ p }) => (p.kind === 'add' || p.kind === 'remove') && /line1/i.test(p.text))
+    .map(({ idx }) => idx);
+
+  await c.action('approveHunks', { change: changeId, indices: firstHunkIndices }, thread.id);
+  const saved = await c.dispatch('file', { id: thread.id, path: 'hunks.txt' });
+  assert.equal(saved.text, 'LINE1\nline2\nline3\nline4\nline5\n');
+
+  // Undo restores the exact original file bytes
+  await c.action('undo', { change: changeId }, thread.id);
+  const reverted = await c.dispatch('file', { id: thread.id, path: 'hunks.txt' });
+  assert.equal(reverted.text, initial);
+});

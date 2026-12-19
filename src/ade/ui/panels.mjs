@@ -157,24 +157,36 @@ function lineCount(part) {
   return (part.text.match(/\n/g)?.length ?? 0) + Number(!part.text.endsWith('\n'));
 }
 
-function diffView(parts, onReview) {
+function diffView(parts, onReview, hunkSelection) {
   let old = 1, next = 1;
   const lines = h('div', 'diff-scroll');
   let added = 0, removed = 0;
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
     const n = lineCount(part);
     const add = part.kind === 'add', remove = part.kind === 'remove';
     const startLine = add ? next : old;
     if (add) added += n;
     if (remove) removed += n;
-    const numbers = start => n > 8000 ? '' : Array.from({ length: n }, (_, i) => start + i).join('\n');
+    const numbers = start => n > 8000 ? '' : Array.from({ length: n }, (_, j) => start + j).join('\n');
     const prefix = add ? '+' : remove ? '−' : ' ';
+    const checkbox = hunkSelection && (add || remove) && h('input', {
+      type: 'checkbox',
+      class: 'chunk-check',
+      checked: hunkSelection.selected.has(i),
+      'aria-label': (add ? '追加' : '削除') + '箇所（L' + startLine + '）を含める',
+      onchange: e => {
+        if (e.target.checked) hunkSelection.selected.add(i);
+        else hunkSelection.selected.delete(i);
+        hunkSelection.onChange();
+      }
+    });
     const reviewBtn = onReview && (add || remove) && tool('この箇所にレビューコメントを添えて引用', 'quote',
       () => onReview({ line: startLine, kind: part.kind, text: part.text }), 'tool chunk-review');
     lines.append(h('div', 'chunk ' + part.kind,
       h('pre', 'numbers', add ? '' : numbers(old)), h('pre', 'numbers', remove ? '' : numbers(next)),
       h('pre', 'signs', (prefix + '\n').repeat(n)), h('pre', '', part.text),
-      reviewBtn,
+      checkbox, reviewBtn,
       !part.text.endsWith('\n') && h('small', '', '末尾に改行なし')));
     if (!add) old += n;
     if (!remove) next += n;
@@ -285,13 +297,30 @@ export async function changesPanel(ctx, s, draw) {
       const snippet = `${diff.path}:L${line} (${kind === 'add' ? '追加' : '削除'})\n${text.trim().slice(0, 600)}\nレビューコメント: ${comment}`;
       ctx.cite({ messageId: null, label: base(diff.path) + ':L' + line, text: snippet });
     } : null;
-    const { lines, added, removed, controls } = diffView(diff.parts, onReview);
+    const changeIndices = diff.parts.map((p, idx) => (p.kind === 'add' || p.kind === 'remove' ? idx : -1)).filter(idx => idx >= 0);
+    const canPartial = diff.status === 'pending' && changeIndices.length > 1;
+    const selectedSet = canPartial ? new Set(changeIndices) : null;
+    let partialBtn;
+    const syncPartialBtn = () => {
+      if (!partialBtn || !selectedSet) return;
+      const all = selectedSet.size === changeIndices.length;
+      partialBtn.textContent = all ? '反映する' : '選択箇所を反映 (' + selectedSet.size + '/' + changeIndices.length + ')';
+      partialBtn.disabled = disabled || selectedSet.size === 0;
+    };
+    const { lines, added, removed, controls } = diffView(diff.parts, onReview,
+      canPartial ? { selected: selectedSet, onChange: syncPartialBtn } : null);
     async function decide(op) {
+      if (op === 'approve' && selectedSet && selectedSet.size < changeIndices.length) {
+        await ctx.action('approveHunks', { change: diff.id, indices: [...selectedSet] });
+        draw(true);
+        return;
+      }
       await ctx.action(op, { change: diff.id });
       notify(({ approve: 'ファイルに反映しました', reject: '変更案を却下しました', undo: '反映前の内容に戻しました' })[op]);
       draw(true);
     }
     const disabled = thread.archived || !!thread.running;
+    partialBtn = diff.status === 'pending' && button('反映する', 'check', () => decide('approve'), 'btn primary', { disabled });
     return h('div', 'file-page',
       h('div', 'subnav', tool('変更一覧に戻る', 'back', () => { s.change = s.gitPath = null; draw(); }),
         h('b', { title: diff.path }, base(diff.path)), h('span', 'push'), h('span', 'positive', '+' + added),
@@ -308,8 +337,7 @@ export async function changesPanel(ctx, s, draw) {
         .filter(part => part.kind !== 'same').map(part => part.text.replace(/^/gm, part.kind === 'add' ? '+ ' : '- ')).join('\n'),
       'この差分の影響と、追加すべきテストを検討してください。'), 'text-btn', { disabled: thread.archived }),
         h('span', 'push'),
-        diff.status === 'pending' && [button('却下', 'close', () => decide('reject'), 'btn', { disabled }),
-          button('反映する', 'check', () => decide('approve'), 'btn primary', { disabled })],
+        diff.status === 'pending' && [button('却下', 'close', () => decide('reject'), 'btn', { disabled }), partialBtn],
         diff.status === 'applied' && !diff.created && button('反映を戻す', 'restore', () => decide('undo'), 'btn', { disabled })));
   }
   const git = await ctx.query('git');
