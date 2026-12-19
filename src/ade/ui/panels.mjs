@@ -363,7 +363,11 @@ export async function analysisPanel(ctx, s, draw) {
   const starters = (ctx.info().pipelines ?? []).filter(p => p.targetTab !== 'studio' || ctx.info().studio.enabled);
   function runPipeline(p) {
     if (p.targetTab === 'reviews') return ctx.open('changes', { reviews: true });
-    if (p.prompt === '/doctor') return ctx.sendLocal('/doctor');
+    if (p.prompt === '/doctor' || p.prompt === '/git') {
+      ctx.sendLocal(p.prompt);
+      if (p.targetTab === 'terminal') ctx.open('terminal');
+      return;
+    }
     if (p.prompt) ctx.fill(p.prompt);
     ctx.open(p.targetTab);
   }

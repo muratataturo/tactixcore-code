@@ -30,6 +30,7 @@ function toggleBroadcast() {
 }
 
 let info, state, panel, compose, online = true, switching, pending = false;
+let previousThreadId = null, lastGitSyncAt = Date.now();
 let archive = false, drawer = false, collapsed = localStorage.getItem('ade.sidebar') === 'closed';
 let threadGroup = 'all', threadQuery = '';
 let view = 'chat', panelHidden = localStorage.getItem('ade.panel') === 'closed';
@@ -186,9 +187,11 @@ async function switchTo(id, internal = false, viewState) {
   // Sidebar navigation can still queue a comparison against the new thread.
   $('shell').setAttribute('aria-busy', 'true');
   $('panes').inert = $('top').inert = true;
+  const prevId = state?.thread?.id;
   switching = api('state', { id, git: true });
   try {
     state = await switching;
+    if (prevId && prevId !== thread().id) previousThreadId = prevId;
     if (viewState) Object.assign(panel.current(), viewState);
     if (panel.current().library) await panel.checkStudio().catch(() => {});
     archive = thread().archived;
@@ -337,18 +340,37 @@ async function stop(runId) {
   await query('stop', { runId });
   notify('停止をリクエストしました');
 }
+async function switchToPrevious() {
+  if (!previousThreadId || !state.threads.some(t => t.id === previousThreadId)) {
+    return notify('直前に開いたスレッドはありません。', true);
+  }
+  await switchTo(previousThreadId);
+}
 async function removeWorktreeDialog() {
   const t = thread();
   if (!t.branch) return;
   const infoWt = await query('worktreeInspect');
+  const nested = infoWt.nestedWorktrees ?? [];
+  const dirtyTotal = infoWt.dirtyTotal ?? infoWt.dirty.length;
+  const ignoredTotal = infoWt.ignoredTotal ?? infoWt.ignored.length;
+  if (nested.length > 0) {
+    modal('作業ツリーを削除できません', h('div', 'dialog-body',
+      h('div', 'callout danger',
+        h('b', '', '内部に別の Git 作業ツリーが存在します（' + nested.length + ' 件）：'),
+        h('pre', 'raw', nested.slice(0, 10).join('\n'))),
+      h('p', 'muted', 'データ損失を防ぐため、内側の作業ツリーを先に整理してから削除してください。')));
+    return;
+  }
   const details = [
     h('p', '', 'ブランチ: ', h('code', '', infoWt.branch)),
-    infoWt.dirty.length > 0 && h('div', 'callout',
-      h('b', '', '未コミットの変更が ' + infoWt.dirty.length + ' 件あります：'),
-      h('pre', 'raw', infoWt.dirty.slice(0, 10).map(d => d.code + ' ' + d.path).join('\n'))),
-    infoWt.ignored.length > 0 && h('div', 'callout',
-      h('b', '', 'Git 管理外のローカルファイル（.env 等）が ' + infoWt.ignored.length + ' 件削除されます：'),
-      h('pre', 'raw', infoWt.ignored.slice(0, 10).join('\n'))),
+    dirtyTotal > 0 && h('div', 'callout',
+      h('b', '', '未コミットの変更が ' + dirtyTotal + ' 件あります：'),
+      h('pre', 'raw', infoWt.dirty.slice(0, 10).map(d => d.code + ' ' + d.path).join('\n')
+        + (dirtyTotal > 10 ? '\n…ほか ' + (dirtyTotal - 10) + ' 件' : ''))),
+    ignoredTotal > 0 && h('div', 'callout',
+      h('b', '', 'Git 管理外のローカルファイル（.env 等）が ' + ignoredTotal + ' 件削除されます：'),
+      h('pre', 'raw', infoWt.ignored.slice(0, 10).join('\n')
+        + (ignoredTotal > 10 ? '\n…ほか ' + (ignoredTotal - 10) + ' 件' : ''))),
     h('p', 'muted', '削除しても会話履歴はこのスレッドに残ります。')
   ];
   const yes = await ask({
@@ -480,6 +502,7 @@ function shortcutsDialog() {
     [mod + ' + K', 'クイックアクセス（スレッド・操作を検索）'],
     [apple ? '⌥ + N' : 'Alt + N', '新しいスレッドを作成'],
     [mod + ' + Shift + F', 'スレッド内のメッセージを検索'],
+    ['Ctrl + `', '直前のスレッドと交互に切り替え'],
     [localStorage.getItem('ade.sendKey') === 'mod-enter' ? mod + ' + Enter' : 'Enter', 'メッセージを送信（実行中はキューへ追加）'],
     ['1 〜 9', '選択ダイアログで項目を即選択'],
     ['?', 'このキーボードショートカット一覧を表示']
@@ -547,6 +570,7 @@ function palette() {
     ['テストを実行', 'play', tests], ['実行ログ', 'terminal', logDialog],
     ['スレッドを比較', 'split', compare],
     ['スレッド内を検索', 'search', openFindBar],
+    ['直前のスレッドに切り替え', 'back', switchToPrevious],
     ['チェックリストにタスクを追加', 'check', addTaskDialog],
     ['キーボードショートカット一覧', 'info', shortcutsDialog],
     ['最後の自分の発言へ移動', 'up', jumpToLastUser],
@@ -877,6 +901,7 @@ function setup() {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFindBar(); }
     if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); shortcutsDialog(); }
+    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')) { e.preventDefault(); switchToPrevious().catch(showError); }
     if (e.altKey && (e.code === 'KeyN' || e.key === 'n')) { e.preventDefault(); newDialog(); }
     if (e.key === 'Escape' && (drawer || narrow.matches)) chat();
   });
@@ -887,6 +912,12 @@ function setup() {
   };
   window.addEventListener('beforeunload', e => {
     if (compose.dirty() || panel.dirty()) { e.preventDefault(); e.returnValue = ''; }
+  });
+  // Reconcile Git/worktree state when returning to the window, throttled to once per 60s (orca #63808).
+  window.addEventListener('focus', () => {
+    if (switching || pending || Date.now() - lastGitSyncAt < 60_000) return;
+    lastGitSyncAt = Date.now();
+    void refresh(thread().id, true).catch(() => {});
   });
   setInterval(() => {
     if ($('timer') && thread().running) $('timer').textContent = duration(Date.now() - thread().running.at);

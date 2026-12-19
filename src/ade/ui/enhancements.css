@@ -350,3 +350,11 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 .task-row input[type="checkbox"] { width: auto; flex: none; }
 .task-row .task-text { flex: 1 1 auto; min-width: 0; }
 .task-row.done .task-text { text-decoration: line-through; color: var(--muted); }
+
+/* Inline pasted secret warning chip (t3code #57906) */
+.chip.secret-warn {
+  background: var(--danger);
+  color: var(--negative);
+  border: 1px solid color-mix(in srgb, var(--negative) 40%, transparent);
+  font-weight: 560;
+}
