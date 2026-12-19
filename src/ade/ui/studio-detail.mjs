@@ -2,7 +2,7 @@ import { $, h, button, ask, modal, notify, select } from './render.mjs';
 import { icon } from './icons.mjs';
 
 function clock(seconds) {
-  if (seconds === null) return '—';
+  if (!Number.isFinite(seconds)) return '—';
   return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 }
 function size(bytes) {
@@ -33,6 +33,10 @@ function reviewVideo(ctx, team, game, video, events, chosen) {
     current = event;
     if (!event) return;
     if (player.readyState >= 1) {
+      if (!Number.isFinite(player.duration)) {
+        note.textContent = '映像の長さを確認しています…';
+        return;
+      }
       if (event.start >= player.duration) {
         note.textContent = 'この注釈は映像の長さを超えています。';
         return;
