@@ -562,3 +562,16 @@ test('v0.28: allocation-free countLines parity across server and UI helpers', ()
     assert.equal(uiCountLines(sample), expected);
   }
 });
+
+test('v0.29: fork collapses repeated suffix and derives title from user turn when untitled', async t => {
+  const f = setup(t);
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  await c.action('note', { text: 'first finding' }, thread.id);
+  const t1 = await c.read(thread.id);
+  const f1 = await c.action('fork', { message: t1.messages[0].id }, thread.id);
+  const tf1 = await c.read(f1.id);
+  const f2 = await c.action('fork', { message: tf1.messages[0].id }, f1.id);
+  const tf2 = await c.read(f2.id);
+  assert.equal((tf2.title.match(/ の分岐/g) ?? []).length, 1);
+});

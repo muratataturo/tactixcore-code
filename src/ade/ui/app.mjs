@@ -704,8 +704,8 @@ function renderTasks() {
   if (!host) return;
   const tasks = thread().tasks ?? [];
   if (!tasks.length) {
-    host.hidden = true;
-    host.replaceChildren();
+    if (!host.hidden) host.hidden = true;
+    if (host.childNodes.length) host.replaceChildren();
     return;
   }
   host.hidden = false;
@@ -732,18 +732,26 @@ function renderLineage() {
   const bar = $('lineage');
   if (!bar) return;
   const t = thread();
-  const byId = new Map(state.threads.map(item => [item.id, item]));
-  const ancestors = [];
-  let cur = t.source ? byId.get(t.source) : null;
-  const seen = new Set([t.id]);
-  while (cur && !seen.has(cur.id) && ancestors.length < 4) {
-    seen.add(cur.id);
-    ancestors.unshift(cur);
-    cur = cur.source ? byId.get(cur.source) : null;
+  const hasSource = !!t.source && t.source !== t.id;
+  const children = state.threads.filter(item => item.source === t.id && item.id !== t.id && !item.archived);
+  if (!hasSource && !children.length) {
+    if (!bar.hidden) bar.hidden = true;
+    if (bar.childNodes.length) bar.replaceChildren();
+    return;
   }
-  const children = state.threads.filter(item => item.source === t.id && !item.archived);
+  const ancestors = [];
+  if (hasSource) {
+    const byId = new Map(state.threads.map(item => [item.id, item]));
+    let cur = byId.get(t.source);
+    const seen = new Set([t.id]);
+    while (cur && !seen.has(cur.id) && ancestors.length < 4) {
+      seen.add(cur.id);
+      ancestors.unshift(cur);
+      cur = cur.source ? byId.get(cur.source) : null;
+    }
+  }
   if (!ancestors.length && !children.length) {
-    if (t.source && t.sourceTitle) {
+    if (hasSource && t.sourceTitle) {
       bar.hidden = false;
       bar.className = 'lineage-strip';
       bar.replaceChildren(
@@ -754,8 +762,8 @@ function renderLineage() {
       );
       return;
     }
-    bar.hidden = true;
-    bar.replaceChildren();
+    if (!bar.hidden) bar.hidden = true;
+    if (bar.childNodes.length) bar.replaceChildren();
     return;
   }
   bar.hidden = false;
@@ -782,7 +790,10 @@ function renderBgWork() {
   const host = $('bg-work');
   if (!host) return;
   const active = state.threads.filter(item => item.running);
-  if (!active.length) { host.replaceChildren(); return; }
+  if (!active.length) {
+    if (host.childNodes.length) host.replaceChildren();
+    return;
+  }
   const wasOpen = host.querySelector('details')?.open ?? false;
   const details = h('details', { class: 'inline-bg-work', open: wasOpen ? '' : null },
     h('summary', '', h('span', 'spinner'), h('b', '', active.length + ' 件のバックグラウンド処理が進行中'),
