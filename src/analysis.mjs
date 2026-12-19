@@ -335,7 +335,92 @@ function planOpponentScouting(options) {
   };
 }
 
+const ALLOWED_VERTEX_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'];
+const ALLOWED_THINKING_LEVELS = ['low', 'medium', 'high'];
+const ALLOWED_PREPROCESS_MODES = ['horizon', 'proxy'];
+
+function planVertexReview(skill, options) {
+  const mode = skill === 'opponent-scouting-gameplan' ? 'opponent' : 'own';
+  if (options.allowVertexMedia !== true) {
+    throw new Error('Pass --allow-vertex-media to authorize sending match clips to Vertex AI');
+  }
+  const root = realpathSync(options.playground);
+  const team = id(options.team);
+  const opponentId = mode === 'opponent' ? id(options.opponent) : undefined;
+  const model = options.model ?? 'gemini-4-neon';
+  if (!ALLOWED_VERTEX_MODELS.includes(model)) {
+    throw new Error(`Unsupported Vertex model: ${model}`);
+  }
+  const thinkingLevel = options.thinkingLevel ?? 'low';
+  if (!ALLOWED_THINKING_LEVELS.includes(thinkingLevel)) {
+    throw new Error(`Unsupported thinking level: ${thinkingLevel}`);
+  }
+  const preprocessMode = options.preprocessMode ?? 'horizon';
+  if (!ALLOWED_PREPROCESS_MODES.includes(preprocessMode)) {
+    throw new Error(`Unsupported preprocess mode: ${preprocessMode}`);
+  }
+  const videoRaw = options.videos?.[0] ?? options.video;
+  const source = label(videoRaw, 4096);
+  const video = /^[a-z][a-z0-9+.-]*:\/\//i.test(source) ? supportedReviewUrl(source) : realpathSync(resolve(source));
+  const game = options.game ? id(options.game) : ('match-' + randomUUID());
+  const projectRaw = options.vertexProject ?? options.env?.GOOGLE_CLOUD_PROJECT;
+  if (!projectRaw) {
+    throw new Error('Pass --vertex-project or set GOOGLE_CLOUD_PROJECT when using --runner vertex');
+  }
+  const project = label(projectRaw, 120);
+  const location = label(options.vertexLocation ?? options.env?.GOOGLE_CLOUD_LOCATION ?? 'global', 60);
+  const engine = fileURLToPath(new URL('../runtime/vertex-review/', import.meta.url));
+  const entrypoint = inside(engine, 'scripts/vertex_review.py', 'file');
+  const pythonCandidates = [
+    join(root, 'dataset_collector/ownteam_analysis_adk/.venv/bin/python'),
+    join(root, 'dataset_collector/opponent_analysis_adk/.venv/bin/python'),
+    'python3'
+  ];
+  const python = pythonCandidates.find(p => p === 'python3' || (() => { try { accessSync(p, constants.X_OK); return statSync(p).isFile(); } catch { return false; } })());
+  const reportFamily = mode === 'opponent' ? 'opponent-scouting-gameplan' : 'own-team-match-review';
+  const reportParent = join(root, 'temp', 'artifacts', 'runs', reportFamily);
+  const output = ':native-output:';
+  const args = [
+    entrypoint,
+    '--mode', mode,
+    '--team-id', team,
+    '--team-name', label(options.teamName ?? team),
+    '--own-kit', label(options.ownKit ?? '自チームのユニフォーム指定なし'),
+    '--opponent-name', label(options.opponentName ?? opponentId ?? '対戦相手'),
+    '--opponent-kit', label(options.opponentKit ?? '相手チームのユニフォーム指定なし'),
+    '--game-id', game,
+    '--input', video,
+    '--model', model,
+    '--thinking-level', thinkingLevel,
+    '--vertex-project', project,
+    '--vertex-location', location,
+    '--allow-vertex-media',
+    '--run-dir', output
+  ];
+  if (options.vertexAccount) args.push('--vertex-account', label(options.vertexAccount, 120));
+  if (options.clipsDir) args.push('--clips-dir', inside(root, options.clipsDir, 'dir'));
+  if (options.clipsSpec) args.push('--clips-spec', inside(root, options.clipsSpec, 'file'));
+  if (options.baseBundle) args.push('--base-bundle', inside(root, options.baseBundle, 'dir'));
+  args.push('--preprocess-mode', preprocessMode);
+  if (options.horizonCrop) args.push('--horizon-crop', label(options.horizonCrop, 60));
+  if (options.matchVideo) args.push('--match-video', realpathSync(resolve(options.matchVideo)));
+  if (options.auditConcurrency) args.push('--audit-concurrency', String(Math.max(1, Math.min(8, Number(options.auditConcurrency) || 4))));
+  const manifestSha256 = createHash('sha256').update(JSON.stringify({
+    schema: 'vertex-review-plan/v2', skill, mode, team, opponentId, game, video, model, thinkingLevel, preprocessMode, project, location
+  })).digest('hex');
+  return {
+    skill: mode === 'opponent' ? 'opponent-scouting-gameplan' : 'soccer-ownteam',
+    team, opponent: opponentId, game, gameIds: [game], runId: randomUUID(), root, engine, python,
+    runner: 'vertex', reportParent, coverage: `vertex-${model}-${thinkingLevel}`,
+    args, artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
+    manifestSha256, engineEntrypointSha256: fileSha256(entrypoint)
+  };
+}
+
 export function planAnalysis(skill, options) {
+  if (options.runner === 'vertex' && ['soccer-ownteam', 'opponent-scouting-gameplan'].includes(skill)) {
+    return planVertexReview(skill, options);
+  }
   if ((options.opponent !== undefined && !['soccer-opponent', 'opponent-scouting-gameplan'].includes(skill))
     || (options.player !== undefined && skill !== 'soccer-player')) {
     throw new Error('The selected analysis skill does not accept this opponent or player scope');
@@ -454,9 +539,9 @@ export function planAnalysis(skill, options) {
 
 function startEngine(plan, env, traceparent, signal) {
   const allowed = ['PATH', 'HOME', 'LANG', 'TMPDIR'];
-  if (!plan.runner) {
+  if (!plan.runner || plan.runner === 'vertex') {
     allowed.push('CLOUDSDK_CONFIG', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT',
-      'GOOGLE_CLOUD_LOCATION', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'YOUTUBE_API_KEY');
+      'GOOGLE_CLOUD_LOCATION', ...(plan.runner ? [] : ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'YOUTUBE_API_KEY']));
   }
   const engineEnv = {};
   for (let i = 0; i < allowed.length; i++) {
@@ -568,6 +653,7 @@ export async function executeAnalysis(plan, {
       report: reportName, report_sha256: await artifactDigest(plan.output, reportName),
       evidence: evidenceName, evidence_sha256: await artifactDigest(plan.output, evidenceName),
       unverified: plan.runner === 'antigravity' ? ['Tactical interpretations need coach verification']
+        : plan.runner === 'vertex' ? ['Tactical interpretations and clip counts need coach verification; 3D/Tactical Lab require separate local calibration pipeline']
         : plan.skill === 'soccer-player' ? ['Engine-selected track identity needs coach verification'] : []
     };
     const { bytes, manifest, runHash } = encodeReport(result);

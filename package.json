@@ -25,6 +25,7 @@
     "runtime/own-team-match-review/templates/*.html",
     "runtime/opponent-scouting-gameplan/scripts/*.py",
     "runtime/opponent-scouting-gameplan/templates/*.html",
+    "runtime/vertex-review/scripts/*.py",
     "docs/analysis-inputs.md",
     "docs/opponent-scouting-gameplan.md",
     "docs/own-team-antigravity.md",
