@@ -12,6 +12,7 @@ const assets = new Map([
   ['/pitch.mjs', 'pitch.mjs'], ['/inspector.mjs', 'inspector.mjs'],
   ['/media.mjs', 'media.mjs'], ['/compare.mjs', 'compare.mjs'],
   ['/studio.mjs', 'studio.mjs'], ['/studio-detail.mjs', 'studio-detail.mjs'], ['/studio.css', 'studio.css'],
+  ['/enhancements.css', 'enhancements.css'], ['/annotate.mjs', 'annotate.mjs'],
   ['/source.mjs', 'source.mjs'],
   ['/timeline.mjs', 'timeline.mjs'], ['/composer.mjs', 'composer.mjs'],
   ['/work.css', 'work.css'], ['/layout.css', 'layout.css'],

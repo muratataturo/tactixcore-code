@@ -1,4 +1,5 @@
 import { h, button, tool, ask, notify } from './render.mjs';
+import { openAnnotator } from './annotate.mjs';
 
 export function releaseVideo(state) {
   const film = state.video;
@@ -76,6 +77,11 @@ export function videoControls(ctx, state, shot, draw) {
     player, h('div', 'actions',
       shot && button(time === undefined ? shot.minute + '分付近へ' : clock(time) + ' へ', 'clock', jump, 'text-btn'),
       shot && button('時刻を記録', 'pin', record, 'text-btn', { disabled: t.archived }),
+      button('フレームに注釈', 'draw', () => openAnnotator(ctx, {
+        source: player,
+        title: '映像フレームに注釈を描く',
+        caption: (shot ? shot.minute + '分 ' + shot.player + ' ／ ' : '') + '映像 ' + clock(player.currentTime || 0)
+      }), 'text-btn', { disabled: t.archived }),
       marks.size > 0 && button('JSON を作成', 'file', propose, 'btn compact', { disabled: t.archived || !!t.running })),
     h('small', '', '時刻未設定の場面は試合開始からの目安です。記録した時刻は JSON の変更案にして保存できます。'));
 }

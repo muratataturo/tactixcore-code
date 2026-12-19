@@ -1,5 +1,6 @@
 import { svg } from './icons.mjs';
 import { videoControls } from './media.mjs';
+import { openAnnotator } from './annotate.mjs';
 import { h, button, tool, empty, select } from './render.mjs';
 
 const resultNames = { goal: 'ゴール', saved: 'セーブ', off: '枠外', blocked: 'ブロック' };
@@ -129,10 +130,16 @@ export function pitchPanel(ctx, state, draw) {
     'aria-label': playerLabel(s), 'aria-pressed': s === current, onclick: () => focus(s.id) },
   h('span', 'minute', s.minute + '′'), h('span', 'player', s.player),
   h('span', 'outcome ' + s.result, resultNames[s.result]), h('span', 'xg', s.xg.toFixed(2))));
+  const courtEl = state.curve ? curve(shown, current, focus, state.half) : map(shown, current, focus, state.zoom);
   return h('div', 'pitch-content',
     h('div', 'line-title', h('h2', '', state.curve ? '累積 xG' : 'シュートマップ'), match.sample && h('span', 'badge', 'サンプル'),
       h('span', 'push'), button(state.curve ? 'ピッチに戻す' : 'xG 推移', state.curve ? 'pitch' : 'activity',
         () => { state.curve = !state.curve; state.zoom = false; draw(); }, 'text-btn'),
+      !state.curve && tool('ピッチに注釈を描く', 'draw', () => openAnnotator(ctx, {
+        source: courtEl,
+        title: 'ピッチ図に注釈を描く',
+        caption: match.team + ' vs ' + match.opponent + (current ? ' ・ ' + current.minute + '分 ' + current.player : '')
+      }), 'tool', { disabled: ctx.thread().archived }),
       !state.curve && tool(state.zoom ? 'ピッチ全体を表示' : '攻撃側を拡大', state.zoom ? 'shrink' : 'expand', () => { state.zoom = !state.zoom; draw(); })),
     h('div', 'teams', h('strong', '', match.team), h('span', '', 'vs'), match.opponent, h('span', 'push'),
       select('選手で絞り込む', [{ value: '', text: '全選手' }, ...players.map(name => ({ value: name, text: name }))],
@@ -141,7 +148,7 @@ export function pitchPanel(ctx, state, draw) {
       button(period, null, () => { state.half = i; state.focus = null; draw(); }, 'period', { 'aria-pressed': i === state.half }))),
     h('div', 'stats', metric('シュート', shots.length), metric('枠内', shots.filter(s => ['goal', 'saved'].includes(s.result)).length),
       metric('ゴール', shots.filter(s => s.result === 'goal').length), metric('合計 xG', shots.reduce((n, s) => n + s.xg, 0).toFixed(2))),
-    state.curve ? curve(shown, current, focus, state.half) : h('div', 'field', map(shown, current, focus, state.zoom)),
+    state.curve ? courtEl : h('div', 'field', courtEl),
     h('div', 'legend', h('span', 'gold', 'ゴール'), !state.curve && [h('span', 'mint', 'セーブ'), h('span', 'ring', 'その他')],
       h('small', 'push', state.curve ? 'シュートごとに加算' : state.zoom ? '攻撃側の位置のみ' : '円の大きさは xG')),
     current ? h('div', 'selection', h('strong', 'minute', current.minute + '′'),

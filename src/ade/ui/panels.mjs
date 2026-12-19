@@ -306,8 +306,26 @@ export async function analysisPanel(ctx, s, draw) {
     if (form.skill === 'soccer-player') control('player', '選手 ID', 'player-10');
   }
   const runs = ctx.thread().messages.filter(m => m.report).reverse();
+  const starters = (ctx.info().pipelines ?? []).filter(p => p.targetTab !== 'studio' || ctx.info().studio.enabled);
+  function runPipeline(p) {
+    if (p.targetTab === 'reviews') return ctx.open('changes', { reviews: true });
+    if (p.prompt === '/doctor') return ctx.sendLocal('/doctor');
+    if (p.prompt) ctx.fill(p.prompt);
+    ctx.open(p.targetTab);
+  }
   return h('div', 'pane-content', heading('試合分析', tool('環境を再確認', 'refresh', () => draw())),
     h('div', 'crumb', icon('folder'), ctx.info().playground, h('span', 'push'), h('span', 'badge', diagnosis.skills.filter(r => !r.missing.length).length + ' / 5 準備済み')),
+    starters.length > 0 && [
+      h('div', 'section-heading', icon('workflow', 14), 'スターターパイプライン'),
+      ...starters.map(p => h('div', 'pipeline-card',
+        h('div', 'line-title', h('b', '', p.name), h('span', 'push'),
+          button('開始', 'play', () => runPipeline(p), 'btn compact', { disabled: ctx.thread().archived || !!ctx.thread().running })),
+        h('small', 'muted', p.summary),
+        h('div', 'pipeline-steps', p.steps.map((st, idx) => [
+          h('span', 'pipeline-step', (idx + 1) + '. ' + st),
+          idx < p.steps.length - 1 && icon('right', 11)
+        ]))))
+    ],
     s.studioPlan && h('div', 'callout', 'dev のチーム・試合 ID を入力しました。ローカルの台帳や監査済み素材は別途指定し、実行前に対象を確認してください。'),
     ctx.info().offline && h('div', 'callout', 'オフラインでは環境と計画を確認できます。分析エンジンは起動しません。'),
     diagnosis.skills.map(r => {

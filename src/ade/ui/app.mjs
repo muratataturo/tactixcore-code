@@ -15,6 +15,15 @@ const compact = matchMedia('(max-width: 1080px)');
 const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const theme = () => document.documentElement.dataset.theme;
 document.documentElement.dataset.theme = localStorage.getItem('ade.theme') === 'dark' ? 'dark' : 'light';
+const broadcast = () => document.documentElement.dataset.broadcast === 'on';
+document.documentElement.dataset.broadcast = localStorage.getItem('ade.broadcast') === 'on' ? 'on' : 'off';
+function toggleBroadcast() {
+  const next = !broadcast();
+  document.documentElement.dataset.broadcast = next ? 'on' : 'off';
+  localStorage.setItem('ade.broadcast', next ? 'on' : 'off');
+  notify(next ? '画面共有マスクを ON にしました（チーム名・選手名・パス・費用を伏せます）' : '画面共有マスクを OFF にしました');
+  if (state) render();
+}
 
 let info, state, panel, compose, online = true, switching, pending = false;
 let archive = false, drawer = false, collapsed = localStorage.getItem('ade.sidebar') === 'closed';
@@ -25,6 +34,17 @@ const ctx = {
   open: (...args) => panel.open(...args),
   fill: value => compose.fill(value), attach: file => compose.attach(file), models: () => compose.modelDialog(),
   quote: (text, intent) => compose.quote(text, intent),
+  cite: entry => compose.cite(entry),
+  jumpToMessage: id => {
+    if (!id) return;
+    chat();
+    const target = $('messages').querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
+    if (!target) return notify('元のメッセージが見つかりませんでした。', true);
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.remove('cite-flash');
+    void target.offsetWidth;
+    target.classList.add('cite-flash');
+  },
   startStudio: async (ticket, library) => {
     if (pending || switching) fail('前の操作の完了をお待ちください。');
     pending = true;
@@ -82,7 +102,8 @@ async function refresh(id, git = false, end = false) {
     state.cursor = next.cursor;
     state.threads = next.threads;
     thread().running = next.running;
-    renderThreads(); renderStatus();
+    thread().queue = next.queue ?? [];
+    renderThreads(); renderLineage(); renderBgWork(); renderStatus(); compose.render();
     if (next.running) renderTimeline(false, true);
     if (panel.current().tab === 'compare') panel.draw(true);
     return;
@@ -206,8 +227,30 @@ function choice(label, detail, symbol, run, disabled = false) {
     h('div', '', h('b', 'truncate', label), detail && h('small', '', detail)), h('span', 'push'), icon('right', 14));
 }
 
+function handoffDialog(preselect, brief = '') {
+  const agents = info.agents ?? [];
+  const box = h('div', 'dialog-body');
+  const close = modal('外部コーディングエージェントへ引き継ぐ', box);
+  if (!agents.length) {
+    box.append(h('p', 'muted', 'この端末の PATH 上に Codex / Claude Code / OpenCode / Orca が見つかりませんでした。ADE 内の Pi（変更提案モード）で引き続き作業できます。'));
+    return;
+  }
+  const preferred = agents.find(a => a.id === preselect) ?? agents[0];
+  box.append(h('p', 'muted', '現在の作業フォルダ（worktree を含む）で別エージェントを起動するコマンドをコピーできます。分析の Pi とは別のエージェントを自動選択しています。'));
+  for (const agent of agents) {
+    const isPref = agent.id === preferred.id;
+    box.append(choice(agent.name + (isPref ? '（推奨）' : ''), agent.role, 'agent', async () => {
+      const res = await query('handoff', { agent: agent.id, brief });
+      close();
+      await copy(res.command);
+      notify(agent.name + ' の起動コマンドをコピーしました');
+    }));
+  }
+}
+
 function fork(m, develop = false) {
   const id = thread().id;
+  const external = info.agents?.[0];
   workspaceDialog(develop ? '開発スレッドへ引き継ぐ' : 'ここから分岐', async options => {
     if (thread().id !== id) return;
     const result = await action('fork', { message: m.id, ...options });
@@ -216,9 +259,10 @@ function fork(m, develop = false) {
       const note = m.report ? '分析の実行記録 ' + m.report.run_sha256 + '\n' + m.report.directory : m.text;
       compose.quote(note, 'この結果を再現するテストと、分析ロジックの改善案を作成してください。');
       if (!narrow.matches) panel.open('files');
+      if (external) notify('専用スレッドを作成しました。メニューから ' + external.name + ' へ引き継ぐこともできます。');
     }
   }, 'この発言までの会話を引き継ぎます。ファイルの状態は戻さず、未承認の変更案と実行権限はコピーしません。' +
-    (develop ? '依頼は下書きに入ります。内容を確認してから送信できます。' : ''));
+    (develop ? (external ? ' 作成後、Pi または ' + external.name + ' へ引き継げます。' : ' 依頼は下書きに入ります。内容を確認してから送信できます。') : ''));
 }
 
 async function tests() {
@@ -241,6 +285,30 @@ async function stop(runId) {
   await query('stop', { runId });
   notify('停止をリクエストしました');
 }
+async function removeWorktreeDialog() {
+  const t = thread();
+  if (!t.branch) return;
+  const infoWt = await query('worktreeInspect');
+  const details = [
+    h('p', '', 'ブランチ: ', h('code', '', infoWt.branch)),
+    infoWt.dirty.length > 0 && h('div', 'callout',
+      h('b', '', '未コミットの変更が ' + infoWt.dirty.length + ' 件あります：'),
+      h('pre', 'raw', infoWt.dirty.slice(0, 10).map(d => d.code + ' ' + d.path).join('\n'))),
+    infoWt.ignored.length > 0 && h('div', 'callout',
+      h('b', '', 'Git 管理外のローカルファイル（.env 等）が ' + infoWt.ignored.length + ' 件削除されます：'),
+      h('pre', 'raw', infoWt.ignored.slice(0, 10).join('\n'))),
+    h('p', 'muted', '削除しても会話履歴はこのスレッドに残ります。')
+  ];
+  const yes = await ask({
+    title: '専用作業ツリーを削除しますか？',
+    detail: details,
+    submit: '作業ツリーを削除'
+  });
+  if (yes && thread().id === t.id) {
+    await action('worktreeRemove', { confirm: true, deleteBranch: false });
+    notify('作業ツリーを削除しました');
+  }
+}
 function threadMenu() {
   const t = thread();
   const box = h('div', 'dialog-body');
@@ -254,6 +322,8 @@ function threadMenu() {
     if (t.messages.length) option('新しいスレッドに分岐', 'fork', () => fork(t.messages.at(-1)));
   }
   if (state.rootPath) option('作業フォルダのパスをコピー', 'folder', () => copy(state.rootPath));
+  if (info.agents?.length) option('外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title));
+  if (t.branch) option('専用作業ツリーを安全に削除', 'trash', removeWorktreeDialog, !!t.running);
   option('スレッドを比較', 'split', compare);
   option('会話を Markdown でコピー', 'copy', () => copy('# ' + t.title + '\n\n' +
     t.messages.map(m => '## ' + ({ user: 'あなた', assistant: 'TactixCore', system: '操作記録', note: 'メモ' })[m.role]
@@ -272,6 +342,11 @@ function settings() {
       localStorage.setItem('ade.theme', theme());
       settings();
     }),
+    choice(broadcast() ? '画面共有マスクを OFF にする' : '画面共有マスク（Broadcast Mode）を ON にする',
+      'チーム名・選手名・ローカルパス・費用・ウィンドウタイトルを伏せます。', broadcast() ? 'eyeOff' : 'eye', () => {
+        toggleBroadcast();
+        settings();
+      }),
     h('h3', '', 'Strategy Navigator'),
     info.studio.enabled ? choice('dev のチームを開く', 'Studio の認証でチーム・試合・注釈を読み取ります。', 'team', () => {
       $('dialog').close(); panel.open('studio');
@@ -300,7 +375,10 @@ function palette() {
     ['テストを実行', 'play', tests], ['実行ログ', 'terminal', logDialog],
     ['スレッドを比較', 'split', compare],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true })],
-    ['エージェントを選択', 'spark', ctx.models], ['設定', 'settings', settings],
+    ['エージェントを選択', 'spark', ctx.models],
+    ...(info.agents?.length ? [['外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title)]] : []),
+    [broadcast() ? '画面共有マスクを OFF' : '画面共有マスク（Broadcast Mode）を ON', broadcast() ? 'eyeOff' : 'eye', toggleBroadcast],
+    ['設定', 'settings', settings],
     ...state.threads.map(t => [[t.title, t.studioTeam, t.studioGame].filter(Boolean).join('　'), t.archived ? 'archive' : 'thread', () => switchTo(t.id)])
   ];
   let selected = 0;
@@ -332,18 +410,95 @@ function renderTop() {
     h('span', 'divider'), h('span', 'breadcrumb', info.project), h('span', 'slash', '/'),
     h('h1', { class: 'truncate', title: t.title }, t.title), h('span', 'push'),
     ...(t.running ? [h('span', 'running-pill', h('i', 'live'), '実行中')] : []),
+    broadcast()
+      ? button('共有マスク ON', 'eyeOff', toggleBroadcast, 'broadcast-pill')
+      : tool('画面共有マスク（Broadcast Mode）', 'eye', toggleBroadcast),
     tool('プロジェクトのテスト', 'play', tests, 'tool test-project', { disabled: !!t.running || t.archived }),
     tool('クイックアクセス', 'search', palette, 'tool mobile-tool'),
     tool(hidden ? '作業パネルを開く' : '作業パネルを閉じる', 'split', hidden ? showPanel : hidePanel, 'tool' + (hidden ? '' : ' active')),
     tool('スレッドの操作', 'more', threadMenu));
 }
 
+function renderLineage() {
+  const bar = $('lineage');
+  if (!bar) return;
+  const t = thread();
+  const byId = new Map(state.threads.map(item => [item.id, item]));
+  const ancestors = [];
+  let cur = t.source ? byId.get(t.source) : null;
+  const seen = new Set([t.id]);
+  while (cur && !seen.has(cur.id) && ancestors.length < 4) {
+    seen.add(cur.id);
+    ancestors.unshift(cur);
+    cur = cur.source ? byId.get(cur.source) : null;
+  }
+  const children = state.threads.filter(item => item.source === t.id && !item.archived);
+  if (!ancestors.length && !children.length) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  bar.hidden = false;
+  bar.className = 'lineage-strip';
+  const nodes = [h('span', 'muted', icon('fork', 13), ' 系統:')];
+  for (const a of ancestors) {
+    nodes.push(h('button', { type: 'button', class: 'lineage-node truncate', title: a.title, onclick: () => switchTo(a.id) },
+      icon(a.studioTeam ? 'team' : a.branch ? 'branch' : 'thread', 12), h('span', 'truncate', a.title)),
+    icon('right', 12));
+  }
+  nodes.push(h('span', 'lineage-node current truncate', icon(t.branch ? 'branch' : 'thread', 12), h('span', 'truncate', t.title)));
+  if (children.length) {
+    nodes.push(icon('right', 12));
+    for (const c of children.slice(0, 4)) {
+      nodes.push(h('button', { type: 'button', class: 'lineage-node truncate', title: c.title, onclick: () => switchTo(c.id) },
+        icon(c.branch ? 'branch' : 'thread', 12), h('span', 'truncate', c.title)));
+    }
+    if (children.length > 4) nodes.push(h('small', '', '+' + (children.length - 4)));
+  }
+  bar.replaceChildren(...nodes);
+}
+
+function renderBgWork() {
+  const host = $('bg-work');
+  if (!host) return;
+  const active = state.threads.filter(item => item.running);
+  if (!active.length) { host.replaceChildren(); return; }
+  const wasOpen = host.querySelector('details')?.open ?? false;
+  const details = h('details', { class: 'inline-bg-work', open: wasOpen ? '' : null },
+    h('summary', '', h('span', 'spinner'), h('b', '', active.length + ' 件のバックグラウンド処理が進行中'),
+      h('span', 'push'), h('small', '', 'インラインで詳細を確認'), icon('down', 13)),
+    h('div', 'inline-bg-rows', active.map(item => h('div', 'inline-bg-row',
+      icon(item.branch ? 'branch' : 'activity', 13),
+      h('span', 'truncate', item.title),
+      h('span', 'push'),
+      item.id !== thread().id
+        ? button('開く', 'right', () => switchTo(item.id), 'text-btn')
+        : h('small', '', '表示中')))));
+  host.replaceChildren(details);
+}
+
 function renderThreads() {
   const list = state.threads.filter(t => t.archived === archive);
+  const byId = new Map(list.map(t => [t.id, t]));
+  const childrenMap = new Map();
+  const roots = [];
+  for (const t of list) {
+    if (!t.pinned && t.source && byId.has(t.source)) {
+      const arr = childrenMap.get(t.source) ?? [];
+      arr.push(t);
+      childrenMap.set(t.source, arr);
+    } else roots.push(t);
+  }
+  const ordered = [];
+  const visit = (item, isChild) => {
+    ordered.push([item, isChild]);
+    for (const child of childrenMap.get(item.id) ?? []) visit(child, true);
+  };
+  for (const r of roots) visit(r, false);
   const tree = $('threads');
   tree.replaceChildren(h('div', 'section-heading', archive ? 'アーカイブ' : 'スレッド', h('span', 'count', list.length),
     h('span', 'push'), archive && button('戻る', 'back', () => { archive = false; renderThreads(); }, 'text-btn')),
-  ...list.map(t => h('button', { class: 'thread-item' + (t.id === thread().id ? ' current' : ''),
+  ...ordered.map(([t, isChild]) => h('button', { class: 'thread-item' + (t.id === thread().id ? ' current' : '') + (isChild ? ' child-thread' : ''),
     title: t.title, 'aria-current': t.id === thread().id ? 'page' : null, onclick: () => switchTo(t.id) },
   t.running ? h('span', 'spinner') : icon(t.pinned ? 'pin' : t.branch ? 'branch' : t.studioTeam ? 'team' : 'thread', 15),
   h('span', 'truncate', t.title, t.studioTeam && h('small', 'truncate', t.studioTeam + ' ／ ' + t.studioGame)),
@@ -367,7 +522,7 @@ function renderStatus() {
     h('span', 'push'),
     ...(usage.length ? [h('span', 'num', (total('input') + total('output')).toLocaleString()
       + (total('inputMissing') || total('outputMissing') ? '+ tokens' : ' tokens')),
-      h('span', 'num', total('costMissing') ? '費用未確定' : total('usd') > 0 && total('usd') < 0.0001
+      h('span', 'num status-cost', total('costMissing') ? '費用未確定' : total('usd') > 0 && total('usd') < 0.0001
         ? '<$0.0001' : '$' + total('usd').toFixed(4))] : []),
     h('span', 'status-version', 'v' + info.version));
 }
@@ -400,8 +555,8 @@ function renderTimeline(end, progress = false, reset = false) {
   if (near || end) timelineEl.scrollTop = timelineEl.scrollHeight;
 }
 function render(end = false, change = false) {
-  document.title = thread().title + ' · TactixCore Code';
-  renderThreads(); renderTop(); renderStatus(); compose.render();
+  document.title = broadcast() ? 'TactixCore Code（画面共有モード）' : thread().title + ' · TactixCore Code';
+  renderThreads(); renderTop(); renderLineage(); renderBgWork(); renderStatus(); compose.render();
   renderTimeline(end, false, change);
   if (change || panel.current().tab !== 'files' || panel.current().draft === undefined) panel.draw(!change);
   else panel.navigation();

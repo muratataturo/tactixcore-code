@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { setup } from '../test-support/ade.mjs';
+import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
+
+const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+test('local annotated notes validate PNG data URLs and stay isolated from Pi history', async t => {
+  const f = setup(t);
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  await c.action('note', { text: '64分 右SBの絞り遅れ', annotation: tinyPng }, thread.id);
+  const after = await c.read(thread.id);
+  const saved = after.messages.find(m => m.role === 'note');
+  assert.equal(saved.text, '64分 右SBの絞り遅れ');
+  assert.equal(saved.annotation, tinyPng);
+
+  await assert.rejects(
+    c.action('note', { text: 'bad', annotation: 'data:text/html,<script>alert(1)</script>' }, thread.id),
+    err => err.code === 'BAD_ANNOTATION'
+  );
+});
+
+test('change summaries report added and removed line counts for lean changed-files cards', async t => {
+  const f = setup(t);
+  writeFileSync(join(f.root, 'sample.mjs'), 'export const a = 1;\nexport const b = 2;\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  const file = await c.dispatch('file', { id: thread.id, path: 'sample.mjs' });
+  await c.action('draft', {
+    path: 'sample.mjs',
+    sha: file.sha,
+    text: 'export const a = 1;\nexport const b = 20;\nexport const c = 30;\n'
+  }, thread.id);
+  const after = await c.read(thread.id);
+  assert.equal(after.changes.length, 1);
+  assert.equal(after.changes[0].added, 2);
+  assert.equal(after.changes[0].removed, 1);
+});
+
+test('worktree inspect detects gitignored local files and removes worktree safely', async t => {
+  const f = setup(t);
+  writeFileSync(join(f.root, '.gitignore'), '.env.local\n');
+  writeFileSync(join(f.root, 'index.mjs'), 'export const ok = true;\n');
+  execFileSync('git', ['init', '-q'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: f.root });
+  execFileSync('git', ['add', '.gitignore', 'index.mjs'], { cwd: f.root });
+  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: f.root });
+
+  const c = f.start({ offline: true });
+  const { head } = await c.dispatch('main');
+  const { id } = await c.dispatch('create', { title: 'WT test', isolated: true, head });
+  const snap = await c.dispatch('state', { id, git: true });
+  assert.ok(snap.thread.branch.startsWith('ade/'));
+  writeFileSync(join(snap.rootPath, '.env.local'), 'SECRET_LOCAL=1\n');
+  writeFileSync(join(snap.rootPath, 'index.mjs'), 'export const ok = false;\n');
+
+  const inspected = await c.dispatch('worktreeInspect', { id });
+  assert.equal(inspected.exists, true);
+  assert.ok(inspected.ignored.includes('.env.local'));
+  assert.ok(inspected.dirty.some(d => d.path === 'index.mjs'));
+
+  await c.action('worktreeRemove', { confirm: true, deleteBranch: true }, id);
+  const after = await c.read(id);
+  assert.equal(after.branch, null);
+  assert.ok(after.messages.some(m => m.text.includes('専用作業ツリー')));
+});
+
+test('message queue supports add, reorder, remove and /compact compresses older messages', async t => {
+  const f = setup(t);
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+
+  const first = await c.dispatch('queueAdd', { id: thread.id, prompt: '/help', model: 'local', mode: 'ask' });
+  const second = await c.dispatch('queueAdd', { id: thread.id, prompt: '/files', model: 'local', mode: 'ask' });
+  let snap = await c.dispatch('state', { id: thread.id });
+  assert.deepEqual(snap.thread.queue.map(q => q.id), [first.id, second.id]);
+
+  await c.dispatch('queueReorder', { id: thread.id, itemId: second.id, toIndex: 0 });
+  snap = await c.dispatch('state', { id: thread.id });
+  assert.deepEqual(snap.thread.queue.map(q => q.id), [second.id, first.id]);
+
+  await c.dispatch('queueRemove', { id: thread.id, itemId: second.id });
+  snap = await c.dispatch('state', { id: thread.id });
+  assert.deepEqual(snap.thread.queue.map(q => q.id), [first.id]);
+
+  // Add enough notes to verify /compact compresses older history
+  for (let i = 1; i <= 7; i++) {
+    await c.action('note', { text: 'note-' + i }, thread.id);
+  }
+  await c.action('send', { prompt: '/compact', model: 'local', mode: 'ask' }, thread.id);
+  const compacted = await c.read(thread.id);
+  assert.ok(compacted.messages.some(m => m.kind === 'compact'));
+  assert.ok(compacted.messages.length < 7);
+});
+
+test('lineage exposes source in thread summaries, pipelines and @mention search work', async t => {
+  const f = setup(t);
+  writeFileSync(join(f.root, 'tactics.mjs'), 'export const press = true;\n');
+  const c = f.start({ offline: true });
+  const init = await c.dispatch('init');
+  assert.ok(Array.isArray(init.pipelines) && init.pipelines.length >= 3);
+
+  await c.action('note', { text: 'root finding' }, init.thread.id);
+  const parent = await c.read(init.thread.id);
+  const forked = await c.action('fork', { message: parent.messages[0].id }, parent.id);
+  const listSnap = await c.dispatch('state', { id: forked.id });
+  const childSummary = listSnap.threads.find(item => item.id === forked.id);
+  assert.equal(childSummary.source, parent.id);
+
+  const mentions = await c.dispatch('mention', { id: forked.id, query: 'tactics' });
+  assert.ok(mentions.items.some(i => i.path === 'tactics.mjs' && i.repo === null));
+});
+
+test('external agent detection respects offline mode and builds safe handoff commands', async t => {
+  const f = setup(t);
+  const binDir = join(f.base, 'fake-bin');
+  mkdirSync(binDir, { recursive: true });
+  const fakeCodex = join(binDir, 'codex');
+  writeFileSync(fakeCodex, '#!/bin/sh\nexit 0\n');
+  chmodSync(fakeCodex, 0o755);
+
+  assert.deepEqual(detectExternalAgents({ env: { PATH: binDir }, offline: true }), []);
+  const detected = detectExternalAgents({ env: { PATH: binDir }, offline: false, demo: false });
+  assert.equal(detected.length, 1);
+  assert.equal(detected[0].id, 'codex');
+
+  const cmd = handoffCommand('codex', "/tmp/my'dir", "fix 'bug'");
+  assert.match(cmd, /^cd '\/tmp\/my'\\''dir' && codex 'fix '\\''bug'\\'''$/);
+});

@@ -1,4 +1,4 @@
-import { h, button, tool, time, copy, markdown, duration, ask } from './render.mjs';
+import { h, button, tool, time, copy, markdown, duration, ask, modal, notify } from './render.mjs';
 import { icon } from './icons.mjs';
 
 function activity(steps = [], elapsed) {
@@ -30,12 +30,38 @@ function planDetails(ctx, m) {
     button(m.started ? '実行受付済み' : ctx.info().offline ? 'オフライン' : '分析を実行', 'play', run, 'btn primary', { disabled: !ready })));
 }
 
-function proposal(ctx, id) {
-  const c = ctx.thread().changes.find(change => change.id === id);
-  if (!c) return null;
-  const label = { pending: '差分を確認', applied: '反映済み', rejected: '却下済み', reverted: '取消済み' }[c.status];
-  return h('button', { class: 'proposal', onclick: () => ctx.open('changes', { change: id }) },
-    icon('diff'), h('span', 'truncate', c.path), h('span', 'push'), h('b', '', label), icon('right', 14));
+function changedFilesCard(ctx, ids = []) {
+  const items = ids.map(id => ctx.thread().changes.find(change => change.id === id)).filter(Boolean);
+  if (!items.length) return null;
+  const totalAdd = items.reduce((n, c) => n + (c.added ?? 0), 0);
+  const totalDel = items.reduce((n, c) => n + (c.removed ?? 0), 0);
+  const statusLabel = { pending: '確認待ち', applied: '反映済み', rejected: '却下', reverted: '取消' };
+  const row = c => {
+    const slash = c.path.lastIndexOf('/');
+    const name = slash >= 0 ? c.path.slice(slash + 1) : c.path;
+    const dir = slash >= 0 ? c.path.slice(0, slash) : '';
+    return h('button', { type: 'button', class: 'changed-row proposal', onclick: () => ctx.open('changes', { change: c.id }) },
+      icon('file', 14),
+      h('span', 'changed-name', name),
+      dir && h('span', 'changed-dir', dir),
+      h('span', 'changed-counts',
+        (c.added > 0 || !c.removed) && h('span', 'changed-add', '+' + (c.added ?? 0)),
+        c.removed > 0 && h('span', 'changed-del', '−' + c.removed)),
+      h('span', 'changed-state', statusLabel[c.status] ?? ''),
+      icon('right', 13));
+  };
+  return h('div', 'changed-card',
+    items.length > 1 && h('div', 'changed-head', icon('diff', 14), items.length + ' ファイルの変更案',
+      h('span', 'push'), h('span', 'changed-counts',
+        h('span', 'changed-add', '+' + totalAdd), h('span', 'changed-del', '−' + totalDel))),
+    items.map(row));
+}
+
+function citeSelection(ctx, m, container) {
+  const sel = window.getSelection();
+  const text = sel && container.contains(sel.anchorNode) ? sel.toString().trim() : '';
+  if (!text) return notify('引用したい文章をドラッグして選択してください。', true);
+  ctx.cite({ messageId: m.id, label: (m.model || '回答') + ' からの引用', text });
 }
 
 function messageView(ctx, m) {
@@ -46,20 +72,26 @@ function messageView(ctx, m) {
   if (m.role === 'user') {
     const [request, ...tail] = m.text.split('\n\n> ');
     const quote = tail.join('\n\n> ').replace(/^> /gm, '');
-    return h('div', 'user-turn',
+    return h('div', { class: 'user-turn', 'data-msg-id': m.id },
       h('div', 'bubble', m.studioSha && h('div', 'tagged', icon('team', 13), 'dev の試合集計を添付'),
         m.attachments?.map(f => h('div', 'tagged', icon('file', 13), f.path)), request,
         quote && h('details', 'quote', h('summary', '', '引用を表示　', quote.split('\n').length, '行'), h('pre', 'raw', quote))),
       h('div', 'meta', tool('入力欄に戻す', 'edit', () => ctx.fill(m.text)), follow, stamps));
   }
   if (m.role === 'note') {
-    return h('div', 'note', h('div', 'meta', icon('note'), 'メモ', stamps, h('span', 'push'), follow), h('div', 'verbatim', m.text));
+    return h('div', { class: 'note', 'data-msg-id': m.id },
+      h('div', 'meta', icon('note'), 'メモ', stamps, h('span', 'push'), follow),
+      h('div', 'verbatim', m.text),
+      m.annotation && h('div', 'note-annotation', h('img', {
+        src: m.annotation, alt: '注釈画像',
+        onclick: () => modal('注釈画像', h('div', 'dialog-body', h('img', { src: m.annotation, alt: '注釈画像', style: 'max-width:100%;height:auto;border-radius:8px;' })))
+      })));
   }
-  if (m.role === 'system') return h('div', '', h('div', 'journal' + (m.failed ? ' failure' : ''),
-    icon(m.failed ? 'info' : 'check'), h('span', '', m.text), stamps), m.proposals?.map(id => proposal(ctx, id)));
+  if (m.role === 'system') return h('div', { 'data-msg-id': m.id }, h('div', 'journal' + (m.failed ? ' failure' : ''),
+    icon(m.failed ? 'info' : 'check'), h('span', '', m.text), stamps), changedFilesCard(ctx, m.proposals));
   const showPitch = m.kind === 'shots' && m.matchHash === t.matchKey && t.match?.shots.some(shot => shot.id === m.focus);
   const refs = m.report;
-  return h('article', 'answer', h('div', 'author', h('img', { src: '/mark.svg', width: 24, height: 24, alt: '' }),
+  const article = h('article', { class: 'answer', 'data-msg-id': m.id }, h('div', 'author', h('img', { src: '/mark.svg', width: 24, height: 24, alt: '' }),
     h('b', '', 'TactixCore'), h('span', 'origin', m.model || 'ローカル'), stamps),
   m.kind === 'studio' && t.studio && h('div', 'sn-saved', h('b', '', t.studio.team),
     t.studio.games.map((name, i) => h('div', '', '試合 ' + (i + 1) + '　' + name)),
@@ -73,7 +105,7 @@ function messageView(ctx, m) {
     '検証結果を読み、修正箇所と再検証の手順を整理してください。'), 'text-btn'),
     m.check.kind === 'tests' && button('再実行', 'play', ctx.tests, 'text-btn', { disabled: t.archived || !!t.running }))),
   m.plan && planDetails(ctx, m),
-  m.proposals?.map(id => proposal(ctx, id)),
+  changedFilesCard(ctx, m.proposals),
   refs && h('div', 'result', h('div', 'meta', icon('shield'), '照合済み', h('code', '', refs.run_sha256.slice(0, 12)),
     tool('実行記録のハッシュをコピー', 'copy', () => copy(refs.run_sha256))),
     h('code', 'result-path', refs.directory),
@@ -87,11 +119,13 @@ function messageView(ctx, m) {
       ctx.open('changes', { change: ctx.thread().changes.at(-1).id });
     }, 'btn compact', { disabled: t.archived || !!t.running })],
   (showPitch || refs || m.kind === 'studio') && button('開発に引き継ぐ', 'branch', () => ctx.fork(m, true), 'btn compact'),
+  tool('選択箇所を引用', 'quote', () => citeSelection(ctx, m, article), 'tool', { onmousedown: e => e.preventDefault(), disabled: t.archived }),
   m.kind === 'diagnosis' && button('分析条件を設定', 'chart', () => ctx.open('analysis'), 'btn compact'),
   m.kind === 'git' && button('差分を開く', 'diff', () => ctx.open('changes'), 'btn compact'),
   m.kind === 'files' && button('ファイルを開く', 'folder', () => ctx.open('files'), 'btn compact'),
   follow, m.usage && h('span', 'tokens', m.usage.model && m.usage.model.replace('openai/', '') + ' ・ ',
     ((m.usage.input ?? 0) + (m.usage.output ?? 0)).toLocaleString() + ' tokens')));
+  return article;
 }
 
 function welcome(ctx) {

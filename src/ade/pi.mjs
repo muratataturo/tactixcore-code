@@ -12,8 +12,14 @@ const result = text => ({ content: [{ type: 'text', text }], details: {} });
 const path = Type.String({ minLength: 1, maxLength: 600 });
 const maxContext = 64000;
 
-function fileTools({ workspace, mode, signal, progress, propose, seen }) {
+function fileTools({ workspace, mode, signal, progress, propose, seen, consumeSteers }) {
   if (mode === 'ask') return [];
+  const withSteers = text => {
+    const notes = consumeSteers?.() ?? [];
+    if (!notes.length) return result(text);
+    progress('途中修正を反映', notes.length + '件');
+    return result(text + '\n\n[User steering update during turn — adjust without restarting]:\n' + notes.map(n => '- ' + n).join('\n'));
+  };
   const tools = [{
     name: 'workspace_list', label: 'ファイル一覧',
     description: 'List the current workspace directory. Pass a relative path or omit it for the root.',
@@ -22,7 +28,7 @@ function fileTools({ workspace, mode, signal, progress, propose, seen }) {
       signal.throwIfAborted();
       const entries = workspace.list(params.path === '.' ? '' : params.path);
       progress('ファイル一覧', params.path || '.');
-      return result(JSON.stringify(entries));
+      return withSteers(JSON.stringify(entries));
     }
   }, {
     name: 'workspace_read', label: 'ファイルを読む',
@@ -34,7 +40,7 @@ function fileTools({ workspace, mode, signal, progress, propose, seen }) {
       ensure(Buffer.byteLength(file.text) <= maxContext, 'TOO_LARGE', '64 KiB より小さなファイルを選んでください。');
       seen.set(file.path, file.sha);
       progress('読み込み', file.path);
-      return result(file.text);
+      return withSteers(file.text);
     }
   }];
   if (mode === 'propose') tools.push({
@@ -46,7 +52,7 @@ function fileTools({ workspace, mode, signal, progress, propose, seen }) {
       const draft = workspace.draft(params.path, params.content, seen.get(params.path) ?? null);
       propose(draft);
       progress('変更案', draft.path);
-      return result('Pending human approval. No file has been written.');
+      return withSteers('Pending human approval. No file has been written.');
     }
   });
   return tools;
