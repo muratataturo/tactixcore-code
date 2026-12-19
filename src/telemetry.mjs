@@ -38,6 +38,7 @@ export class Trace {
       end: (extra = {}, errorType) => {
         if (ended) return;
         ended = true;
+        if (this.spans.length >= 500) this.spans.shift();
         this.spans.push({
           traceId: this.traceId,
           spanId,
@@ -73,6 +74,7 @@ export class Trace {
         return false;
       }
       const text = await response.text();
+      if (text.length > 65536) return false;
       const rejected = text && JSON.parse(text).partialSuccess?.rejectedSpans;
       return !Number(rejected);
     } catch {
