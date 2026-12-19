@@ -231,3 +231,52 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   color: var(--strong);
   font-weight: 560;
 }
+
+/* Compact tabs so Studio + 5 tool tabs fit cleanly without horizontal overflow at 1081px */
+#tabs { gap: 1px; padding-inline: 6px; }
+#tabs .tab { padding: 0 5px; gap: 3px; font-size: 11.5px; }
+#tabs .tab .icon { width: 13px; height: 13px; }
+#tabs.with-studio .tab { padding: 0 4px; font-size: 11px; }
+#tabs .counter { padding: 0 4px; font-size: 10px; }
+
+/* Terminal tab */
+.term-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.term-form { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+.term-form input { flex: 1 1 auto; font-family: var(--mono); font-size: 12.5px; }
+.term-live { border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; background: var(--surface); margin-bottom: 10px; }
+.term-out { max-height: 220px; overflow: auto; background: var(--bg); border-radius: 6px; padding: 8px; margin-top: 6px; font-size: 12px; }
+
+/* Sidebar group pills & archive search */
+.sidebar-groups { display: flex; gap: 4px; padding: 0 12px 6px; }
+.group-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.group-pill:hover { background: var(--hover); color: var(--ink); }
+.group-pill.active { background: var(--wash); color: var(--strong); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+.sidebar-search { margin: 0 10px 6px; }
+
+/* Number key badge in choice dialogs (t3code #53321) */
+.choice-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* Usage breakdown table */
+.usage-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.usage-table th, .usage-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.usage-table td.num, .usage-table th.num { text-align: right; }

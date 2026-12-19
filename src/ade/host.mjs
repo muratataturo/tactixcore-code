@@ -16,6 +16,7 @@ import { detectExternalAgents, handoffCommand } from './agents.mjs';
 import { pipelines } from './pipelines.mjs';
 import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
+import { commandPresets, runTerminalCommand } from './terminal.mjs';
 
 function summarize(change) {
   const { before, after, ...summary } = change;
@@ -191,7 +192,7 @@ export function createHost(options) {
     const view = { id: randomUUID(), at: Date.now(), label, text: '', steps: [] };
     t.running = view.id;
     ensure(Buffer.byteLength(JSON.stringify(t)) < 6 * 1024 * 1024, 'THREAD_FULL', '新しいスレッドに切り替えてください。');
-    const job = { controller, view, steers: [] };
+    const job = { controller, view, steers: [], steerListeners: new Set() };
     jobs.set(t.id, job);
     try { save(t); } catch (error) { jobs.delete(t.id); throw error; }
     function progress(label, detail = '') {
@@ -200,6 +201,10 @@ export function createHost(options) {
       publish();
     }
     const consumeSteers = () => job.steers.splice(0, job.steers.length);
+    const onSteer = fn => {
+      job.steerListeners.add(fn);
+      return () => job.steerListeners.delete(fn);
+    };
     const drafts = new Map();
     const onText = text => {
       if (!controller.signal.aborted) { view.text = text; publish(); }
@@ -217,7 +222,7 @@ export function createHost(options) {
       let succeeded = false;
       try {
         controller.signal.throwIfAborted();
-        const result = await start({ signal: controller.signal, onText, onUsage, progress, propose, consumeSteers });
+        const result = await start({ signal: controller.signal, onText, onUsage, progress, propose, consumeSteers, onSteer });
         controller.signal.throwIfAborted();
         const pending = [...drafts.values()];
         response = message('assistant', result.text, { ...result, proposals: pending.map(c => c.id) });
@@ -399,7 +404,7 @@ export function createHost(options) {
       version: pkg.version, project: basename(main.root), playground: basename(field),
       studio: { ...studio.status(), landing: !offline && (options.studio === 'dev' || (!options.studio && !match)) },
       demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, skills: skillNames,
-      agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name)
+      agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name), commandPresets
     };
     if (op === 'state') {
       if (!input.git && Number.isSafeInteger(input.revision)) {
@@ -455,6 +460,30 @@ export function createHost(options) {
       case 'file': return workspace(t).read(input.path);
       case 'git': return workspace(t).status();
       case 'gitDiff': return workspace(t).gitDiff(input.path);
+      case 'prDraft': {
+        const work = workspace(t);
+        const repo = work.status();
+        ensure(repo, 'NEED_GIT', 'Git リポジトリで利用できます。');
+        const files = repo.files.map(f => `- \`${f.path}\` (${f.code})`);
+        const applied = t.changes.filter(c => c.status === 'applied').map(c => `- \`${c.path}\``);
+        const lastCheck = t.messages.findLast(m => m.check);
+        const title = 'feat: ' + t.title.replace(/\s+/g, ' ').slice(0, 68);
+        const body = [
+          '## Summary',
+          `- Thread: ${t.title}`,
+          repo.branch ? `- Branch: \`${repo.branch}\`` : null,
+          '',
+          '## Changes',
+          ...(files.length ? files : applied.length ? applied : ['- （変更ファイルなし）']),
+          '',
+          '## Verification',
+          lastCheck
+            ? `- \`${lastCheck.check.command || lastCheck.check.path}\` — exit ${lastCheck.check.code ?? '—'}`
+            : '- （未実行）'
+        ].filter(v => v !== null).join('\n');
+        const cmd = `gh pr create --title ${JSON.stringify(title)} --body ${JSON.stringify(body)}`;
+        return { branch: repo.branch, title, body, command: cmd };
+      }
       case 'diff': {
         const c = byId(t.changes, input.change);
         return { ...summarize(c), parts: changes(c.before, c.after) };
@@ -488,6 +517,7 @@ export function createHost(options) {
         ensure(note && allowedText(note) && Buffer.byteLength(note) <= 4096, 'BAD_PROMPT', '途中修正の内容を確認してください。');
         ensure(job.steers.length < 5, 'QUEUE_FULL', '途中修正は5件までです。');
         job.steers.push(note);
+        for (const fn of job.steerListeners) fn(note);
         job.view.steps.push({ label: '途中修正を受付', detail: note.slice(0, 60), at: Date.now() });
         publish();
         return { queued: job.steers.length };
@@ -559,6 +589,12 @@ export function createHost(options) {
       const work = workspace(t);
       return running(t, 'node --test', context => checkProject(work.root, context));
     }
+    if (op === 'execCommand') {
+      ensure(testsEnabled && input.confirm === true, 'TEST_DISABLED', 'コマンドの実行を許可していません。', 403);
+      const work = workspace(t);
+      const label = typeof input.command === 'string' ? input.command.trim().slice(0, 32) : 'コマンド';
+      return running(t, label || 'コマンド', context => runTerminalCommand(work.root, input.command, context));
+    }
     if (op === 'execute') {
       ensure(!offline, 'OFFLINE', 'オフラインでは外部の分析を起動できません。', 403);
       const m = byId(t.messages, input.message);
@@ -579,6 +615,13 @@ export function createHost(options) {
       t.messages.push(message('system', '専用作業ツリー（' + oldBranch + '）を削除しました。会話履歴は保持されています。'));
       save(t);
       return {};
+    }
+    if (op === 'gitCommit') {
+      ensure(input.confirm === true, 'COMMIT_CONFIRM', 'コミット内容を確認してください。');
+      const result = workspace(t).commit(input.message, input.paths);
+      t.messages.push(message('system', `コミット ${result.sha} を作成しました（${result.count}件）: ${result.message}`));
+      save(t);
+      return result;
     }
     update(t, op, input);
     return {};

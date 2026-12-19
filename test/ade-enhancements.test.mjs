@@ -132,3 +132,49 @@ test('external agent detection respects offline mode and builds safe handoff com
   const cmd = handoffCommand('codex', "/tmp/my'dir", "fix 'bug'");
   assert.match(cmd, /^cd '\/tmp\/my'\\''dir' && codex 'fix '\\''bug'\\'''$/);
 });
+
+test('terminal execCommand requires allowTests and streams command output into thread history', async t => {
+  const f = setup(t);
+  const locked = f.start({ offline: true });
+  const initLocked = await locked.dispatch('init');
+  await assert.rejects(
+    locked.action('execCommand', { command: 'echo hello', confirm: true }, initLocked.thread.id),
+    err => err.code === 'TEST_DISABLED'
+  );
+
+  const f2 = setup(t);
+  const c = f2.start({ allowTests: true });
+  const init = await c.dispatch('init');
+  assert.ok(Array.isArray(init.commandPresets) && init.commandPresets.length >= 4);
+  await c.action('execCommand', { command: 'echo ade-terminal-ok', confirm: true }, init.thread.id);
+  const done = await c.idle(init.thread.id);
+  const last = done.messages.at(-1);
+  assert.equal(last.check?.kind, 'terminal');
+  assert.equal(last.check?.code, 0);
+  assert.match(last.check?.output, /ade-terminal-ok/);
+});
+
+test('gitCommit and prDraft create a local commit and Conventional Commit PR summary', async t => {
+  const f = setup(t);
+  writeFileSync(join(f.root, 'app.mjs'), 'export const v = 1;\n');
+  execFileSync('git', ['init', '-q'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: f.root });
+  execFileSync('git', ['add', 'app.mjs'], { cwd: f.root });
+  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: f.root });
+
+  writeFileSync(join(f.root, 'app.mjs'), 'export const v = 2;\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+
+  const draft = await c.dispatch('prDraft', { id: thread.id });
+  assert.match(draft.title, /^feat:/);
+  assert.match(draft.body, /app\.mjs/);
+  assert.match(draft.command, /^gh pr create /);
+
+  const committed = await c.action('gitCommit', { message: 'feat: bump v to 2', confirm: true }, thread.id);
+  assert.equal(committed.count, 1);
+  assert.ok(committed.sha.length >= 7);
+  const gitState = await c.dispatch('git', { id: thread.id });
+  assert.equal(gitState.files.length, 0);
+});

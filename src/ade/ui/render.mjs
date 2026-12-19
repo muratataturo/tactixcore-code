@@ -62,6 +62,18 @@ export function modal(title, body, cls = '') {
   if (!box.open) box.showModal();
   const focus = box.querySelector('[autofocus]');
   if (focus) { focus.focus(); focus.select?.(); }
+  // Support 1-9 number key shortcuts for choice dialogs when not typing in an input.
+  const onKey = e => {
+    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
+    if (/^[1-9]$/.test(e.key)) {
+      const choices = [...box.querySelectorAll('button.choice:not(:disabled)')];
+      const target = choices[Number(e.key) - 1];
+      if (target) { e.preventDefault(); target.click(); }
+    }
+  };
+  box.addEventListener('keydown', onKey);
+  box.addEventListener('close', () => box.removeEventListener('keydown', onKey), { once: true });
   return close;
 }
 

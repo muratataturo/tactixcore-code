@@ -12,7 +12,7 @@ const assets = new Map([
   ['/pitch.mjs', 'pitch.mjs'], ['/inspector.mjs', 'inspector.mjs'],
   ['/media.mjs', 'media.mjs'], ['/compare.mjs', 'compare.mjs'],
   ['/studio.mjs', 'studio.mjs'], ['/studio-detail.mjs', 'studio-detail.mjs'], ['/studio.css', 'studio.css'],
-  ['/enhancements.css', 'enhancements.css'], ['/annotate.mjs', 'annotate.mjs'],
+  ['/enhancements.css', 'enhancements.css'], ['/annotate.mjs', 'annotate.mjs'], ['/terminal.mjs', 'terminal.mjs'],
   ['/source.mjs', 'source.mjs'],
   ['/timeline.mjs', 'timeline.mjs'], ['/composer.mjs', 'composer.mjs'],
   ['/work.css', 'work.css'], ['/layout.css', 'layout.css'],
@@ -86,8 +86,9 @@ export async function startAde(options) {
     }
     try {
       ensure(address && req.headers.host === address, 'WRONG_HOST', '起動時のアドレスを使ってください。', 403);
-      if (req.method === 'GET' && pages.has(req.url)) {
-        const { bytes, type } = pages.get(req.url);
+      const urlPath = req.url === '/' || req.url.startsWith('/?thread=') ? '/' : req.url;
+      if (req.method === 'GET' && pages.has(urlPath)) {
+        const { bytes, type } = pages.get(urlPath);
         return reply(200, bytes, type);
       }
       const path = /^\/studio-media\/([a-zA-Z0-9_-]{43})$/.exec(req.url);

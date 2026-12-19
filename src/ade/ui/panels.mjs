@@ -1,4 +1,4 @@
-import { h, button, tool, empty, ask, copy, markdown, readingView, notify, showError } from './render.mjs';
+import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError } from './render.mjs';
 import { icon } from './icons.mjs';
 import { editor, source, selection } from './source.mjs';
 
@@ -245,6 +245,34 @@ export async function changesPanel(ctx, s, draw) {
       h('span', 'badge ' + c.status, terms[c.status]), icon('right', 13)))
       : h('div', 'callout', '承認した提案だけが反映されます。ファイルを開いて編集すると、ここで差分を確認できます。'),
     h('div', 'section-heading', icon('branch'), git?.branch || 'Git', h('span', 'push'), h('small', 'mono', git?.head?.slice(0, 8))),
+    git && h('div', 'actions',
+      git.files.length > 0 && button('変更をコミット', 'check', async () => {
+        const msg = await ask({
+          title: '変更をコミット',
+          initial: 'feat: ' + thread.title.slice(0, 56),
+          detail: [
+            h('p', '', 'ブランチ: ', h('code', '', git.branch), '（対象 ' + git.files.length + ' 件）'),
+            h('pre', 'raw', git.files.slice(0, 12).map(f => f.code + ' ' + f.path).join('\n'))
+          ],
+          submit: 'コミットを作成'
+        });
+        if (msg) {
+          const res = await ctx.action('gitCommit', { message: msg, confirm: true });
+          notify('コミット ' + res.sha + ' を作成しました');
+          draw();
+        }
+      }, 'btn compact primary', { disabled: !!thread.running || thread.archived }),
+      button('PR 下書きを作成', 'link', async () => {
+        const draft = await ctx.query('prDraft');
+        const box = h('div', 'dialog-body',
+          h('p', 'muted', 'ブランチ: ', h('code', '', draft.branch)),
+          h('b', '', draft.title),
+          h('pre', 'raw', draft.body),
+          h('div', 'actions end',
+            button('本文をコピー', 'copy', () => copy(draft.body), 'btn compact'),
+            button('gh pr create をコピー', 'terminal', () => copy(draft.command), 'btn compact primary')));
+        modal('PR 下書き', box);
+      }, 'btn compact')),
     thread.branch && ctx.state().rootPath && button(ctx.state().rootPath, 'copy', () => copy(ctx.state().rootPath), 'choice mono'),
     !git ? h('p', 'muted', 'Git リポジトリのルートを指定すると、コミットとの差分を表示できます。')
       : !git.files.length ? h('p', 'muted', '表示対象の変更はありません。')
