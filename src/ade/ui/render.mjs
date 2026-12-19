@@ -26,7 +26,7 @@ export function tool(label, symbol, onclick, cls = 'tool', props = {}) {
 }
 
 export function notify(text, error = false) {
-  const el = h('div', 'toast' + (error ? ' warn' : ''), icon(error ? 'info' : 'check'), text);
+  const el = h('div', { class: 'toast' + (error ? ' warn' : ''), role: error ? 'alert' : 'status' }, icon(error ? 'info' : 'check'), text);
   $('toasts').replaceChildren(el);
   setTimeout(() => el.remove(), error ? 5600 : 3000);
 }
@@ -56,6 +56,8 @@ export function select(label, options, value, onchange) {
 
 export function modal(title, body, cls = '') {
   const box = $('dialog');
+  const opener = !box.open && document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+    ? document.activeElement : null;
   const close = () => box.close();
   box.className = cls;
   box.replaceChildren(h('header', 'dialog-head', h('h2', { id: 'dialog-title' }, title),
@@ -74,7 +76,10 @@ export function modal(title, body, cls = '') {
     }
   };
   box.addEventListener('keydown', onKey);
-  box.addEventListener('close', () => box.removeEventListener('keydown', onKey), { once: true });
+  box.addEventListener('close', () => {
+    box.removeEventListener('keydown', onKey);
+    if (!box.open && opener?.isConnected) opener.focus();
+  }, { once: true });
   return close;
 }
 

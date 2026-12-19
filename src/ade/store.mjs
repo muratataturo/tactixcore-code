@@ -52,7 +52,11 @@ export function openStore(profile, root, playground) {
 
     // Maintain an incremental in-memory summary index so saving one thread
     // never re-parses json_extract() across every 8 MiB thread in SQLite.
+    // Track insertion/update order separately so same-millisecond updates keep
+    // SQLite's `ORDER BY pinned DESC, updated DESC, rowid DESC` tie-breaker.
     const summaryById = new Map();
+    const orderById = new Map();
+    let nextOrder = 0;
     let cache;
     const toSummary = row => Object.freeze({
       id: row.id,
@@ -72,8 +76,11 @@ export function openStore(profile, root, playground) {
       matchKey: row.matchKey ?? null,
       pending: row.pending ?? 0
     });
-    for (const row of summaries.all()) {
+    const initialRows = summaries.all();
+    for (let i = initialRows.length - 1; i >= 0; i--) {
+      const row = initialRows[i];
       summaryById.set(row.id, toSummary(row));
+      orderById.set(row.id, ++nextOrder);
     }
 
     function read(id) {
@@ -111,13 +118,17 @@ export function openStore(profile, root, playground) {
         studioTeam: saved.studio?.team,
         studioGame: saved.studio?.games?.[0]
       }));
+      if (!orderById.has(saved.id)) orderById.set(saved.id, ++nextOrder);
       cache = undefined;
       return thread;
     }
     function list() {
-      // Sorted matching `ORDER BY pinned DESC, updated DESC`.
+      // Sorted matching `ORDER BY pinned DESC, updated DESC, rowid DESC`.
       return cache ??= Object.freeze(
-        [...summaryById.values()].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
+        [...summaryById.values()].sort((a, b) =>
+          Number(b.pinned) - Number(a.pinned)
+          || b.updated - a.updated
+          || (orderById.get(b.id) ?? 0) - (orderById.get(a.id) ?? 0))
       );
     }
     for (const item of list().filter(t => t.running)) {

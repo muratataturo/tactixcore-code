@@ -392,6 +392,8 @@ async function removeWorktreeDialog() {
 function openFindBar() {
   const bar = $('find-bar');
   if (!bar) return;
+  const returnFocus = document.activeElement instanceof HTMLElement && !bar.contains(document.activeElement)
+    ? document.activeElement : null;
   bar.hidden = false;
   bar.className = 'find-bar';
   let matches = [], idx = 0, caseSensitive = false;
@@ -446,6 +448,7 @@ function openFindBar() {
   function closeFind() {
     bar.hidden = true;
     bar.replaceChildren();
+    if (returnFocus?.isConnected && returnFocus !== document.body) returnFocus.focus();
   }
   bar.replaceChildren(icon('search', 14), input, caseBtn, counter,
     tool('前の一致', 'up', () => step(-1)),
