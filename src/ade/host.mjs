@@ -221,7 +221,10 @@ export function createHost(options) {
     const { changes: diffs, running, ...rest } = thread;
     const active = jobs.get(thread.id)?.view;
     const queue = (queues.get(thread.id) ?? []).map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
-    const view = { ...rest, changes: diffs.map(summarize), running: active ?? null, queue, procs: procManager.list(thread.id) };
+    const bytes = Buffer.byteLength(JSON.stringify(thread));
+    const limit = 8 * 1024 * 1024;
+    const storage = { bytes, limit, pct: Math.min(100, Math.round((bytes / limit) * 100)) };
+    const view = { ...rest, changes: diffs.map(summarize), running: active ?? null, queue, procs: procManager.list(thread.id), storage };
     let git, rootPath;
     if (withGit) {
       try {
@@ -422,6 +425,25 @@ export function createHost(options) {
       if (op !== 'reject') beforeCommit = () => workspace(t).apply(change, op === 'undo');
       change.status = ({ approve: 'applied', reject: 'rejected', undo: 'reverted' })[op];
       t.messages.push(message('system', change.path + ({ approve: ' を反映しました。', reject: ' の提案を却下しました。', undo: ' の反映を戻しました。' })[op]));
+    } else if (op === 'approveHunks') {
+      const change = byId(t.changes, input.change);
+      ensure(change.status === 'pending', 'ALREADY_REVIEWED', 'すでに処理済みです。', 409);
+      const selected = new Set(Array.isArray(input.indices) ? input.indices.filter(Number.isInteger) : []);
+      const parts = changes(change.before, change.after);
+      let partial = '';
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        if (p.kind === 'same') partial += p.text;
+        else if (p.kind === 'add' && selected.has(i)) partial += p.text;
+        else if (p.kind === 'remove' && !selected.has(i)) partial += p.text;
+      }
+      ensure(partial !== (change.before ?? ''), 'NO_CHANGES', '反映する変更箇所を1つ以上選んでください。');
+      const updatedChange = { ...change, after: partial };
+      beforeCommit = () => workspace(t).apply(updatedChange, false);
+      change.after = partial;
+      change.status = 'applied';
+      diffStatsCache.delete(change.id);
+      t.messages.push(message('system', change.path + ' の選択した変更箇所（' + selected.size + ' 件）を反映しました。'));
     } else if (op === 'approveAll' || op === 'rejectAll') {
       const pending = t.changes.filter(c => c.status === 'pending');
       ensure(pending.length > 0, 'ALREADY_REVIEWED', '確認待ちの変更案がありません。', 409);

@@ -425,3 +425,15 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 .swatch-red { background: #ff5c5c; }
 .swatch-green { background: #56e0b8; }
 .swatch-white { background: #ffffff; }
+
+/* Partial hunk approval checkbox & thread storage gauge */
+.chunk-check {
+  position: absolute;
+  top: 6px;
+  right: 34px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.footer-item.storage-warn { color: var(--negative); font-weight: 600; }
