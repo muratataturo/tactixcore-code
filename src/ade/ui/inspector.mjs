@@ -73,7 +73,7 @@ export function inspector(ctx) {
       for (const item of states.values()) {
         if (item !== state || state.tab !== 'pitch') item.video?.player.pause();
       }
-      const render = state.tab === 'compare' ? comparePanel : tabs.find(([key]) => key === state.tab)[3];
+      const render = state.tab === 'compare' ? comparePanel : (tabs.find(([key]) => key === state.tab)?.[3] ?? localTabs[1][3]);
       const content = await render(ctx, state, draw);
       if (turn !== ticket || state !== current()) return;
       view.replaceChildren(content);
@@ -143,7 +143,11 @@ export function inspector(ctx) {
       storageSet('localStorage', 'ade.ratio', String(ratio));
     };
     split.onkeydown = e => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (e.key === 'Home') {
+        e.preventDefault();
+        setRatio(ratio = .43);
+        storageRemove('localStorage', 'ade.ratio');
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         ratio = Math.max(.29, Math.min(.7, ratio + (e.key === 'ArrowRight' ? -.04 : .04)));
         setRatio(ratio);

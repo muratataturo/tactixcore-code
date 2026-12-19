@@ -22,6 +22,7 @@ export function videoControls(ctx, state, shot, draw) {
         const file = input.files[0];
         if (!file || ctx.thread().id !== t.id) return;
         if (!/\.(mp4|mov|webm)$/i.test(file.name)) return notify('MP4、WebM、MOV を選んでください。', true);
+        releaseVideo(state);
         const url = URL.createObjectURL(file);
         const player = h('video', { controls: '', playsinline: '', preload: 'metadata',
           disableremoteplayback: '', 'aria-label': '手元の映像', src: url });
@@ -37,7 +38,7 @@ export function videoControls(ctx, state, shot, draw) {
   function jump() {
     if (!shot) return;
     const point = time ?? Math.max(0, shot.minute - 1) * 60;
-    if (player.readyState < 1) return notify('映像を読み込んでいます。', true);
+    if (player.readyState < 1 || !Number.isFinite(player.duration)) return notify('映像を読み込んでいます。', true);
     if (point > player.duration) return notify('映像の長さを超えています。再生位置を合わせて時刻を記録できます。', true);
     player.pause();
     player.currentTime = point;
