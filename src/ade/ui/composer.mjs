@@ -25,6 +25,46 @@ export function composer(ctx) {
   }
   const drafts = new Map();
   let current, sending = false, composing = false, pendingEdit = 0, mentionTimer = null;
+  const SpeechRec = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+  let recognition = null, dictating = false;
+  function toggleDictation() {
+    if (!SpeechRec) return notify('このブラウザは音声入力に対応していません。', true);
+    if (dictating) {
+      recognition?.stop();
+      dictating = false;
+      controls();
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'ja-JP';
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.onresult = e => {
+        let added = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) added += e.results[i][0].transcript;
+        }
+        if (added) {
+          const cur = draft().prompt;
+          draft().prompt = cur + (cur && !/\s$/.test(cur) ? ' ' : '') + added.trim();
+          prompt.value = draft().prompt;
+          autoresize();
+          controls();
+        }
+      };
+      rec.onerror = () => { dictating = false; controls(); };
+      rec.onend = () => { dictating = false; controls(); };
+      recognition = rec;
+      dictating = true;
+      rec.start();
+      controls();
+      notify('音声入力を開始しました（もう一度押すと停止）');
+    } catch {
+      dictating = false;
+      notify('音声入力を開始できませんでした。マイク権限を確認してください。', true);
+    }
+  }
   function draft() {
     const t = ctx.thread();
     const fresh = ctx.info().studio.landing && !t.messages.length;
@@ -47,7 +87,9 @@ export function composer(ctx) {
       ctx.open('files');
       notify('ファイルを開き「会話に添付」を選んでください。');
     });
-    $('choices').replaceChildren(attach, button(model.name, local ? 'terminal' : 'spark', modelDialog, 'chip', {
+    const micBtn = SpeechRec && tool(dictating ? '音声入力を停止' : '音声入力（ディクテーション）', 'mic', toggleDictation,
+      'tool' + (dictating ? ' active' : ''));
+    $('choices').replaceChildren(attach, micBtn, button(model.name, local ? 'terminal' : 'spark', modelDialog, 'chip', {
       'aria-label': 'エージェントを選択　' + model.name }));
     $('choices').lastElementChild.append(icon('down', 12));
     if (local) $('choices').append(button('操作', 'layers', commandDialog, 'chip'));

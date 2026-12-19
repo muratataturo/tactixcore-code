@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,4 +105,122 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
   } finally {
     rmSync(home, { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+export function createProcessManager(onUpdate) {
+  const procs = new Map();
+  const maxLog = 64 * 1024;
+
+  function start(threadId, root, command) {
+    const trimmed = typeof command === 'string' ? command.trim() : '';
+    ensure(trimmed && trimmed.length <= 1000 && !/[\r\n\0]/.test(trimmed) && allowedText(trimmed),
+      'BAD_COMMAND', '単一行の安全なコマンドを入力してください。');
+    const activeCount = [...procs.values()].filter(p => p.status === 'running').length;
+    ensure(activeCount < 2, 'BUSY', 'バックグラウンドプロセスは同時に2件まで起動できます。', 409);
+
+    const id = randomUUID();
+    const home = mkdtempSync(join(tmpdir(), 'tactixcore-ade-bg-'));
+    const shell = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
+    const args = process.platform === 'win32' ? ['/d', '/s', '/c', trimmed] : ['-lc', trimmed];
+    const child = spawn(shell, args, {
+      cwd: root,
+      shell: false,
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        HOME: home,
+        USERPROFILE: home,
+        LANG: process.env.LANG || 'C.UTF-8',
+        TERM: 'dumb',
+        CI: '1'
+      }
+    });
+
+    const entry = {
+      id, threadId, command: trimmed, startedAt: Date.now(), status: 'running', exitCode: null,
+      output: '', child, home
+    };
+    const append = chunk => {
+      entry.output += chunk.toString('utf8');
+      if (Buffer.byteLength(entry.output) > maxLog) {
+        entry.output = '…\n' + entry.output.slice(-maxLog);
+      }
+      onUpdate?.();
+    };
+    child.stdout.on('data', append);
+    child.stderr.on('data', append);
+    const finish = code => {
+      if (entry.status === 'running') {
+        entry.status = 'exited';
+        entry.exitCode = code ?? 0;
+        entry.endedAt = Date.now();
+        rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+        onUpdate?.();
+      }
+    };
+    child.on('error', () => finish(1));
+    child.on('close', finish);
+    procs.set(id, entry);
+    onUpdate?.();
+    return view(entry);
+  }
+
+  function view(p) {
+    return {
+      id: p.id,
+      threadId: p.threadId,
+      command: p.command,
+      startedAt: p.startedAt,
+      endedAt: p.endedAt ?? null,
+      status: p.status,
+      exitCode: p.exitCode,
+      output: sanitizeOutput(p.output)
+    };
+  }
+
+  function list(threadId) {
+    return [...procs.values()]
+      .filter(p => !threadId || p.threadId === threadId)
+      .slice(-6)
+      .reverse()
+      .map(view);
+  }
+
+  function terminate(child, sig) {
+    try {
+      if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig);
+      else child.kill(sig);
+    } catch { /* already exited */ }
+  }
+
+  function stop(id) {
+    const entry = procs.get(id);
+    ensure(entry, 'NOT_FOUND', 'プロセスが見つかりません。', 404);
+    if (entry.status === 'running') {
+      entry.status = 'stopped';
+      entry.endedAt = Date.now();
+      terminate(entry.child, 'SIGTERM');
+      setTimeout(() => {
+        terminate(entry.child, 'SIGKILL');
+        rmSync(entry.home, { recursive: true, force: true, maxRetries: 3 });
+      }, 1500).unref();
+      onUpdate?.();
+    }
+    return view(entry);
+  }
+
+  function closeAll() {
+    for (const entry of procs.values()) {
+      if (entry.status === 'running') {
+        terminate(entry.child, 'SIGTERM');
+      }
+      rmSync(entry.home, { recursive: true, force: true, maxRetries: 3 });
+    }
+    procs.clear();
+  }
+
+  return { start, list, stop, closeAll };
 }

@@ -16,7 +16,7 @@ import { detectExternalAgents, handoffCommand } from './agents.mjs';
 import { pipelines } from './pipelines.mjs';
 import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
-import { commandPresets, runTerminalCommand } from './terminal.mjs';
+import { commandPresets, runTerminalCommand, createProcessManager } from './terminal.mjs';
 
 function summarize(change) {
   const { before, after, ...summary } = change;
@@ -103,6 +103,7 @@ export function createHost(options) {
   let closing;
 
   function publish() { signal.emit('update', ++cursor); }
+  const procManager = createProcessManager(() => publish());
   function save(t, beforeCommit) {
     if (t.match) t.matchKey = digest(JSON.stringify(t.match));
     t.pending = t.changes.filter(c => c.status === 'pending').length;
@@ -140,17 +141,25 @@ export function createHost(options) {
     }
   } catch (error) { store.close(); throw error; }
 
+  function baseWorkspace(repoName) {
+    if (!repoName) return main;
+    const found = relatedRepos.find(r => r.name === repoName);
+    ensure(found, 'UNKNOWN_REPO', '指定したプロジェクトが見つかりません。', 404);
+    return found.workspace;
+  }
+
   function workspace(t) {
-    if (!t.branch) return main;
+    const base = baseWorkspace(t.repo);
+    if (!t.branch) return base;
     const path = join(store.dir, 'trees', t.id);
-    ensure(isCheckout(main.root, path, t.branch), 'WORKTREE_MISSING',
+    ensure(isCheckout(base.root, path, t.branch), 'WORKTREE_MISSING',
       '作業ツリーかブランチが変更されました。履歴は引き続き参照できます。', 409);
     const protectedPaths = [];
     if (envFile) {
       const files = new Set([resolve(envFile)]);
       try { files.add(realpathSync(envFile)); } catch { /* not created yet */ }
       for (const file of files) {
-        if (inside(main.root, file)) protectedPaths.push(join(path, relative(main.root, file)));
+        if (inside(base.root, file)) protectedPaths.push(join(path, relative(base.root, file)));
       }
     }
     return openWorkspace(path, { envFile, profile, protectedPaths });
@@ -158,12 +167,17 @@ export function createHost(options) {
 
   function create(t, input) {
     ensure(allowedText(t.title));
-    if (match && !t.match && !t.source) t.match = match;
+    if (input.repo) {
+      baseWorkspace(input.repo);
+      t.repo = input.repo;
+    }
+    const base = baseWorkspace(t.repo);
+    if (match && !t.match && !t.source && !t.repo) t.match = match;
     if (input.isolated) {
-      const head = main.status()?.head;
+      const head = base.status()?.head;
       ensure(head && head === input.head, 'HEAD_CHANGED', 'Git の HEAD をもう一度確認してください。', 409);
       t.branch = 'ade/' + t.id.slice(0, 12);
-      save(t, () => checkout(main.root, store.dir, t.id, head, t.branch));
+      save(t, () => checkout(base.root, store.dir, t.id, head, t.branch));
     } else save(t);
     return { id: t.id };
   }
@@ -174,7 +188,7 @@ export function createHost(options) {
     const { changes: diffs, running, ...rest } = thread;
     const active = jobs.get(thread.id)?.view;
     const queue = (queues.get(thread.id) ?? []).map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
-    const view = { ...rest, changes: diffs.map(summarize), running: active ?? null, queue };
+    const view = { ...rest, changes: diffs.map(summarize), running: active ?? null, queue, procs: procManager.list(thread.id) };
     let git, rootPath;
     if (withGit) {
       try {
@@ -411,7 +425,7 @@ export function createHost(options) {
         const threads = store.list();
         if (threads.some(t => t.id === input.id && t.revision === input.revision)) {
           const queue = (queues.get(input.id) ?? []).map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
-          return { cursor, threads, running: jobs.get(input.id)?.view ?? null, queue, unchanged: true };
+          return { cursor, threads, running: jobs.get(input.id)?.view ?? null, queue, procs: procManager.list(input.id), unchanged: true };
         }
       }
       return snapshot(input.id, input.git === true);
@@ -424,7 +438,7 @@ export function createHost(options) {
         return { summary, parts: changes(before, after) };
       } catch { ensure(false, 'INVALID_REVIEW', '候補と現在の Skill を照合できません。保存した候補を確認してください。', 409); }
     }
-    if (op === 'main') return { head: main.status()?.head };
+    if (op === 'main') return { head: baseWorkspace(input.repo).status()?.head };
     if (op === 'create') return create(input.sample ? sampleThread(matchData(example), true) : newThread(input.title), input);
     const t = store.read(input.id);
     switch (op) {
@@ -495,7 +509,7 @@ export function createHost(options) {
       }
       case 'worktreeInspect': {
         ensure(t.branch, 'WORKTREE_MISSING', 'このスレッドには専用の作業ツリーがありません。', 404);
-        return inspectWorktree(main.root, store.dir, t.id, t.branch);
+        return inspectWorktree(baseWorkspace(t.repo).root, store.dir, t.id, t.branch);
       }
       case 'handoff': {
         const agent = externalAgents.find(a => a.id === input.agent);
@@ -557,6 +571,14 @@ export function createHost(options) {
         publish();
         return { count: q.length };
       }
+      case 'procStart': {
+        ensure(testsEnabled && input.confirm === true, 'TEST_DISABLED', 'バックグラウンドプロセスの起動を許可していません。', 403);
+        const work = workspace(t);
+        return procManager.start(t.id, work.root, input.command);
+      }
+      case 'procStop': {
+        return procManager.stop(input.procId);
+      }
     }
     ensure(t.revision === input.revision, 'STALE_THREAD', 'スレッドが更新されました。もう一度確認してください。', 409);
     if (op === 'fork') {
@@ -610,7 +632,7 @@ export function createHost(options) {
     if (op === 'worktreeRemove') {
       ensure(t.branch && input.confirm === true, 'WORKTREE_MISSING', '削除する作業ツリーを確認してください。');
       const oldBranch = t.branch;
-      removeWorktree(main.root, store.dir, t.id, oldBranch, input.deleteBranch === true);
+      removeWorktree(baseWorkspace(t.repo).root, store.dir, t.id, oldBranch, input.deleteBranch === true);
       t.branch = null;
       t.messages.push(message('system', '専用作業ツリー（' + oldBranch + '）を削除しました。会話履歴は保持されています。'));
       save(t);
@@ -629,6 +651,7 @@ export function createHost(options) {
 
   async function close() {
     closed = true;
+    procManager.closeAll();
     studio.close();
     publish();
     for (const job of jobs.values()) job.controller.abort();

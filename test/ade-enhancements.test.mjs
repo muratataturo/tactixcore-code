@@ -178,3 +178,41 @@ test('gitCommit and prDraft create a local commit and Conventional Commit PR sum
   const gitState = await c.dispatch('git', { id: thread.id });
   assert.equal(gitState.files.length, 0);
 });
+
+test('background process manager starts, captures output, and stops cleanly', async t => {
+  const f = setup(t);
+  const c = f.start({ allowTests: true });
+  const { thread } = await c.dispatch('init');
+
+  const proc = await c.dispatch('procStart', {
+    id: thread.id,
+    command: 'echo bg-started && sleep 30',
+    confirm: true
+  });
+  assert.equal(proc.status, 'running');
+
+  // Wait briefly for stdout
+  await new Promise(resolve => setTimeout(resolve, 250));
+  const snap = await c.dispatch('state', { id: thread.id });
+  const running = snap.thread.procs.find(p => p.id === proc.id);
+  assert.ok(running);
+  assert.match(running.output, /bg-started/);
+
+  const stopped = await c.dispatch('procStop', { id: thread.id, procId: proc.id });
+  assert.equal(stopped.status, 'stopped');
+});
+
+test('multi-repository thread creation targets sibling repo files independently', async t => {
+  const f = setup(t);
+  const sibling = join(f.base, 'tactixcore-harness');
+  mkdirSync(sibling, { recursive: true });
+  writeFileSync(join(sibling, 'harness-only.mjs'), 'export const harness = 42;\n');
+
+  const c = f.start({ offline: true });
+  const init = await c.dispatch('init');
+  assert.ok(init.relatedRepos.includes('tactixcore-harness'));
+
+  const created = await c.dispatch('create', { title: 'Harness work', repo: 'tactixcore-harness' });
+  const file = await c.dispatch('file', { id: created.id, path: 'harness-only.mjs' });
+  assert.match(file.text, /harness = 42/);
+});

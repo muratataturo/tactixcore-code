@@ -107,6 +107,7 @@ async function refresh(id, git = false, end = false) {
     state.threads = next.threads;
     thread().running = next.running;
     thread().queue = next.queue ?? [];
+    thread().procs = next.procs ?? [];
     renderThreads(); renderLineage(); renderBgWork(); renderStatus(); compose.render();
     if (next.running) renderTimeline(false, true);
     if (panel.current().tab === 'compare' || panel.current().tab === 'terminal') panel.draw(true);
@@ -212,18 +213,63 @@ async function create(values = {}) {
 }
 async function sample() { await create({ sample: true }); }
 
-function workspaceDialog(title, run, intro, sampleOption) {
+function workspaceDialog(title, run, intro, sampleOption, defaultRepo = '') {
   const box = h('div', 'dialog-body');
   const close = modal(title, box);
-  const branch = choice('専用の Git 作業ツリー', 'Git を確認中…', 'branch', null, true);
-  box.append(h('p', 'muted', intro), choice('元のフォルダ', '承認した変更を ' + info.project + ' に反映',
-    'folder', () => { close(); return run({}); }), branch);
+  let selectedRepo = defaultRepo;
+  const repos = info.relatedRepos ?? [];
+  const folderLabel = () => selectedRepo || info.project;
+  let folderBtn, branchBtn;
+  function refreshChoices() {
+    const nextFolder = choice('元のフォルダ', '承認した変更を ' + folderLabel() + ' に反映',
+      'folder', () => { close(); return run(selectedRepo ? { repo: selectedRepo } : {}); });
+    const nextBranch = choice('専用の Git 作業ツリー', 'Git を確認中…', 'branch', null, true);
+    if (folderBtn) folderBtn.replaceWith(nextFolder); else box.append(nextFolder);
+    if (branchBtn) branchBtn.replaceWith(nextBranch); else box.append(nextBranch);
+    folderBtn = nextFolder;
+    branchBtn = nextBranch;
+    const reqRepo = selectedRepo;
+    api('main', reqRepo ? { repo: reqRepo } : {}).then(({ head }) => {
+      if (reqRepo !== selectedRepo) return;
+      const ready = choice('専用の Git 作業ツリー', head
+        ? folderLabel() + ' の HEAD ' + head.slice(0, 8) + ' からブランチを作成。未コミットの変更は含みません。'
+        : 'コミットのある Git プロジェクトで利用できます。', 'branch',
+      () => { close(); return run({ isolated: true, head, ...(selectedRepo ? { repo: selectedRepo } : {}) }); }, !head);
+      branchBtn.replaceWith(ready);
+      branchBtn = ready;
+    }).catch(showError);
+  }
+  box.append(h('p', 'muted', intro));
+  if (repos.length && sampleOption) {
+    box.append(h('div', 'sidebar-groups',
+      [['', info.project], ...repos.map(r => [r, r])].map(([val, label]) =>
+        h('button', {
+          type: 'button',
+          class: 'group-pill' + (selectedRepo === val ? ' active' : ''),
+          onclick: e => {
+            selectedRepo = val;
+            for (const b of e.currentTarget.parentElement.children) b.classList.toggle('active', b === e.currentTarget);
+            refreshChoices();
+          }
+        }, label))));
+  }
+  refreshChoices();
   if (sampleOption) box.append(choice('サンプル試合', '架空のシュート記録をこのスレッドに読み込む', 'pitch', () => { close(); return sample(); }));
-  api('main').then(({ head }) => {
-    branch.replaceWith(choice('専用の Git 作業ツリー', head
-      ? '元の HEAD ' + head.slice(0, 8) + ' からブランチを作成。未コミットの変更は含みません。'
-      : 'コミットのある Git プロジェクトで利用できます。', 'branch', () => { close(); return run({ isolated: true, head }); }, !head));
-  }).catch(showError);
+}
+function projectSwitcher() {
+  const repos = info.relatedRepos ?? [];
+  if (!repos.length) return settings();
+  const box = h('div', 'dialog-body');
+  const close = modal('プロジェクトを切り替えて新規スレッド作成', box);
+  box.append(h('p', 'muted', '兄弟リポジトリ（Code / Harness / Router）をスレッド単位で切り替えられます。'),
+    choice(info.project + '（現在の既定）', 'メインの作業フォルダで新しいスレッドを作成', 'folder', () => {
+      close();
+      workspaceDialog('新しいスレッド（' + info.project + '）', create, '作業するフォルダを選んでください。', true, '');
+    }),
+    ...repos.map(repo => choice(repo, '兄弟リポジトリで新しいスレッドを作成', 'branch', () => {
+      close();
+      workspaceDialog('新しいスレッド（' + repo + '）', create, repo + ' で作業するフォルダを選んでください。', false, repo);
+    })));
 }
 function newDialog() { workspaceDialog('新しいスレッド', create, '作業するフォルダを選んでください。', true); }
 function choice(label, detail, symbol, run, disabled = false) {
@@ -313,6 +359,70 @@ async function removeWorktreeDialog() {
     notify('作業ツリーを削除しました');
   }
 }
+function openFindBar() {
+  const bar = $('find-bar');
+  if (!bar) return;
+  bar.hidden = false;
+  bar.className = 'find-bar';
+  let matches = [], idx = 0;
+  const counter = h('span', 'count', '0 件');
+  const input = h('input', {
+    type: 'search',
+    placeholder: 'スレッド内を検索…（Enter で次へ）',
+    'aria-label': 'スレッド内を検索',
+    oninput: () => runSearch(0),
+    onkeydown: e => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+      if (e.key === 'Escape') closeFind();
+    }
+  });
+  function runSearch(nextIdx) {
+    const q = input.value.trim().toLowerCase();
+    matches = q ? thread().messages.filter(m => (m.text || '').toLowerCase().includes(q)).map(m => m.id) : [];
+    idx = matches.length ? ((nextIdx % matches.length) + matches.length) % matches.length : 0;
+    counter.textContent = matches.length ? (idx + 1) + ' / ' + matches.length : '0 件';
+    if (matches.length) ctx.jumpToMessage(matches[idx]);
+  }
+  function step(delta) {
+    if (!matches.length) return;
+    idx = (idx + delta + matches.length) % matches.length;
+    counter.textContent = (idx + 1) + ' / ' + matches.length;
+    ctx.jumpToMessage(matches[idx]);
+  }
+  function closeFind() {
+    bar.hidden = true;
+    bar.replaceChildren();
+  }
+  bar.replaceChildren(icon('search', 14), input, counter,
+    tool('前の一致', 'up', () => step(-1)),
+    tool('次の一致', 'down', () => step(1)),
+    tool('検索を閉じる', 'close', closeFind));
+  input.focus();
+}
+
+function jumpToLastUser() {
+  const last = thread().messages.findLast(m => m.role === 'user');
+  if (!last) return notify('このスレッドにはまだ発言がありません。', true);
+  ctx.jumpToMessage(last.id);
+}
+
+async function exportThreadToFile() {
+  const t = thread();
+  const path = await ask({
+    title: '会話を Markdown ファイルとして提案',
+    initial: 'notes/thread-' + t.id.slice(0, 8) + '.md',
+    detail: '作業フォルダ内のパスを指定します。承認するまで書き込みません。',
+    submit: '差分を確認'
+  });
+  if (!path || thread().id !== t.id) return;
+  const md = '# ' + t.title + '\n\n' + t.messages.map(m =>
+    '## ' + ({ user: 'あなた', assistant: 'TactixCore', system: '操作記録', note: 'メモ' })[m.role] + '\n\n' + m.text
+  ).join('\n\n') + '\n';
+  await action('draft', { path, text: md, sha: null });
+  panel.open('changes', { change: thread().changes.at(-1).id });
+}
+
 function threadMenu() {
   const t = thread();
   const box = h('div', 'dialog-body');
@@ -330,9 +440,12 @@ function threadMenu() {
   if (info.agents?.length) option('外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title));
   if (t.branch) option('専用作業ツリーを安全に削除', 'trash', removeWorktreeDialog, !!t.running);
   option('スレッドを比較', 'split', compare);
+  option('スレッド内を検索', 'search', openFindBar);
+  if (t.messages.some(m => m.role === 'user')) option('最後の自分の発言へ移動', 'up', jumpToLastUser);
   option('会話を Markdown でコピー', 'copy', () => copy('# ' + t.title + '\n\n' +
     t.messages.map(m => '## ' + ({ user: 'あなた', assistant: 'TactixCore', system: '操作記録', note: 'メモ' })[m.role]
       + '\n\n' + m.text).join('\n\n')));
+  if (!t.archived && t.messages.length) option('会話を Markdown ファイルに保存', 'file', exportThreadToFile, !!t.running);
   option(t.archived ? '復元する' : 'アーカイブ', 'archive', () => action('archive'), !!t.running);
 }
 
@@ -381,6 +494,8 @@ function palette() {
     ['アーカイブを検索', 'archive', () => { archive = true; renderThreads(); }],
     ['テストを実行', 'play', tests], ['実行ログ', 'terminal', logDialog],
     ['スレッドを比較', 'split', compare],
+    ['スレッド内を検索', 'search', openFindBar],
+    ['最後の自分の発言へ移動', 'up', jumpToLastUser],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true })],
     ['エージェントを選択', 'spark', ctx.models],
     ...(info.agents?.length ? [['外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title)]] : []),
@@ -414,7 +529,7 @@ function renderTop() {
   const t = thread();
   const hidden = narrow.matches ? view !== 'panel' : panelHidden;
   $('top').replaceChildren(tool('スレッド一覧を切り替え', 'sidebar', toggleSidebar),
-    h('span', 'divider'), h('span', 'breadcrumb', info.project), h('span', 'slash', '/'),
+    h('span', 'divider'), h('span', 'breadcrumb', t.repo || info.project), h('span', 'slash', '/'),
     h('h1', { class: 'truncate', title: t.title }, t.title), h('span', 'push'),
     ...(t.running ? [h('span', 'running-pill', h('i', 'live'), '実行中')] : []),
     broadcast()
@@ -535,7 +650,7 @@ function renderThreads() {
   ...ordered.map(([t, isChild]) => h('button', { class: 'thread-item' + (t.id === thread().id ? ' current' : '') + (isChild ? ' child-thread' : ''),
     title: t.title, 'aria-current': t.id === thread().id ? 'page' : null, onclick: () => switchTo(t.id) },
   t.running ? h('span', 'spinner') : icon(t.pinned ? 'pin' : t.branch ? 'branch' : t.studioTeam ? 'team' : 'thread', 15),
-  h('span', 'truncate', t.title, t.studioTeam && h('small', 'truncate', t.studioTeam + ' ／ ' + t.studioGame)),
+  h('span', 'truncate', t.title, (t.studioTeam || t.repo) && h('small', 'truncate', t.studioTeam ? t.studioTeam + ' ／ ' + t.studioGame : t.repo)),
   t.pending > 0 && h('span', { class: 'counter', title: '確認待ちの変更案' }, t.pending),
   h('small', '', t.running ? '実行中' : (Date.now() - t.updated < 86400000 ? time(t.updated) : new Date(t.updated).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }))))));
   if (!list.length) tree.append(h('p', 'muted', archive && q ? '一致するアーカイブがありません。' : 'スレッドがありません。'));
@@ -644,14 +759,19 @@ function setup() {
   const search = button('検索・操作', 'search', palette, 'nav-item');
   search.append(h('kbd', '', apple ? '⌘ K' : 'Ctrl K'));
   $('search').append(search);
-  $('project').append(h('div', 'project-icon', icon(info.demo ? 'ball' : 'folder', 20)),
-    h('div', 'project-label', h('b', 'truncate', info.project), h('small', '', info.demo ? 'デモワークスペース' : 'ローカルプロジェクト')));
+  $('project').append(h('button', {
+    type: 'button', class: 'project-switch', title: info.relatedRepos?.length ? 'プロジェクトを切り替え' : info.project,
+    onclick: projectSwitcher
+  }, h('div', 'project-icon', icon(info.demo ? 'ball' : 'folder', 20)),
+  h('div', 'project-label', h('b', 'truncate', info.project),
+    h('small', '', info.demo ? 'デモワークスペース' : info.relatedRepos?.length ? 'マルチリポジトリ (' + (info.relatedRepos.length + 1) + ')' : 'ローカルプロジェクト'))));
   $('shade').onclick = toggleSidebar;
   compact.addEventListener('change', () => { drawer = false; layout(); });
   narrow.addEventListener('change', () => { view = 'chat'; layout(); });
   document.addEventListener('keydown', e => {
     if (e.isComposing || switching || $('dialog').open) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFindBar(); }
     if (e.altKey && (e.code === 'KeyN' || e.key === 'n')) { e.preventDefault(); newDialog(); }
     if (e.key === 'Escape' && (drawer || narrow.matches)) chat();
   });

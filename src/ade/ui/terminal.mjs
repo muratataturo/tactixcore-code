@@ -1,4 +1,4 @@
-import { h, button, tool, ask, copy, notify } from './render.mjs';
+import { h, button, tool, ask, copy, duration, notify } from './render.mjs';
 import { icon } from './icons.mjs';
 
 export function terminalPanel(ctx, s, draw) {
@@ -7,6 +7,28 @@ export function terminalPanel(ctx, s, draw) {
   const busy = !!t.running || t.archived;
   const presets = ctx.info().commandPresets ?? [];
   const runs = t.messages.filter(m => m.check?.kind === 'terminal' || m.check?.kind === 'tests').reverse();
+  const procs = t.procs ?? [];
+
+  async function startBg(cmd) {
+    const trimmed = cmd.trim();
+    if (!trimmed) return;
+    if (!enabled) return ctx.tests();
+    const yes = await ask({
+      title: 'バックグラウンドで起動しますか？',
+      submit: '常駐起動する',
+      detail: [
+        h('code', '', ctx.state().rootPath || ctx.info().project),
+        h('pre', 'raw', trimmed),
+        h('p', 'muted', 'スレッドをブロックせずにバックグラウンドで動作します（同時2件まで）。端末タブからいつでも停止できます。')
+      ]
+    });
+    if (yes && ctx.thread().id === t.id) {
+      s.cmd = '';
+      await ctx.query('procStart', { command: trimmed, confirm: true });
+      notify('バックグラウンドプロセスを起動しました');
+      draw(true);
+    }
+  }
 
   async function execute(cmd) {
     const trimmed = cmd.trim();
@@ -46,7 +68,9 @@ export function terminalPanel(ctx, s, draw) {
       e.preventDefault();
       execute(input.value);
     }
-  }, input, button('実行', 'play', () => execute(input.value), 'btn primary compact', { disabled: !enabled || busy }));
+  }, input,
+  button('実行', 'play', () => execute(input.value), 'btn primary compact', { disabled: !enabled || busy }),
+  button('常駐', 'activity', () => startBg(input.value), 'btn compact', { disabled: !enabled || t.archived, title: 'バックグラウンドプロセスとして起動' }));
 
   return h('div', 'pane-content',
     h('div', 'line-title', h('h2', '', '端末'), h('span', 'push'),
@@ -62,6 +86,23 @@ export function terminalPanel(ctx, s, draw) {
       disabled: !enabled || busy, title: p.desc
     }))),
     form,
+    procs.length > 0 && [
+      h('div', 'section-heading', 'バックグラウンドプロセス', h('span', 'count', procs.filter(p => p.status === 'running').length)),
+      ...procs.map(p => h('div', 'proc-card',
+        h('div', 'meta',
+          p.status === 'running' ? h('span', 'spinner') : icon(p.exitCode === 0 || p.status === 'stopped' ? 'check' : 'info', 14),
+          h('code', 'truncate', p.command),
+          h('span', 'push'),
+          h('small', 'num', p.status === 'running' ? duration(Date.now() - p.startedAt) : p.status === 'stopped' ? '停止済み' : '終了 ' + p.exitCode),
+          p.status === 'running' && button('停止', 'stop', async () => {
+            await ctx.query('procStop', { procId: p.id });
+            notify('プロセスを停止しました');
+            draw(true);
+          }, 'text-btn')),
+        p.output && h('pre', 'raw term-out', p.output),
+        p.output && h('div', 'actions',
+          button('出力を引用', 'quote', () => ctx.quote(p.output, 'このバックグラウンドプロセスの出力を確認してください。'), 'text-btn', { disabled: t.archived }))))
+    ],
     t.running && h('div', 'term-live',
       h('div', 'meta', h('span', 'spinner'), h('b', '', t.running.label), h('span', 'push'), h('small', '', 'リアルタイム出力')),
       h('pre', 'raw term-out', t.running.text || '実行中…')),
