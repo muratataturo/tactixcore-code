@@ -527,10 +527,12 @@ function quickOpenFile() {
   const list = h('div', 'palette-list');
   const filter = h('input', { placeholder: 'ファイル名を入力して素早く開く…', 'aria-label': 'ファイル検索', autofocus: '', type: 'search' });
   const close = modal('ファイルを開く（Quick Open）', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
-  let timer;
+  let timer, seq = 0;
   async function load() {
+    const reqId = ++seq;
     const q = filter.value.trim();
     const { items } = await query('mention', { query: q });
+    if (reqId !== seq || !filter.isConnected) return;
     const ranked = q
       ? items
         .map(item => ({ item, score: rankFuzzyMatch(q, item.label || item.path) }))
@@ -660,8 +662,9 @@ function palette() {
         .sort((a, b) => b.score - a.score)
         .map(x => x.row)
       : choices;
-    list.replaceChildren(...filtered.map(([name, symbol, run]) =>
-      button(name, symbol, () => { close(); return run(); }, 'choice')));
+    list.replaceChildren(...(filtered.length
+      ? filtered.map(([name, symbol, run]) => button(name, symbol, () => { close(); return run(); }, 'choice'))
+      : [h('p', 'muted', '一致する項目が見つかりません。')]));
     select(0);
   }
   filter.oninput = draw;
@@ -904,8 +907,9 @@ function renderStatus() {
   const usage = t.messages.filter(m => m.usage).map(m => m.usage);
   if (t.running?.usage) usage.push(t.running.usage);
   const total = key => usage.reduce((n, u) => n + (u[key] || 0), 0);
-  const lastTimed = t.running?.usage
-    ? { output: t.running.usage.output ?? 0, elapsed: Math.max(1, Date.now() - t.running.at) }
+  const liveElapsed = t.running?.usage ? Date.now() - t.running.at : 0;
+  const lastTimed = t.running?.usage && liveElapsed >= 300
+    ? { output: t.running.usage.output ?? 0, elapsed: liveElapsed }
     : t.messages.findLast(m => m.usage && m.elapsed > 300 && m.usage.output > 0);
   const tps = lastTimed ? Math.round(((lastTimed.usage?.output ?? lastTimed.output) * 1000) / lastTimed.elapsed) : 0;
   $('status').replaceChildren(h('span', 'connected' + (online ? '' : ' down'), h('i'), online ? 'ローカル接続' : '再接続中'),
