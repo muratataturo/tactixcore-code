@@ -26,6 +26,8 @@ const diffStatsCache = new Map();
 const DIFF_CACHE_IDLE_MS = 10 * 60_000;
 let diffEvictTimer;
 function touchDiffCache(key, stats) {
+  // Delete before set so JS Map insertion order reflects true LRU recency.
+  diffStatsCache.delete(key);
   diffStatsCache.set(key, { stats, at: Date.now() });
   if (diffStatsCache.size > 256) {
     const oldest = diffStatsCache.keys().next().value;

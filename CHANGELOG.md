@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.51.0
+
+- **`diffStatsCache` の真の LRU 退避**: `host.mjs` の `touchDiffCache()` で既存キー更新前に `delete()` を呼び、`Map` の挿入順が最新利用順（LRU）になるよう修正しました。
+
 ## 0.50.0
 
 - **Studio 映像照合の `clock()` / `duration` 安全性強化**: `studio-detail.mjs` で非有限値（`NaN`/`undefined`）を `—` と表示し、`duration` 未確定時のシークを保護しました。
