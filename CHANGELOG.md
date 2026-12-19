@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.54.0
+
+- **`docs/ade.md` 同期（v0.46〜v0.53 反映）**: `--allow-tests` の端末コマンド・バックグラウンドプロセス説明、Studio 絞り込みの `Escape` クリア、`prefers-reduced-motion: reduce` 対応を反映し、全 118 件テスト・Playwright E2E 3 本・3 製品連携検証およびローカル dev 更新を完了しました。
+
 ## 0.53.0
 
 - **第3バッチ回帰テスト追加**: `match.mjs` 単一パス集計 / 最大 xG 抽出・`telemetry.mjs` span 500 件上限および 64 KiB 超過応答拒否・`sessions.mjs` 不正 NDJSON スキップおよび 8 MiB 上限保護の単体テストを `ade-enhancements.test.mjs` に追加しました。
