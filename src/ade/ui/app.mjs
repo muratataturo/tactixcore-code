@@ -46,10 +46,13 @@ const ctx = {
     chat();
     const target = $('messages').querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
     if (!target) return notify('元のメッセージが見つかりませんでした。', true);
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    target.classList.remove('cite-flash');
-    void target.offsetWidth;
-    target.classList.add('cite-flash');
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+    if (!reducedMotion) {
+      target.classList.remove('cite-flash');
+      void target.offsetWidth;
+      target.classList.add('cite-flash');
+    }
   },
   startStudio: async (ticket, library) => {
     if (pending || switching) fail('前の操作の完了をお待ちください。');
