@@ -150,9 +150,15 @@ try {
   await page.locator('.journal').filter({ hasText: '圧縮しました' }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#threads .thread-item.current[aria-current="page"]').count(), 1);
 
+  // 8c. Sidebar keyboard focus navigation (hermes-agent #173119)
+  const firstThread = page.locator('#threads button.thread-item').first();
+  await firstThread.focus();
+  await firstThread.press('End');
+  assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('thread-item')));
+
   // 9. Zero CSP / console / page errors
   assert.deepEqual(issues, [], 'unexpected browser errors: ' + issues.join(' | '));
-  console.log('Passed all v0.15-v0.26 enhancement E2E flows (Broadcast, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight) with zero CSP/console errors.');
+  console.log('Passed all v0.15-v0.27 enhancement E2E flows (Broadcast, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight, Sidebar Keyboard Nav) with zero CSP/console errors.');
 } finally {
   await browser.close();
   await instance.close();

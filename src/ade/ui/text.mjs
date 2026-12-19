@@ -170,3 +170,25 @@ export function parseCodeFenceInfo(rawInfo) {
   const label = path.split(/[\\/]/).filter(Boolean).at(-1) || path;
   return { lang, path, label };
 }
+
+// Trim a shared leading space/tab margin from copied terminal output using a
+// single pass over the split rows, leaving unindented or blank selections intact (orca #74035).
+export function trimCommonIndent(text) {
+  if (typeof text !== 'string' || !text.length) return '';
+  const rows = text.split('\n');
+  let margin = Infinity;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row.length) continue;
+    let j = 0;
+    while (j < row.length && (row[j] === ' ' || row[j] === '\t')) j++;
+    if (j === row.length) continue;
+    if (j === 0) return text;
+    if (j < margin) margin = j;
+  }
+  if (!Number.isFinite(margin) || margin === 0) return text;
+  for (let i = 0; i < rows.length; i++) {
+    rows[i] = rows[i].length > margin ? rows[i].slice(margin) : '';
+  }
+  return rows.join('\n');
+}

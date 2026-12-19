@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
 import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
 import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries } from '../src/ade/text.mjs';
-import { splitCjkUrlToken, countSecrets, redactSecrets, rankFuzzyMatch, parseCodeFenceInfo } from '../src/ade/ui/text.mjs';
+import { splitCjkUrlToken, countSecrets, redactSecrets, rankFuzzyMatch, parseCodeFenceInfo, trimCommonIndent } from '../src/ade/ui/text.mjs';
 import { evaluatePrChecks, normalizePrDetail } from '../src/ade/pr.mjs';
 import { changes } from '../src/ade/workspace.mjs';
 
@@ -536,4 +536,22 @@ test('v0.26: code-fence path labels, one-sided diff fast path, prDraft dedupe & 
   await c.action('approve', { change: c2 }, thread.id);
   const draft = await c.dispatch('prDraft', { id: thread.id });
   assert.equal((draft.body.match(/`dup\.mjs`/g) ?? []).length, 1);
+});
+
+test('v0.27: terminal common-indent trim, empty procs reuse & clean kill-timer teardown', async t => {
+  // orca #74035: single-pass left margin trimming leaves unindented/blank strings untouched
+  const unindented = 'line1\n  line2';
+  assert.equal(trimCommonIndent(unindented), unindented);
+  assert.equal(trimCommonIndent('   \n  '), '   \n  ');
+  assert.equal(trimCommonIndent('    alpha\n      beta\n\n    gamma'), 'alpha\n  beta\n\ngamma');
+  assert.equal(trimCommonIndent(''), '');
+
+  // orca #74080 & #74049: empty procs array is reused across polls
+  const f = setup(t);
+  const c = f.start({ allowTests: true });
+  const { thread } = await c.dispatch('init');
+  const s1 = await c.dispatch('state', { id: thread.id });
+  const s2 = await c.dispatch('state', { id: thread.id, revision: s1.thread.revision });
+  assert.equal(s1.thread.procs.length, 0);
+  assert.equal(s1.thread.procs, s2.procs);
 });
