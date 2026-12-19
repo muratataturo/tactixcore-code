@@ -18,7 +18,7 @@ const usage = [
   'The default view is Strategy Navigator dev (read-only), or the pitch with --match.',
   '--studio dev opens the team browser even with --match. --studio off disables Studio.',
   '--offline disables provider calls, Studio and analysis engines.',
-  '--allow-tests lets you confirm node --test for trusted projects. Tests run with your OS permissions.',
+  '--allow-tests lets you confirm node --test, terminal commands and background processes for trusted projects. Commands run with your OS permissions.',
   '--demo uses a temporary workspace with synthetic shots; closing the host discards it.'
 ].join('\n');
 
