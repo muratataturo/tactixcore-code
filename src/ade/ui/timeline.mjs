@@ -94,10 +94,15 @@ function messageView(ctx, m) {
   }
   if (m.role === 'system') {
     const lastUser = m.stopped ? t.messages.slice(0, t.messages.indexOf(m)).findLast(x => x.role === 'user') : null;
-    return h('div', { 'data-msg-id': m.id }, h('div', 'journal' + (m.failed ? ' failure' : ''),
-      icon(m.failed ? 'info' : 'check'), h('span', '', m.text),
-      lastUser && button('入力欄に戻す', 'undo', () => ctx.fill(lastUser.text), 'text-btn'),
-      stamps), changedFilesCard(ctx, m.proposals));
+    return h('div', { 'data-msg-id': m.id },
+      m.partialText && h('details', { class: 'partial-reply', open: '' },
+        h('summary', '', icon('spark', 13), h('span', '', '中断前に受信した内容（未完了）'),
+          h('span', 'push'), tool('コピー', 'copy', () => copy(m.partialText), 'tool mini-sm')),
+        h('div', 'partial-reply-body', markdown(m.partialText))),
+      h('div', 'journal' + (m.failed ? ' failure' : ''),
+        icon(m.failed ? 'info' : 'check'), h('span', '', m.text),
+        lastUser && button('入力欄に戻す', 'undo', () => ctx.fill(lastUser.text), 'text-btn'),
+        stamps), changedFilesCard(ctx, m.proposals));
   }
   const showPitch = m.kind === 'shots' && m.matchHash === t.matchKey && t.match?.shots.some(shot => shot.id === m.focus);
   const refs = m.report;

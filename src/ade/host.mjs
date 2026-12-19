@@ -286,8 +286,19 @@ export function createHost(options) {
         t.changes.push(...pending);
         succeeded = true;
       } catch (error) {
+        // Keep already-streamed safe partial output readable when the user stops a turn mid-stream
+        // (hermes-agent #173288), while keeping failed/truncated responses strictly empty per contract.
+        const partial = controller.signal.aborted && typeof view.text === 'string' && view.text.trim() && allowedText(view.text)
+          ? view.text.trim().slice(0, 16000)
+          : '';
         response = message('system', controller.signal.aborted ? '実行を停止しました。' : messageFor(error),
-          { failed: true, stopped: controller.signal.aborted, usage: view.usage, model: view.label });
+          {
+            failed: true,
+            stopped: controller.signal.aborted,
+            usage: view.usage,
+            model: view.label,
+            ...(partial ? { partialText: partial } : {})
+          });
       }
       response.steps = view.steps;
       response.elapsed = Date.now() - view.at;
