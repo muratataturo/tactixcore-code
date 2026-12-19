@@ -154,6 +154,11 @@ export async function openAnnotator(ctx, { source, title, caption = '' }) {
     drag = null;
     renderCanvas();
   });
+  canvas.addEventListener('pointercancel', () => {
+    if (!drag) return;
+    drag = null;
+    renderCanvas();
+  });
 
   const arrowBtn = button('矢印', 'link', () => { toolMode = 'arrow'; syncToolbar(); }, 'btn compact');
   const textBtn = button('テキスト', 'edit', () => { toolMode = 'text'; syncToolbar(); labelInput.focus(); }, 'btn compact');

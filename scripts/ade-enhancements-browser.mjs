@@ -53,9 +53,10 @@ try {
   await page.goto(instance.url);
   await page.locator('#shell').waitFor({ state: 'visible' });
 
-  // 1. Broadcast Mode toggle
+  // 1. Broadcast Mode toggle & toast ARIA role (v0.32)
   await page.getByRole('button', { name: '画面共有マスク（Broadcast Mode）' }).click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.broadcast), 'on');
+  assert.equal(await page.locator('#toasts .toast').getAttribute('role'), 'status');
   await page.getByRole('button', { name: '共有マスク ON' }).click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.broadcast), 'off');
 
@@ -156,9 +157,29 @@ try {
   await firstThread.press('End');
   assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('thread-item')));
 
+  // 8d. @-mention keyboard navigation (ArrowDown / Escape) & focus restore (v0.31 / v0.32)
+  await prompt.focus();
+  await prompt.fill('@');
+  await page.locator('#suggest.mention-list button.mention-item').first().waitFor({ state: 'visible' });
+  await prompt.press('ArrowDown');
+  const activeCount = await page.locator('#suggest.mention-list button.mention-item.active').count();
+  assert.equal(activeCount, 1);
+  await prompt.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#suggest')?.classList.contains('mention-list'));
+  await prompt.fill('');
+
+  // 8e. Command Palette empty state message (v0.30) & dialog focus restore (v0.32)
+  await prompt.focus();
+  await page.keyboard.press('Control+K');
+  await page.locator('#dialog input[type="search"]').fill('zzzz_no_match_9999');
+  await page.locator('#dialog .palette-list p', { hasText: '一致する項目が見つかりません。' }).waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await page.locator('#dialog').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'prompt');
+
   // 9. Zero CSP / console / page errors
   assert.deepEqual(issues, [], 'unexpected browser errors: ' + issues.join(' | '));
-  console.log('Passed all v0.15-v0.27 enhancement E2E flows (Broadcast, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight, Sidebar Keyboard Nav) with zero CSP/console errors.');
+  console.log('Passed all v0.15-v0.35 enhancement E2E flows (Broadcast, Toast Role, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight, Sidebar Keyboard Nav, @mention Kbd, Palette Empty & Focus Restore) with zero CSP/console errors.');
 } finally {
   await browser.close();
   await instance.close();

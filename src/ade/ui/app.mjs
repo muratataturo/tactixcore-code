@@ -559,6 +559,10 @@ function quickOpenFile() {
       : [h('p', 'muted', '一致するファイルが見つかりません。')]));
   }
   filter.oninput = () => { clearTimeout(timer); timer = setTimeout(() => load().catch(showError), 100); };
+  filter.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+  };
   void load().catch(showError);
 }
 
@@ -673,6 +677,7 @@ function palette() {
   filter.oninput = draw;
   filter.onkeydown = e => {
     if (e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
     if (e.key.startsWith('Arrow') || e.key === 'Enter') {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); select(selected + (e.key === 'ArrowUp' ? -1 : 1)); }
       if (e.key === 'Enter') list.children[selected]?.click();
