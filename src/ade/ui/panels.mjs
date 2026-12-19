@@ -127,17 +127,18 @@ export async function filesPanel(ctx, s, draw) {
         { disabled: offset + items.length >= total })));
   }
   renderList(entries);
-  let searchTimer;
+  let searchTimer, searchSeq = 0;
   function search(e) {
     s.offset = 0;
     s.filter = e.target.value;
     const filter = s.filter;
+    const reqId = ++searchSeq;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(async () => {
-      if (!list.isConnected) return;
+      if (reqId !== searchSeq || !list.isConnected) return;
       try {
         const result = await ctx.query('browse', { path, filter });
-        if (filter === s.filter && list.isConnected) renderList(result);
+        if (reqId === searchSeq && filter === s.filter && list.isConnected) renderList(result);
       } catch (error) { showError(error); }
     }, 120);
   }
@@ -154,7 +155,14 @@ export async function filesPanel(ctx, s, draw) {
   h('div', 'crumb', path && tool('上のフォルダ', 'back', () => navigate(parent(path))),
     button(ctx.info().project, 'folder', () => navigate(''), 'text-btn'), path && h('span', 'truncate', '/ ' + path)),
   h('label', 'filter', icon('search'), h('input', { type: 'search', value: s.filter, placeholder: 'このフォルダを検索',
-    'aria-label': 'ファイルの絞り込み', oninput: search })), list);
+    'aria-label': 'ファイルの絞り込み', oninput: search,
+    onkeydown: e => {
+      if (e.key === 'Escape' && e.target.value) {
+        e.preventDefault();
+        e.target.value = '';
+        search(e);
+      }
+    } })), list);
 }
 
 function lineNumbers(start, count) {
