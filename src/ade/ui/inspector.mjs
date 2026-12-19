@@ -1,5 +1,6 @@
 import { $, h, button, tool, empty } from './render.mjs';
 import { filesPanel, changesPanel, analysisPanel } from './panels.mjs';
+import { terminalPanel } from './terminal.mjs';
 import { pitchPanel } from './pitch.mjs';
 import { releaseVideo } from './media.mjs';
 import { comparePanel } from './compare.mjs';
@@ -10,6 +11,7 @@ const localTabs = [
   ['pitch', 'ピッチ', 'pitch', pitchPanel],
   ['files', 'ファイル', 'folder', filesPanel],
   ['changes', '変更', 'diff', changesPanel],
+  ['terminal', '端末', 'terminal', terminalPanel],
   ['analysis', '分析', 'chart', analysisPanel]
 ];
 

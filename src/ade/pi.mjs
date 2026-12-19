@@ -74,7 +74,7 @@ export async function runPiTurn(options) {
   const cwd = workspace.root;
   const seen = new Map(attachments.map(file => [file.path, file.sha]));
   const tools = fileTools({ ...options, seen });
-  let session;
+  let session, detachSteer;
   const abort = () => { void session?.abort().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
   try {
@@ -117,6 +117,9 @@ export async function runPiTurn(options) {
     }
     ({ session } = await createAgentSession({ cwd, agentDir, ...provider, settingsManager,
       resourceLoader, sessionManager: manager, customTools: tools, tools: tools.map(tool => tool.name) }));
+    detachSteer = options.onSteer?.(note => {
+      if (typeof session?.steer === 'function') void session.steer(note).catch(() => {});
+    });
     session.subscribe(event => {
       if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
         const partial = event.message.content.filter(c => c.type === 'text').map(c => c.text).join('');
@@ -137,6 +140,7 @@ export async function runPiTurn(options) {
     if (error instanceof AdeError) throw error;
     throw new AdeError('MODEL_FAILED', 'Pi に接続できません。モデルの設定と通信を確認してください。');
   } finally {
+    detachSteer?.();
     signal.removeEventListener('abort', abort);
     session?.dispose();
     parent.end();

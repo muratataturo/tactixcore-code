@@ -4,11 +4,14 @@ import { timeline, activeRun } from './timeline.mjs';
 import { composer } from './composer.mjs';
 import { inspector } from './inspector.mjs';
 
+const requestedThread = new URLSearchParams(location.search).get('thread');
 const token = location.hash.slice(1) || sessionStorage.getItem('ade.token');
 if (location.hash) {
   history.replaceState(null, '', '/');
   sessionStorage.setItem('ade.token', token);
   sessionStorage.removeItem('ade.thread');
+} else if (location.search) {
+  history.replaceState(null, '', '/');
 }
 const narrow = matchMedia('(max-width: 760px)');
 const compact = matchMedia('(max-width: 1080px)');
@@ -27,6 +30,7 @@ function toggleBroadcast() {
 
 let info, state, panel, compose, online = true, switching, pending = false;
 let archive = false, drawer = false, collapsed = localStorage.getItem('ade.sidebar') === 'closed';
+let threadGroup = 'all', threadQuery = '';
 let view = 'chat', panelHidden = localStorage.getItem('ade.panel') === 'closed';
 const thread = () => state.thread;
 const ctx = {
@@ -105,7 +109,7 @@ async function refresh(id, git = false, end = false) {
     thread().queue = next.queue ?? [];
     renderThreads(); renderLineage(); renderBgWork(); renderStatus(); compose.render();
     if (next.running) renderTimeline(false, true);
-    if (panel.current().tab === 'compare') panel.draw(true);
+    if (panel.current().tab === 'compare' || panel.current().tab === 'terminal') panel.draw(true);
     return;
   }
   const changed = next.thread.revision !== thread().revision;
@@ -322,6 +326,7 @@ function threadMenu() {
     if (t.messages.length) option('新しいスレッドに分岐', 'fork', () => fork(t.messages.at(-1)));
   }
   if (state.rootPath) option('作業フォルダのパスをコピー', 'folder', () => copy(state.rootPath));
+  option('スレッドのリンクをコピー', 'link', () => copy(location.origin + '/?thread=' + encodeURIComponent(t.id)));
   if (info.agents?.length) option('外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title));
   if (t.branch) option('専用作業ツリーを安全に削除', 'trash', removeWorktreeDialog, !!t.running);
   option('スレッドを比較', 'split', compare);
@@ -370,8 +375,10 @@ function palette() {
   const choices = [
     ...(info.studio.enabled ? [['Strategy Navigator　dev のチームと試合', 'team', () => panel.open('studio')]] : []),
     ['新しいスレッド', 'plus', newDialog], ['ファイルを開く', 'folder', () => panel.open('files')],
-    ['変更を確認', 'diff', () => panel.open('changes')], ['試合分析', 'chart', () => panel.open('analysis')],
+    ['変更を確認', 'diff', () => panel.open('changes')], ['端末を開く', 'terminal', () => panel.open('terminal')],
+    ['試合分析', 'chart', () => panel.open('analysis')],
     ['シュートマップ', 'pitch', () => panel.open('pitch')], ['サンプル試合', 'ball', sample],
+    ['アーカイブを検索', 'archive', () => { archive = true; renderThreads(); }],
     ['テストを実行', 'play', tests], ['実行ログ', 'terminal', logDialog],
     ['スレッドを比較', 'split', compare],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true })],
@@ -478,7 +485,17 @@ function renderBgWork() {
 }
 
 function renderThreads() {
-  const list = state.threads.filter(t => t.archived === archive);
+  const q = threadQuery.trim().toLowerCase();
+  const baseList = state.threads.filter(t => t.archived === archive);
+  const list = baseList.filter(t => {
+    if (!archive && threadGroup === 'dev' && !t.studioTeam) return false;
+    if (!archive && threadGroup === 'worktree' && !t.branch) return false;
+    if (q) {
+      const hay = [t.title, t.studioTeam, t.studioGame, t.branch].filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
   const byId = new Map(list.map(t => [t.id, t]));
   const childrenMap = new Map();
   const roots = [];
@@ -496,32 +513,85 @@ function renderThreads() {
   };
   for (const r of roots) visit(r, false);
   const tree = $('threads');
+  const hasGroups = !archive && baseList.some(t => t.studioTeam || t.branch);
+  const groupBar = hasGroups && h('div', 'sidebar-groups',
+    [['all', 'すべて'], ['dev', 'dev'], ['worktree', 'worktree']].map(([key, label]) =>
+      h('button', {
+        type: 'button',
+        class: 'group-pill' + (threadGroup === key ? ' active' : ''),
+        onclick: () => { threadGroup = key; renderThreads(); }
+      }, label)));
+  const archiveSearch = archive && h('label', 'filter sidebar-search', icon('search', 14), h('input', {
+    type: 'search',
+    value: threadQuery,
+    placeholder: 'アーカイブを検索…',
+    'aria-label': 'アーカイブを検索',
+    oninput: e => { threadQuery = e.target.value; renderThreads(); }
+  }));
   tree.replaceChildren(h('div', 'section-heading', archive ? 'アーカイブ' : 'スレッド', h('span', 'count', list.length),
-    h('span', 'push'), archive && button('戻る', 'back', () => { archive = false; renderThreads(); }, 'text-btn')),
+    h('span', 'push'), archive && button('戻る', 'back', () => { archive = false; threadQuery = ''; renderThreads(); }, 'text-btn')),
+  groupBar,
+  archiveSearch,
   ...ordered.map(([t, isChild]) => h('button', { class: 'thread-item' + (t.id === thread().id ? ' current' : '') + (isChild ? ' child-thread' : ''),
     title: t.title, 'aria-current': t.id === thread().id ? 'page' : null, onclick: () => switchTo(t.id) },
   t.running ? h('span', 'spinner') : icon(t.pinned ? 'pin' : t.branch ? 'branch' : t.studioTeam ? 'team' : 'thread', 15),
   h('span', 'truncate', t.title, t.studioTeam && h('small', 'truncate', t.studioTeam + ' ／ ' + t.studioGame)),
   t.pending > 0 && h('span', { class: 'counter', title: '確認待ちの変更案' }, t.pending),
   h('small', '', t.running ? '実行中' : (Date.now() - t.updated < 86400000 ? time(t.updated) : new Date(t.updated).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }))))));
-  if (!list.length) tree.append(h('p', 'muted', 'スレッドがありません。'));
+  if (!list.length) tree.append(h('p', 'muted', archive && q ? '一致するアーカイブがありません。' : 'スレッドがありません。'));
   $('utility').replaceChildren(button('スレッドを比較', 'split', compare, 'nav-item'),
     button(archive ? 'スレッドに戻る' : 'アーカイブ', archive ? 'back' : 'archive',
-    () => { archive = !archive; renderThreads(); }, 'nav-item'), button('設定', 'settings', settings, 'nav-item'));
+    () => { archive = !archive; threadQuery = ''; renderThreads(); }, 'nav-item'), button('設定', 'settings', settings, 'nav-item'));
 }
+function usageDialog() {
+  const t = thread();
+  const rows = t.messages.filter(m => m.usage).map((m, idx) => ({
+    turn: idx + 1,
+    at: m.at,
+    model: m.usage.model || m.model || 'Pi',
+    input: m.usage.input ?? 0,
+    output: m.usage.output ?? 0,
+    usd: m.usage.usd ?? 0,
+    elapsed: m.elapsed ?? 0
+  }));
+  const box = h('div', 'dialog-body');
+  modal('トークン・費用の内訳', box);
+  if (!rows.length) {
+    box.append(h('p', 'muted', 'このスレッドにはまだ Pi の利用記録がありません。'));
+    return;
+  }
+  box.append(h('table', 'usage-table',
+    h('thead', '', h('tr', '', h('th', '', '#'), h('th', '', 'モデル'), h('th', 'num', '入力'), h('th', 'num', '出力'), h('th', 'num', '速度'), h('th', 'num', '費用'))),
+    h('tbody', '', rows.map(r => {
+      const tps = r.elapsed > 300 && r.output > 0 ? Math.round((r.output * 1000) / r.elapsed) + ' tok/s' : '—';
+      return h('tr', '',
+        h('td', 'num', r.turn),
+        h('td', 'truncate', r.model.replace('openai/', '')),
+        h('td', 'num', r.input.toLocaleString()),
+        h('td', 'num', r.output.toLocaleString()),
+        h('td', 'num', tps),
+        h('td', 'num status-cost', '$' + r.usd.toFixed(4)));
+    }))));
+}
+
 function renderStatus() {
   const t = thread();
   const jobs = state.threads.filter(i => i.running);
   const usage = t.messages.filter(m => m.usage).map(m => m.usage);
   if (t.running?.usage) usage.push(t.running.usage);
   const total = key => usage.reduce((n, u) => n + (u[key] || 0), 0);
+  const lastTimed = t.running?.usage
+    ? { output: t.running.usage.output ?? 0, elapsed: Math.max(1, Date.now() - t.running.at) }
+    : t.messages.findLast(m => m.usage && m.elapsed > 300 && m.usage.output > 0);
+  const tps = lastTimed ? Math.round(((lastTimed.usage?.output ?? lastTimed.output) * 1000) / lastTimed.elapsed) : 0;
   $('status').replaceChildren(h('span', 'connected' + (online ? '' : ' down'), h('i'), online ? 'ローカル接続' : '再接続中'),
     button(t.branch ?? state.git?.branch ?? info.project, state.git ? 'branch' : 'folder',
       () => panel.open(state.git ? 'changes' : 'files'), 'footer-item'),
     button(jobs.length ? jobs.length + ' 件を実行中' : '実行ログ', 'terminal', logDialog, 'footer-item'),
     h('span', 'push'),
-    ...(usage.length ? [h('span', 'num', (total('input') + total('output')).toLocaleString()
-      + (total('inputMissing') || total('outputMissing') ? '+ tokens' : ' tokens')),
+    ...(tps > 0 ? [h('span', 'num', tps + ' tok/s')] : []),
+    ...(usage.length ? [button((total('input') + total('output')).toLocaleString()
+      + (total('inputMissing') || total('outputMissing') ? '+ tokens' : ' tokens'), null, usageDialog, 'footer-item num'),
       h('span', 'num status-cost', total('costMissing') ? '費用未確定' : total('usd') > 0 && total('usd') < 0.0001
         ? '<$0.0001' : '$' + total('usd').toFixed(4))] : []),
     h('span', 'status-version', 'v' + info.version));
@@ -599,7 +669,7 @@ function setup() {
 }
 
 async function boot() {
-  const prior = sessionStorage.getItem('ade.thread');
+  const prior = requestedThread || sessionStorage.getItem('ade.thread');
   try { info = await api('init', prior ? { id: prior } : {}); }
   catch (error) {
     if (error.status !== 404 || !prior) throw error;

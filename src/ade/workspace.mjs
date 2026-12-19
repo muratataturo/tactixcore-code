@@ -167,7 +167,26 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
     }
     return { path, parts: changes(original, file.text), head: repo.head };
   }
-  return { root, read, list, browse, draft, apply, status, gitDiff };
+  function commit(commitMessage, paths) {
+    const msg = typeof commitMessage === 'string' ? commitMessage.trim() : '';
+    ensure(msg && msg.length <= 200 && !/[\r\n\0]/.test(msg) && allowedText(msg),
+      'BAD_COMMIT_MESSAGE', '1行の安全なコミットメッセージを入力してください。');
+    const repo = status();
+    ensure(repo && repo.files.length > 0, 'NO_CHANGES', 'コミット対象の変更がありません。');
+    const selected = Array.isArray(paths) && paths.length
+      ? paths.filter(p => repo.files.some(f => f.path === p))
+      : repo.files.map(f => f.path);
+    ensure(selected.length > 0, 'NO_CHANGES', '有効なコミット対象ファイルがありません。');
+    try {
+      git(root, ['add', '--', ...selected]);
+      git(root, ['commit', '--no-verify', '-m', msg]);
+      const sha = git(root, ['rev-parse', '--short', 'HEAD']).toString().trim();
+      return { sha, count: selected.length, branch: repo.branch, message: msg };
+    } catch {
+      throw new AdeError('COMMIT_FAILED', 'コミットを作成できませんでした。Git のユーザー設定（user.name / user.email）と状態を確認してください。');
+    }
+  }
+  return { root, read, list, browse, draft, apply, status, gitDiff, commit };
 }
 
 export function isCheckout(root, path, branch) {
