@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensure } from './errors.mjs';
 import { allowedText } from './workspace.mjs';
+import { safeGitEnv, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice } from './text.mjs';
 
 const maxOutput = 128 * 1024;
 const timeoutMs = 120_000;
@@ -20,6 +21,13 @@ function sanitizeOutput(text) {
   return allowedText(text) ? text : '[保護対象パターンを検出したため一部出力を伏せました]\n';
 }
 
+function terminateProcessTree(child, sig) {
+  try {
+    if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig);
+    else child.kill(sig);
+  } catch { /* already exited */ }
+}
+
 export async function runTerminalCommand(root, command, { signal, onText, progress }) {
   const trimmed = typeof command === 'string' ? command.trim() : '';
   ensure(trimmed && trimmed.length <= 1000 && !/[\r\n\0]/.test(trimmed) && allowedText(trimmed),
@@ -29,6 +37,7 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
   const shell = process.platform === 'win32' ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', trimmed] : ['-lc', trimmed];
   let combined = '';
+  let combinedBytes = 0;
   let truncated = false;
   let timedOut = false;
 
@@ -37,6 +46,7 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
       const child = spawn(shell, args, {
         cwd: root,
         shell: false,
+        detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
@@ -46,22 +56,27 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
           USERPROFILE: home,
           LANG: process.env.LANG || 'C.UTF-8',
           TERM: 'dumb',
-          CI: '1'
+          CI: '1',
+          ...safeGitEnv
         }
       });
 
       const append = chunk => {
-        const str = chunk.toString('utf8');
-        if (Buffer.byteLength(combined) < maxOutput) {
-          combined += str;
-          if (Buffer.byteLength(combined) > maxOutput) {
-            combined = combined.slice(0, maxOutput) + '\n…（出力上限 128 KiB で省略）';
-            truncated = true;
-          }
-          onText?.(sanitizeOutput(combined));
-        } else if (!truncated) {
+        if (combinedBytes >= maxOutput) {
           truncated = true;
+          return;
         }
+        const str = chunk.toString('utf8');
+        const bytes = Buffer.byteLength(str, 'utf8');
+        if (combinedBytes + bytes > maxOutput) {
+          combined = flattenRetainedSlice(sliceUtf8Head(combined + str, maxOutput)) + '\n…（出力上限 128 KiB で省略）';
+          combinedBytes = maxOutput;
+          truncated = true;
+        } else {
+          combined += str;
+          combinedBytes += bytes;
+        }
+        onText?.(sanitizeOutput(combined));
       };
 
       child.stdout.on('data', append);
@@ -69,10 +84,10 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
 
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGTERM');
+        terminateProcessTree(child, 'SIGTERM');
       }, timeoutMs);
 
-      const onAbort = () => child.kill('SIGTERM');
+      const onAbort = () => terminateProcessTree(child, 'SIGTERM');
       signal?.addEventListener('abort', onAbort, { once: true });
 
       child.on('error', err => {
@@ -135,7 +150,8 @@ export function createProcessManager(onUpdate) {
         USERPROFILE: home,
         LANG: process.env.LANG || 'C.UTF-8',
         TERM: 'dumb',
-        CI: '1'
+        CI: '1',
+        ...safeGitEnv
       }
     });
 
@@ -145,8 +161,9 @@ export function createProcessManager(onUpdate) {
     };
     const append = chunk => {
       entry.output += chunk.toString('utf8');
-      if (Buffer.byteLength(entry.output) > maxLog) {
-        entry.output = '…\n' + entry.output.slice(-maxLog);
+      if (Buffer.byteLength(entry.output, 'utf8') > maxLog) {
+        // Detach from the oversized backing string (orca #73843) and keep UTF-8 boundaries intact.
+        entry.output = '…\n' + flattenRetainedSlice(sliceUtf8Tail(entry.output, maxLog));
       }
       onUpdate?.();
     };
@@ -189,22 +206,15 @@ export function createProcessManager(onUpdate) {
       .map(view);
   }
 
-  function terminate(child, sig) {
-    try {
-      if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, sig);
-      else child.kill(sig);
-    } catch { /* already exited */ }
-  }
-
   function stop(id) {
     const entry = procs.get(id);
     ensure(entry, 'NOT_FOUND', 'プロセスが見つかりません。', 404);
     if (entry.status === 'running') {
       entry.status = 'stopped';
       entry.endedAt = Date.now();
-      terminate(entry.child, 'SIGTERM');
+      terminateProcessTree(entry.child, 'SIGTERM');
       setTimeout(() => {
-        terminate(entry.child, 'SIGKILL');
+        terminateProcessTree(entry.child, 'SIGKILL');
         rmSync(entry.home, { recursive: true, force: true, maxRetries: 3 });
       }, 1500).unref();
       onUpdate?.();
@@ -215,7 +225,7 @@ export function createProcessManager(onUpdate) {
   function closeAll() {
     for (const entry of procs.values()) {
       if (entry.status === 'running') {
-        terminate(entry.child, 'SIGTERM');
+        terminateProcessTree(entry.child, 'SIGTERM');
       }
       rmSync(entry.home, { recursive: true, force: true, maxRetries: 3 });
     }

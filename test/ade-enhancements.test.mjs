@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
 import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
+import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries } from '../src/ade/text.mjs';
+import { splitCjkUrlToken } from '../src/ade/ui/text.mjs';
 
 const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -251,4 +253,63 @@ test('batch approveAll/rejectAll and thread tasks checklist (/todo, toggle, remo
   await c.action('taskRemove', { taskId: after.tasks[0].id }, thread.id);
   after = await c.read(thread.id);
   assert.equal(after.tasks.length, 0);
+});
+
+test('v0.19 hardening: safeGitEnv, NFC/NFD search folding, CJK bare URL boundaries and UTF-8 slicing', async t => {
+  // t3code #59956: partial-clone maintenance/gc storm guards
+  assert.equal(safeGitEnv.GIT_CONFIG_COUNT, '2');
+  assert.equal(safeGitEnv.GIT_CONFIG_KEY_0, 'maintenance.auto');
+  assert.equal(safeGitEnv.GIT_CONFIG_VALUE_0, 'false');
+  assert.equal(safeGitEnv.GIT_CONFIG_KEY_1, 'gc.auto');
+  assert.equal(safeGitEnv.GIT_CONFIG_VALUE_1, '0');
+
+  // t3code #60013 / orca #65253: NFC/NFD match while keeping dakuten distinct
+  assert.equal(normalizeSearchText('ガハ'.normalize('NFD')), normalizeSearchText('ガハ'.normalize('NFC')));
+  assert.notEqual(normalizeSearchText('が'), normalizeSearchText('か'));
+  assert.notEqual(normalizeSearchText('パ'), normalizeSearchText('ハ'));
+  assert.equal(normalizeSearchText('  Café  Ｒésumé '), 'cafe resume');
+  assert.notEqual(normalizeSearchText('किताब'), normalizeSearchText('कताब'));
+
+  // orca #73865: stop bare URLs before glued CJK prose without breaking /2024年夏季 or Japanese paths
+  assert.deepEqual(splitCjkUrlToken('https://example.comを確認してください'), ['https://example.com', 'を確認してください']);
+  assert.deepEqual(splitCjkUrlToken('https://example.com/docs这是说明'), ['https://example.com/docs', '这是说明']);
+  assert.deepEqual(splitCjkUrlToken('https://example.com/2024年夏季'), ['https://example.com/2024年夏季']);
+  assert.deepEqual(splitCjkUrlToken('https://ja.wikipedia.org/wiki/ジョン・スミス'), ['https://ja.wikipedia.org/wiki/ジョン・スミス']);
+  assert.deepEqual(splitCjkUrlToken('https://a.com/x。続き'), ['https://a.com/x', '。続き']);
+  assert.equal(splitCjkUrlBoundaries('参照 https://example.comを確認'), '参照 https://example.com\u200bを確認');
+
+  // orca #73843: UTF-8 boundary-safe head/tail slicing never emits U+FFFD replacement chars
+  const sample = 'サッカー分析⚽'.repeat(20);
+  const head = flattenRetainedSlice(sliceUtf8Head(sample, 17));
+  const tail = flattenRetainedSlice(sliceUtf8Tail(sample, 17));
+  assert.ok(!head.includes('\ufffd'));
+  assert.ok(!tail.includes('\ufffd'));
+  assert.ok(Buffer.byteLength(head, 'utf8') <= 17);
+  assert.ok(Buffer.byteLength(tail, 'utf8') <= 17);
+
+  // macOS NFD directory search matches NFC input
+  const f = setup(t);
+  writeFileSync(join(f.root, 'ゴール分析.mjs'.normalize('NFD')), 'export const g = 1;\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  const browsed = await c.dispatch('browse', { id: thread.id, path: '', filter: 'ゴール'.normalize('NFC'), offset: 0 });
+  assert.equal(browsed.total, 1);
+
+  // t3code #59996 / #59707: fork preserves sibling repo and sourceTitle
+  const f2 = setup(t);
+  const sibling = join(f2.base, 'tactixcore-harness');
+  mkdirSync(sibling, { recursive: true });
+  writeFileSync(join(sibling, 'rule.mjs'), 'export const rule = true;\n');
+  const c2 = f2.start({ offline: true });
+  const parentCreated = await c2.dispatch('create', { title: 'Harness Parent', repo: 'tactixcore-harness' });
+  await c2.action('note', { text: 'parent note' }, parentCreated.id);
+  const parent = await c2.read(parentCreated.id);
+  const forked = await c2.action('fork', { message: parent.messages[0].id }, parent.id);
+  const child = await c2.read(forked.id);
+  assert.equal(child.repo, 'tactixcore-harness');
+  assert.equal(child.source, parent.id);
+  assert.equal(child.sourceTitle, 'Harness Parent');
+  const snap = await c2.dispatch('state', { id: forked.id });
+  const summary = snap.threads.find(item => item.id === forked.id);
+  assert.equal(summary.sourceTitle, 'Harness Parent');
 });
