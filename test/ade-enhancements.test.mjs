@@ -615,3 +615,47 @@ test('v0.37: gitCommit refuses unresolved conflict markers even when .gitattribu
   const res = await c.action('gitCommit', { message: 'fix: resolved conflict', confirm: true }, thread.id);
   assert.ok(res.sha);
 });
+
+test('v0.44: user-stopped Pi stream preserves safe partialText and terminal abort terminates cleanly', async t => {
+  // hermes-agent #173288: user-stopped turn keeps safe streamed text, omits secrets
+  const f = setup(t);
+  const fakeKey = 'sk-or-v1-' + 'k'.repeat(32);
+  let releaseStream;
+  const started = new Promise(resolve => { releaseStream = resolve; });
+  const c = f.start({
+    key: fakeKey,
+    fetchModel: (_url, { signal }) => {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: ' + JSON.stringify({
+            id: 'chatcmpl-1', object: 'chat.completion.chunk', model: 'openai/gpt-5-mini',
+            choices: [{ index: 0, delta: { role: 'assistant', content: '途中までの分析結果です' }, finish_reason: null }]
+          }) + '\n\n'));
+          setTimeout(() => releaseStream(), 60);
+          signal.addEventListener('abort', () => {
+            try { controller.error(new DOMException('aborted', 'AbortError')); } catch { /* closed */ }
+          }, { once: true });
+        }
+      });
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    }
+  });
+  const { thread } = await c.dispatch('init');
+  const { runId } = await c.action('send', { prompt: '分析して', model: 'mini', mode: 'ask' }, thread.id);
+  await started;
+  await c.dispatch('stop', { id: thread.id, runId });
+  const settled = await c.idle(thread.id);
+  const stoppedMsg = settled.messages.at(-1);
+  assert.equal(stoppedMsg.stopped, true);
+  assert.match(stoppedMsg.partialText ?? '', /途中までの分析結果です/);
+
+  // terminal abort cleanly cancels a SIGTERM-resistant process
+  const { runTerminalCommand } = await import('../src/ade/terminal.mjs');
+  const ac = new AbortController();
+  const cmdPromise = runTerminalCommand(f.root, 'trap "" TERM; sleep 30', {
+    signal: ac.signal, onText: () => {}, progress: () => {}
+  });
+  setTimeout(() => ac.abort(), 80);
+  await assert.rejects(cmdPromise, err => err?.name === 'AbortError');
+});
