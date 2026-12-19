@@ -38,8 +38,8 @@ export function matchData(data) {
   const shots = data.shots.map((shot, i) => {
     ensure(shot && typeof shot === 'object', 'BAD_SHOT');
     const { minute, half, player, result, x, y, xg, fromX, fromY, videoSeconds } = shot;
-    ensure(Number.isInteger(minute) && minute >= 0 && minute <= 150 && Object.hasOwn(outcomes, result)
-      && typeof result === 'string' && [1, 2, undefined].includes(half), 'BAD_SHOT');
+    ensure(Number.isInteger(minute) && minute >= 0 && minute <= 150 && typeof result === 'string'
+      && Object.hasOwn(outcomes, result) && [1, 2, undefined].includes(half), 'BAD_SHOT');
     const origin = fromX === undefined && fromY === undefined ? {} : { fromX: coordinate(fromX), fromY: coordinate(fromY) };
     const timing = videoSeconds === undefined ? {} : { videoSeconds: coordinate(videoSeconds, 86400) };
     return { id: i + 1, minute, half: half ?? (minute > 45 ? 2 : 1), player: name(player), x: coordinate(x),
@@ -49,9 +49,14 @@ export function matchData(data) {
 }
 
 export function metrics(shots) {
-  const count = type => shots.filter(s => s.result === type).length;
-  return { attempts: shots.length, goals: count('goal'), onTarget: count('goal') + count('saved'),
-    xg: shots.reduce((sum, s) => sum + s.xg, 0).toFixed(2) };
+  let goals = 0, onTarget = 0, xgSum = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    if (s.result === 'goal') { goals++; onTarget++; }
+    else if (s.result === 'saved') onTarget++;
+    xgSum += s.xg;
+  }
+  return { attempts: shots.length, goals, onTarget, xg: xgSum.toFixed(2) };
 }
 
 export function matchReport(match, half = 0, player) {
@@ -59,7 +64,8 @@ export function matchReport(match, half = 0, player) {
   if (!shots.length) return '指定した時間帯にはシュートが記録されていません。';
   const title = ['試合全体', '前半', '後半'][half];
   const totals = metrics(shots);
-  const best = [...shots].sort((a, b) => b.xg - a.xg)[0];
+  let best = shots[0];
+  for (let i = 1; i < shots.length; i++) if (shots[i].xg > best.xg) best = shots[i];
   const rows = [1, 2].filter(period => !half || period === half).map(period => {
     const m = metrics(shots.filter(s => s.half === period));
     return '| ' + (period === 1 ? '前半' : '後半') + ' | ' + m.attempts + ' | ' + m.onTarget + ' | ' + m.goals + ' | ' + m.xg + ' |';

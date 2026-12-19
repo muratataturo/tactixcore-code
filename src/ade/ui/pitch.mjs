@@ -117,14 +117,25 @@ export function pitchPanel(ctx, state, draw) {
   const players = [...new Set(match.shots.map(shot => shot.player))];
   const shots = match.shots.filter(s => (!state.half || s.half === state.half) && (!state.player || s.player === state.player));
   const shown = state.zoom && !state.curve ? shots.filter(s => s.x >= 50) : shots;
-  const best = [...shown].sort((a, b) => b.xg - a.xg)[0];
+  let best;
+  for (let i = 0; i < shown.length; i++) if (!best || shown[i].xg > best.xg) best = shown[i];
   const current = shown.find(s => s.id === state.focus) ?? best;
   const focus = async (id, keyboard) => {
     state.focus = id;
     await draw(true);
     if (keyboard) document.querySelector('.dot[aria-pressed="true"]')?.focus({ preventScroll: true });
   };
-  const seek = delta => focus(shown[(shown.indexOf(current) + shown.length + delta) % shown.length]?.id);
+  const seek = delta => {
+    if (!shown.length) return;
+    focus(shown[(shown.indexOf(current) + shown.length + delta) % shown.length]?.id);
+  };
+  let onTarget = 0, goals = 0, totalXg = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    if (s.result === 'goal') { goals++; onTarget++; }
+    else if (s.result === 'saved') onTarget++;
+    totalXg += s.xg;
+  }
   function metric(label, value) { return h('div', '', h('span', '', label), h('strong', '', value)); }
   const rows = shown.map(s => h('button', { type: 'button', class: 'shot-row' + (s === current ? ' selected' : ''),
     'aria-label': playerLabel(s), 'aria-pressed': s === current, onclick: () => focus(s.id) },
@@ -146,8 +157,8 @@ export function pitchPanel(ctx, state, draw) {
         state.player ?? '', value => { state.player = value; state.focus = null; draw(); })),
     h('div', 'periods', ['全体', '前半', '後半'].map((period, i) =>
       button(period, null, () => { state.half = i; state.focus = null; draw(); }, 'period', { 'aria-pressed': i === state.half }))),
-    h('div', 'stats', metric('シュート', shots.length), metric('枠内', shots.filter(s => ['goal', 'saved'].includes(s.result)).length),
-      metric('ゴール', shots.filter(s => s.result === 'goal').length), metric('合計 xG', shots.reduce((n, s) => n + s.xg, 0).toFixed(2))),
+    h('div', 'stats', metric('シュート', shots.length), metric('枠内', onTarget),
+      metric('ゴール', goals), metric('合計 xG', totalXg.toFixed(2))),
     state.curve ? courtEl : h('div', 'field', courtEl),
     h('div', 'legend', h('span', 'gold', 'ゴール'), !state.curve && [h('span', 'mint', 'セーブ'), h('span', 'ring', 'その他')],
       h('small', 'push', state.curve ? 'シュートごとに加算' : state.zoom ? '攻撃側の位置のみ' : '円の大きさは xG')),
