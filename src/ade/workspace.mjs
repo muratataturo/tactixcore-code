@@ -55,9 +55,14 @@ function checkedText(data) {
 }
 
 export function changes(before, after) {
+  // Fast-path identical and one-sided diffs (new/deleted files) so diffLines
+  // never allocates tables for empty comparisons (orca #74005).
+  const left = before ?? '', right = after ?? '';
+  if (left === right) return left.length ? [{ kind: 'same', text: left }] : [];
+  if (!left.length) return [{ kind: 'add', text: right }];
+  if (!right.length) return [{ kind: 'remove', text: left }];
   // Bound work on dissimilar generated files. A full replacement still shows
   // every byte of the proposed edit when the line algorithm hits its limit.
-  const left = before ?? '', right = after ?? '';
   const parts = diffLines(left, right, { timeout: 100, maxEditLength: 1500 })
     ?? [{ removed: true, value: left }, { added: true, value: right }];
   return parts.filter(p => p.value.length).map(p => ({

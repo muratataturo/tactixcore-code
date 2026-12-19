@@ -133,3 +133,40 @@ export function rankFuzzyMatch(rawQuery, rawCandidate) {
   }
   return best;
 }
+
+// Parse a markdown code-fence info string to label absolute/relative file paths
+// or title="..." metadata alongside the language (t3code #60127).
+export function parseCodeFenceInfo(rawInfo) {
+  if (typeof rawInfo !== 'string') return { lang: 'code', path: null, label: null };
+  const trimmed = rawInfo.trim();
+  if (!trimmed) return { lang: 'code', path: null, label: null };
+  const tokens = trimmed.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+  const first = tokens[0] ?? 'code';
+  let lang = 'code';
+  let rest = tokens;
+  if (/^[A-Za-z0-9_+#.-]+$/.test(first) && !first.includes('/') && !first.includes('\\') && !first.includes('=')) {
+    lang = first;
+    rest = tokens.slice(1);
+  }
+  let path = null;
+  for (const tok of rest) {
+    if (/^\{[\d,\s-]+\}$/.test(tok)) continue;
+    const titleMatch = /^(?:title|file|path)=(["']?)(.+?)\1$/i.exec(tok);
+    if (titleMatch) {
+      path = titleMatch[2].trim();
+      break;
+    }
+    const clean = tok.replace(/^["']|["']$/g, '');
+    if (
+      /^(?:\/|\.\.?\/|[A-Za-z]:[\\/])/.test(clean)
+      || (clean.includes('/') && !/^https?:\/\//i.test(clean))
+      || /^[\w.-]+\.[A-Za-z0-9]{1,8}$/.test(clean)
+    ) {
+      path = clean;
+      break;
+    }
+  }
+  if (!path) return { lang, path: null, label: null };
+  const label = path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+  return { lang, path, label };
+}

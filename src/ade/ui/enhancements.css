@@ -437,3 +437,16 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   accent-color: var(--accent);
 }
 .footer-item.storage-warn { color: var(--negative); font-weight: 600; }
+
+/* Code fence language + file path label (t3code #60127) */
+.fence-meta { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; }
+.fence-lang { flex-shrink: 0; }
+.fence-file {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--soft);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 6px;
+}

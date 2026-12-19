@@ -6,8 +6,9 @@ import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
 import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
 import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries } from '../src/ade/text.mjs';
-import { splitCjkUrlToken, countSecrets, redactSecrets, rankFuzzyMatch } from '../src/ade/ui/text.mjs';
+import { splitCjkUrlToken, countSecrets, redactSecrets, rankFuzzyMatch, parseCodeFenceInfo } from '../src/ade/ui/text.mjs';
 import { evaluatePrChecks, normalizePrDetail } from '../src/ade/pr.mjs';
+import { changes } from '../src/ade/workspace.mjs';
 
 const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -484,4 +485,55 @@ test('v0.25: Pi-style fuzzy ranking (word+version) and /compact byte-reduction s
   await c.action('send', { prompt: '/compact', model: 'local', mode: 'ask' }, thread.id);
   const afterSecond = await c.read(thread.id);
   assert.equal(afterSecond.messages.filter(m => m.kind === 'compact').length, countBefore);
+});
+
+test('v0.26: code-fence path labels, one-sided diff fast path, prDraft dedupe & empty queue reuse', async t => {
+  // t3code #60127: parse absolute/relative paths and title attributes from fence info strings
+  assert.deepEqual(parseCodeFenceInfo('ts /Users/me/app/src/index.ts'), {
+    lang: 'ts', path: '/Users/me/app/src/index.ts', label: 'index.ts'
+  });
+  assert.deepEqual(parseCodeFenceInfo('json /home/me/app/package.json {1,3}'), {
+    lang: 'json', path: '/home/me/app/package.json', label: 'package.json'
+  });
+  assert.deepEqual(parseCodeFenceInfo('mjs ./src/ade/host.mjs'), {
+    lang: 'mjs', path: './src/ade/host.mjs', label: 'host.mjs'
+  });
+  assert.deepEqual(parseCodeFenceInfo('js title="demo.js"'), {
+    lang: 'js', path: 'demo.js', label: 'demo.js'
+  });
+  assert.deepEqual(parseCodeFenceInfo('python'), { lang: 'python', path: null, label: null });
+  assert.deepEqual(parseCodeFenceInfo(''), { lang: 'code', path: null, label: null });
+
+  // orca #74005: one-sided & identical diffs return directly without line-diff table allocation
+  assert.deepEqual(changes(null, 'a\nb\n'), [{ kind: 'add', text: 'a\nb\n' }]);
+  assert.deepEqual(changes('a\nb\n', null), [{ kind: 'remove', text: 'a\nb\n' }]);
+  assert.deepEqual(changes('same\n', 'same\n'), [{ kind: 'same', text: 'same\n' }]);
+  assert.deepEqual(changes(null, ''), []);
+
+  // t3code #60081 & orca #74080: deduplicate applied paths in prDraft and reuse empty queue array
+  const f = setup(t);
+  writeFileSync(join(f.root, 'dup.mjs'), 'export const n = 1;\n');
+  execFileSync('git', ['init', '-q'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: f.root });
+  execFileSync('git', ['add', 'dup.mjs'], { cwd: f.root });
+  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: f.root });
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  const s1 = await c.dispatch('state', { id: thread.id });
+  const s2 = await c.dispatch('state', { id: thread.id, revision: s1.thread.revision });
+  assert.equal(s1.thread.queue.length, 0);
+  assert.equal(s1.thread.queue, s2.queue);
+
+  // Apply two changes to the same path, then verify prDraft lists dup.mjs only once
+  const f1 = await c.dispatch('file', { id: thread.id, path: 'dup.mjs' });
+  await c.action('draft', { path: 'dup.mjs', sha: f1.sha, text: 'export const n = 2;\n' }, thread.id);
+  const c1 = (await c.read(thread.id)).changes.at(-1).id;
+  await c.action('approve', { change: c1 }, thread.id);
+  const f2 = await c.dispatch('file', { id: thread.id, path: 'dup.mjs' });
+  await c.action('draft', { path: 'dup.mjs', sha: f2.sha, text: 'export const n = 3;\n' }, thread.id);
+  const c2 = (await c.read(thread.id)).changes.at(-1).id;
+  await c.action('approve', { change: c2 }, thread.id);
+  const draft = await c.dispatch('prDraft', { id: thread.id });
+  assert.equal((draft.body.match(/`dup\.mjs`/g) ?? []).length, 1);
 });
