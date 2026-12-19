@@ -56,7 +56,7 @@ async function body(req) {
 }
 
 async function watch(host, res, since) {
-  if (host.cursor === since) {
+  if (host.cursor === since && !res.destroyed) {
     await new Promise(resolve => {
       const finish = () => { clearTimeout(timer); unsubscribe(); res.off('close', finish); resolve(); };
       const timer = setTimeout(finish, 20000);
