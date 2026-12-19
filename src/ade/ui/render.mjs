@@ -194,3 +194,18 @@ export function readingView(text) {
 export function empty(title, text, ...actions) {
   return h('div', 'empty', h('h3', '', title), h('p', '', text), ...actions);
 }
+
+// Guard browser storage access so a full quota or private-browsing block never
+// breaks sending messages, switching threads, or persisting UI prefs (hermes-agent #173287).
+export function storageGet(kind, key) {
+  try { return globalThis[kind]?.getItem(key) ?? null; }
+  catch { return null; }
+}
+export function storageSet(kind, key, value) {
+  try { globalThis[kind]?.setItem(key, value); return true; }
+  catch { return false; }
+}
+export function storageRemove(kind, key) {
+  try { globalThis[kind]?.removeItem(key); return true; }
+  catch { return false; }
+}

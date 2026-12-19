@@ -1,4 +1,4 @@
-import { $, h, button, tool, ask, modal, select, notify, showError } from './render.mjs';
+import { $, h, button, tool, ask, modal, select, notify, showError, storageGet } from './render.mjs';
 import { icon } from './icons.mjs';
 import { countSecrets, redactSecrets } from './text.mjs';
 
@@ -231,7 +231,7 @@ export function composer(ctx) {
       render();
     }
   }
-  const useModEnter = () => localStorage.getItem('ade.sendKey') === 'mod-enter';
+  const useModEnter = () => storageGet('localStorage', 'ade.sendKey') === 'mod-enter';
   function hint(local) {
     const canAsk = ctx.info().providerAvailable;
     const search = teamSearch(prompt.value.trim()) !== undefined;

@@ -1,4 +1,4 @@
-import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy } from './render.mjs';
+import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy, storageGet, storageSet, storageRemove } from './render.mjs';
 import { icon } from './icons.mjs';
 import { normalizeSearchText, rankFuzzyMatch } from './text.mjs';
 import { timeline, activeRun } from './timeline.mjs';
@@ -6,11 +6,11 @@ import { composer } from './composer.mjs';
 import { inspector } from './inspector.mjs';
 
 const requestedThread = new URLSearchParams(location.search).get('thread');
-const token = location.hash.slice(1) || sessionStorage.getItem('ade.token');
+const token = location.hash.slice(1) || storageGet('sessionStorage', 'ade.token');
 if (location.hash) {
   history.replaceState(null, '', '/');
-  sessionStorage.setItem('ade.token', token);
-  sessionStorage.removeItem('ade.thread');
+  storageSet('sessionStorage', 'ade.token', token);
+  storageRemove('sessionStorage', 'ade.thread');
 } else if (location.search) {
   history.replaceState(null, '', '/');
 }
@@ -18,22 +18,22 @@ const narrow = matchMedia('(max-width: 760px)');
 const compact = matchMedia('(max-width: 1080px)');
 const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const theme = () => document.documentElement.dataset.theme;
-document.documentElement.dataset.theme = localStorage.getItem('ade.theme') === 'dark' ? 'dark' : 'light';
+document.documentElement.dataset.theme = storageGet('localStorage', 'ade.theme') === 'dark' ? 'dark' : 'light';
 const broadcast = () => document.documentElement.dataset.broadcast === 'on';
-document.documentElement.dataset.broadcast = localStorage.getItem('ade.broadcast') === 'on' ? 'on' : 'off';
+document.documentElement.dataset.broadcast = storageGet('localStorage', 'ade.broadcast') === 'on' ? 'on' : 'off';
 function toggleBroadcast() {
   const next = !broadcast();
   document.documentElement.dataset.broadcast = next ? 'on' : 'off';
-  localStorage.setItem('ade.broadcast', next ? 'on' : 'off');
+  storageSet('localStorage', 'ade.broadcast', next ? 'on' : 'off');
   notify(next ? '画面共有マスク ON' : '画面共有マスク OFF');
   if (state) render();
 }
 
 let info, state, panel, compose, online = true, switching, pending = false;
 let previousThreadId = null, lastGitSyncAt = Date.now();
-let archive = false, drawer = false, collapsed = localStorage.getItem('ade.sidebar') === 'closed';
+let archive = false, drawer = false, collapsed = storageGet('localStorage', 'ade.sidebar') === 'closed';
 let threadGroup = 'all', threadQuery = '';
-let view = 'chat', panelHidden = localStorage.getItem('ade.panel') === 'closed';
+let view = 'chat', panelHidden = storageGet('localStorage', 'ade.panel') === 'closed';
 const thread = () => state.thread;
 const ctx = {
   thread, state: () => state, info: () => info, query, action, sample, settings, fork, stop, chat, showPanel, hidePanel, tests,
@@ -170,19 +170,19 @@ function showPanel() {
   view = 'panel';
   drawer = false;
   panelHidden = false;
-  if (!narrow.matches) localStorage.setItem('ade.panel', 'open');
+  if (!narrow.matches) storageSet('localStorage', 'ade.panel', 'open');
   layout();
 }
 function hidePanel() {
   view = 'chat';
-  if (!narrow.matches) { panelHidden = true; localStorage.setItem('ade.panel', 'closed'); }
+  if (!narrow.matches) { panelHidden = true; storageSet('localStorage', 'ade.panel', 'closed'); }
   layout();
 }
 function toggleSidebar() {
   if (compact.matches) drawer = !drawer;
   else {
     collapsed = !collapsed;
-    localStorage.setItem('ade.sidebar', collapsed ? 'closed' : 'open');
+    storageSet('localStorage', 'ade.sidebar', collapsed ? 'closed' : 'open');
   }
   layout();
 }
@@ -202,7 +202,7 @@ async function switchTo(id, internal = false, viewState) {
     if (viewState) Object.assign(panel.current(), viewState);
     if (panel.current().library) await panel.checkStudio().catch(() => {});
     archive = thread().archived;
-    sessionStorage.setItem('ade.thread', thread().id);
+    storageSet('sessionStorage', 'ade.thread', thread().id);
     if ($('find-bar') && !$('find-bar').hidden) { $('find-bar').hidden = true; $('find-bar').replaceChildren(); }
     $('panel').replaceChildren();
     chat();
@@ -575,7 +575,7 @@ function shortcutsDialog() {
     [apple ? '⌥ + N' : 'Alt + N', '新しいスレッドを作成'],
     [mod + ' + Shift + F', 'スレッド内のメッセージを検索'],
     ['Ctrl + `', '直前のスレッドと交互に切り替え'],
-    [localStorage.getItem('ade.sendKey') === 'mod-enter' ? mod + ' + Enter' : 'Enter', 'メッセージを送信（実行中はキューへ追加）'],
+    [storageGet('localStorage', 'ade.sendKey') === 'mod-enter' ? mod + ' + Enter' : 'Enter', 'メッセージを送信（実行中はキューへ追加）'],
     ['1 〜 9', '選択ダイアログで項目を即選択'],
     ['?', 'このキーボードショートカット一覧を表示']
   ];
@@ -587,19 +587,19 @@ function shortcutsDialog() {
 
 function settings() {
   const dark = theme() === 'dark';
-  const modEnter = localStorage.getItem('ade.sendKey') === 'mod-enter';
+  const modEnter = storageGet('localStorage', 'ade.sendKey') === 'mod-enter';
   const box = h('div', 'dialog-body');
   modal('ワークスペース設定', box);
   box.append(h('div', 'about', h('img', { src: '/mascot.png', width: 54, height: 54, alt: '' }),
     h('div', '', h('b', '', 'TactixCore Code'), h('small', '', 'v' + info.version + ' ・ ' + info.project))),
     choice(dark ? 'ライト表示にする' : 'ダーク表示にする', null, dark ? 'sun' : 'moon', () => {
       document.documentElement.dataset.theme = dark ? 'light' : 'dark';
-      localStorage.setItem('ade.theme', theme());
+      storageSet('localStorage', 'ade.theme', theme());
       settings();
     }),
     choice(modEnter ? '送信キー: ' + (apple ? '⌘' : 'Ctrl') + ' + Enter（Enter で改行）' : '送信キー: Enter（Shift + Enter で改行）',
       'クリックで送信ショートカットを切り替えます。', 'enter', () => {
-        localStorage.setItem('ade.sendKey', modEnter ? 'enter' : 'mod-enter');
+        storageSet('localStorage', 'ade.sendKey', modEnter ? 'enter' : 'mod-enter');
         compose.render();
         settings();
       }),
@@ -1038,7 +1038,7 @@ function setup() {
 }
 
 async function boot() {
-  const prior = requestedThread || sessionStorage.getItem('ade.thread');
+  const prior = requestedThread || storageGet('sessionStorage', 'ade.thread');
   try { info = await api('init', prior ? { id: prior } : {}); }
   catch (error) {
     if (error.status !== 404 || !prior) throw error;

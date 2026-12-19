@@ -593,3 +593,25 @@ test('v0.34: detectExternalAgents ignores directories named like CLIs on PATH', 
   const detected = detectExternalAgents({ env: { PATH: fakeBin }, offline: false, demo: false });
   assert.deepEqual(detected, []);
 });
+
+test('v0.37: gitCommit refuses unresolved conflict markers even when .gitattributes sets -diff', async t => {
+  const f = setup(t);
+  writeFileSync(join(f.root, '.gitattributes'), '*.txt -diff\n');
+  writeFileSync(join(f.root, 'note.txt'), 'clean\n');
+  execFileSync('git', ['init', '-q'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: f.root });
+  execFileSync('git', ['add', '.gitattributes', 'note.txt'], { cwd: f.root });
+  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: f.root });
+  writeFileSync(join(f.root, 'note.txt'), '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  await assert.rejects(
+    c.action('gitCommit', { message: 'fix: commit conflict', confirm: true }, thread.id),
+    err => err.code === 'CONFLICT_MARKERS'
+  );
+  // Resolving the conflict allows committing cleanly
+  writeFileSync(join(f.root, 'note.txt'), 'resolved\n');
+  const res = await c.action('gitCommit', { message: 'fix: resolved conflict', confirm: true }, thread.id);
+  assert.ok(res.sha);
+});

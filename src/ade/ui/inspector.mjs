@@ -1,4 +1,4 @@
-import { $, h, button, tool, empty } from './render.mjs';
+import { $, h, button, tool, empty, storageGet, storageSet, storageRemove } from './render.mjs';
 import { filesPanel, changesPanel, analysisPanel } from './panels.mjs';
 import { terminalPanel } from './terminal.mjs';
 import { pitchPanel } from './pitch.mjs';
@@ -115,7 +115,7 @@ export function inspector(ctx) {
   }
   function resize() {
     const panes = $('panes');
-    const stored = Number(localStorage.getItem('ade.ratio'));
+    const stored = Number(storageGet('localStorage', 'ade.ratio'));
     let ratio = stored > 0 ? stored : 0.43;
     const split = $('split');
     function setRatio(value) {
@@ -140,17 +140,17 @@ export function inspector(ctx) {
     split.onlostpointercapture = () => {
       split.onpointermove = null;
       panes.classList.remove('dragging');
-      localStorage.setItem('ade.ratio', String(ratio));
+      storageSet('localStorage', 'ade.ratio', String(ratio));
     };
     split.onkeydown = e => {
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         ratio = Math.max(.29, Math.min(.7, ratio + (e.key === 'ArrowRight' ? -.04 : .04)));
         setRatio(ratio);
-        localStorage.setItem('ade.ratio', String(ratio));
+        storageSet('localStorage', 'ade.ratio', String(ratio));
       }
     };
-    split.ondblclick = () => { setRatio(ratio = .43); localStorage.removeItem('ade.ratio'); };
+    split.ondblclick = () => { setRatio(ratio = .43); storageRemove('localStorage', 'ade.ratio'); };
     new ResizeObserver(() => setRatio(ratio)).observe(panes);
     setRatio(ratio);
   }

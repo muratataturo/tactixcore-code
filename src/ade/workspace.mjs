@@ -176,6 +176,10 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
     }
     return { path, parts: changes(original, file.text), head: repo.head };
   }
+  function hasConflictMarkers(text) {
+    if (typeof text !== 'string') return false;
+    return /^<{7,}(?: |\r?$)/m.test(text) && /^>{7,}(?: |\r?$)/m.test(text);
+  }
   function commit(commitMessage, paths) {
     const msg = typeof commitMessage === 'string' ? commitMessage.trim() : '';
     ensure(msg && msg.length <= 200 && !/[\r\n\0]/.test(msg) && allowedText(msg),
@@ -186,6 +190,15 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
       ? paths.filter(p => repo.files.some(f => f.path === p))
       : repo.files.map(f => f.path);
     ensure(selected.length > 0, 'NO_CHANGES', '有効なコミット対象ファイルがありません。');
+    // Refuse commits with unresolved conflict markers even when .gitattributes sets `-diff` (t3code #60591).
+    for (const filePath of selected) {
+      let content = null;
+      try { content = read(filePath, true).text; } catch { /* binary/protected skipped here */ }
+      if (hasConflictMarkers(content)) {
+        throw new AdeError('CONFLICT_MARKERS',
+          '未解決のコンフリクトマーカーが残っているためコミットを中止しました: ' + filePath, 409);
+      }
+    }
     try {
       git(root, ['add', '--', ...selected]);
       git(root, ['commit', '--no-verify', '-m', msg]);
