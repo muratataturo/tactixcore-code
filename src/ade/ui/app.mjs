@@ -441,6 +441,7 @@ function threadMenu() {
   if (t.branch) option('専用作業ツリーを安全に削除', 'trash', removeWorktreeDialog, !!t.running);
   option('スレッドを比較', 'split', compare);
   option('スレッド内を検索', 'search', openFindBar);
+  if (!t.archived) option('チェックリストにタスクを追加', 'check', addTaskDialog, !!t.running);
   if (t.messages.some(m => m.role === 'user')) option('最後の自分の発言へ移動', 'up', jumpToLastUser);
   option('会話を Markdown でコピー', 'copy', () => copy('# ' + t.title + '\n\n' +
     t.messages.map(m => '## ' + ({ user: 'あなた', assistant: 'TactixCore', system: '操作記録', note: 'メモ' })[m.role]
@@ -449,8 +450,25 @@ function threadMenu() {
   option(t.archived ? '復元する' : 'アーカイブ', 'archive', () => action('archive'), !!t.running);
 }
 
+function shortcutsDialog() {
+  const mod = apple ? '⌘' : 'Ctrl';
+  const rows = [
+    [mod + ' + K', 'クイックアクセス（スレッド・操作を検索）'],
+    [apple ? '⌥ + N' : 'Alt + N', '新しいスレッドを作成'],
+    [mod + ' + Shift + F', 'スレッド内のメッセージを検索'],
+    [localStorage.getItem('ade.sendKey') === 'mod-enter' ? mod + ' + Enter' : 'Enter', 'メッセージを送信（実行中はキューへ追加）'],
+    ['1 〜 9', '選択ダイアログで項目を即選択'],
+    ['?', 'このキーボードショートカット一覧を表示']
+  ];
+  modal('キーボードショートカット', h('div', 'dialog-body',
+    h('table', 'usage-table',
+      h('thead', '', h('tr', '', h('th', '', 'キー'), h('th', '', '操作'))),
+      h('tbody', '', rows.map(([k, desc]) => h('tr', '', h('td', '', h('kbd', '', k)), h('td', '', desc)))))));
+}
+
 function settings() {
   const dark = theme() === 'dark';
+  const modEnter = localStorage.getItem('ade.sendKey') === 'mod-enter';
   const box = h('div', 'dialog-body');
   modal('ワークスペース設定', box);
   box.append(h('div', 'about', h('img', { src: '/mascot.png', width: 54, height: 54, alt: '' }),
@@ -459,6 +477,16 @@ function settings() {
       document.documentElement.dataset.theme = dark ? 'light' : 'dark';
       localStorage.setItem('ade.theme', theme());
       settings();
+    }),
+    choice(modEnter ? '送信キー: ' + (apple ? '⌘' : 'Ctrl') + ' + Enter（Enter で改行）' : '送信キー: Enter（Shift + Enter で改行）',
+      'クリックで送信ショートカットを切り替えます。', 'enter', () => {
+        localStorage.setItem('ade.sendKey', modEnter ? 'enter' : 'mod-enter');
+        compose.render();
+        settings();
+      }),
+    choice('キーボードショートカット一覧', '主な操作キーを確認します（? キーでも開けます）。', 'info', () => {
+      $('dialog').close();
+      shortcutsDialog();
     }),
     choice(broadcast() ? '画面共有マスクを OFF にする' : '画面共有マスク（Broadcast Mode）を ON にする',
       'チーム名・選手名・ローカルパス・費用・ウィンドウタイトルを伏せます。', broadcast() ? 'eyeOff' : 'eye', () => {
@@ -495,6 +523,8 @@ function palette() {
     ['テストを実行', 'play', tests], ['実行ログ', 'terminal', logDialog],
     ['スレッドを比較', 'split', compare],
     ['スレッド内を検索', 'search', openFindBar],
+    ['チェックリストにタスクを追加', 'check', addTaskDialog],
+    ['キーボードショートカット一覧', 'info', shortcutsDialog],
     ['最後の自分の発言へ移動', 'up', jumpToLastUser],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true })],
     ['エージェントを選択', 'spark', ctx.models],
@@ -539,6 +569,44 @@ function renderTop() {
     tool('クイックアクセス', 'search', palette, 'tool mobile-tool'),
     tool(hidden ? '作業パネルを開く' : '作業パネルを閉じる', 'split', hidden ? showPanel : hidePanel, 'tool' + (hidden ? '' : ' active')),
     tool('スレッドの操作', 'more', threadMenu));
+}
+
+async function addTaskDialog() {
+  const text = await ask({
+    title: 'チェックリストにタスクを追加',
+    placeholder: '例: 64分の右SBの絞りを映像で確認する',
+    submit: '追加'
+  });
+  if (text) await action('taskAdd', { text });
+}
+
+function renderTasks() {
+  const host = $('tasks-bar');
+  if (!host) return;
+  const tasks = thread().tasks ?? [];
+  if (!tasks.length) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  host.hidden = false;
+  const doneCount = tasks.filter(x => x.done).length;
+  const wasOpen = host.querySelector('details')?.open ?? true;
+  host.replaceChildren(h('details', { class: 'tasks-strip', open: wasOpen ? '' : null },
+    h('summary', '', icon('check', 13), h('b', '', 'チェックリスト'),
+      h('span', 'count', doneCount + ' / ' + tasks.length),
+      h('span', 'push'),
+      !thread().archived && button('追加', 'plus', e => { e.preventDefault(); addTaskDialog(); }, 'text-btn')),
+    h('div', 'tasks-list', tasks.map(item => h('div', 'task-row' + (item.done ? ' done' : ''),
+      h('input', {
+        type: 'checkbox',
+        checked: item.done,
+        disabled: thread().archived || !!thread().running,
+        'aria-label': item.text,
+        onchange: () => action('taskToggle', { taskId: item.id })
+      }),
+      h('span', 'task-text', item.text),
+      !thread().archived && tool('削除', 'close', () => action('taskRemove', { taskId: item.id }), 'tool', { style: 'width:22px;height:22px;', disabled: !!thread().running }))))));
 }
 
 function renderLineage() {
@@ -741,7 +809,7 @@ function renderTimeline(end, progress = false, reset = false) {
 }
 function render(end = false, change = false) {
   document.title = broadcast() ? 'TactixCore Code（画面共有モード）' : thread().title + ' · TactixCore Code';
-  renderThreads(); renderTop(); renderLineage(); renderBgWork(); renderStatus(); compose.render();
+  renderThreads(); renderTop(); renderLineage(); renderTasks(); renderBgWork(); renderStatus(); compose.render();
   renderTimeline(end, false, change);
   if (change || panel.current().tab !== 'files' || panel.current().draft === undefined) panel.draw(!change);
   else panel.navigation();
@@ -772,6 +840,7 @@ function setup() {
     if (e.isComposing || switching || $('dialog').open) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFindBar(); }
+    if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); shortcutsDialog(); }
     if (e.altKey && (e.code === 'KeyN' || e.key === 'n')) { e.preventDefault(); newDialog(); }
     if (e.key === 'Escape' && (drawer || narrow.matches)) chat();
   });

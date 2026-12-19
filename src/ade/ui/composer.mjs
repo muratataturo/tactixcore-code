@@ -4,7 +4,8 @@ import { icon } from './icons.mjs';
 const commands = [
   ['/match', 'シュートを集計', 'pitch'], ['/doctor', '分析環境を確認', 'activity'],
   ['/git', 'Git の状態を確認', 'branch'], ['/files', 'ファイル一覧', 'folder'],
-  ['/note ', 'ローカルメモ', 'note'], ['/compact', '履歴を要約して圧縮', 'layers'],
+  ['/note ', 'ローカルメモ', 'note'], ['/todo ', 'チェックリストに追加', 'check'],
+  ['/compact', '履歴を要約して圧縮', 'layers'],
   ['/help', '操作の一覧', 'info']
 ];
 const modes = [
@@ -185,14 +186,16 @@ export function composer(ctx) {
       render();
     }
   }
+  const useModEnter = () => localStorage.getItem('ade.sendKey') === 'mod-enter';
   function hint(local) {
     const canAsk = ctx.info().providerAvailable;
     const search = teamSearch(prompt.value.trim()) !== undefined;
+    const modHint = useModEnter() ? (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ + Enter で送信' : 'Ctrl + Enter で送信') : 'Shift + Enter で改行';
     $('hint').replaceChildren(search ? h('span', '', 'dev のチームを端末で検索 ・ Pi への送信なし') : local
       ? h('span', '', ctx.info().demo ? 'オフラインデモ ・ Pi への送信なし' : canAsk
         ? 'ローカル操作 ・ AI に質問するには Pi を選択' : 'Pi 未接続 ・ ローカル操作のみ')
       : h('span', '', 'OpenRouter に送信 ・ 利用料が発生します'),
-    h('span', 'push'), h('span', 'keyboard-hint', 'Shift + Enter で改行'));
+    h('span', 'push'), h('span', 'keyboard-hint', modHint));
   }
   function suggestions() {
     const d = draft();
@@ -421,7 +424,10 @@ export function composer(ctx) {
   };
   $('composer').onsubmit = e => { e.preventDefault(); (ctx.thread().running ? enqueueCurrent() : send()).catch(showError); };
   prompt.onkeydown = e => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing && e.keyCode !== 229) {
+    const isSend = useModEnter()
+      ? (e.key === 'Enter' && (e.metaKey || e.ctrlKey))
+      : (e.key === 'Enter' && !e.shiftKey);
+    if (isSend && !e.isComposing && !composing && e.keyCode !== 229) {
       e.preventDefault();
       (ctx.thread().running ? enqueueCurrent() : send()).catch(showError);
     }
