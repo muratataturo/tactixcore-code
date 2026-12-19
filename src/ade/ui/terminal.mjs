@@ -1,5 +1,6 @@
 import { h, button, tool, ask, copy, duration, notify } from './render.mjs';
 import { icon } from './icons.mjs';
+import { trimCommonIndent } from './text.mjs';
 
 let watchTimer = null, watchMeta = null;
 
@@ -142,6 +143,6 @@ export function terminalPanel(ctx, s, draw) {
           m.check.output && button('出力を引用', 'quote', () => ctx.quote(m.check.output,
             'このコマンド出力を確認し、問題点と対応手順を教えてください。'), 'text-btn', { disabled: t.archived }),
           button('再実行', 'play', () => execute(m.check.command || 'node --test'), 'text-btn', { disabled: !enabled || busy }),
-          m.check.output && tool('出力をコピー', 'copy', () => copy(m.check.output)))))
+          m.check.output && tool('出力をコピー', 'copy', () => copy(trimCommonIndent(m.check.output))))))
       : h('p', 'muted', 'まだこのスレッドでコマンドは実行されていません。'));
 }

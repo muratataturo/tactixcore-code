@@ -124,7 +124,17 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
 
 export function createProcessManager(onUpdate) {
   const procs = new Map();
+  const EMPTY_PROCS = Object.freeze([]);
   const maxLog = 64 * 1024;
+  const maxRetained = 24;
+
+  function prune() {
+    if (procs.size <= maxRetained) return;
+    for (const [k, v] of procs) {
+      if (procs.size <= maxRetained) break;
+      if (v.status !== 'running') procs.delete(k);
+    }
+  }
 
   function start(threadId, root, command) {
     const trimmed = typeof command === 'string' ? command.trim() : '';
@@ -157,7 +167,7 @@ export function createProcessManager(onUpdate) {
 
     const entry = {
       id, threadId, command: trimmed, startedAt: Date.now(), status: 'running', exitCode: null,
-      output: '', child, home
+      exited: false, output: '', child, home, killTimer: null
     };
     const append = chunk => {
       entry.output += chunk.toString('utf8');
@@ -170,17 +180,23 @@ export function createProcessManager(onUpdate) {
     child.stdout.on('data', append);
     child.stderr.on('data', append);
     const finish = code => {
+      entry.exited = true;
+      if (entry.killTimer) {
+        clearTimeout(entry.killTimer);
+        entry.killTimer = null;
+      }
       if (entry.status === 'running') {
         entry.status = 'exited';
         entry.exitCode = code ?? 0;
         entry.endedAt = Date.now();
-        rmSync(home, { recursive: true, force: true, maxRetries: 3 });
-        onUpdate?.();
       }
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+      onUpdate?.();
     };
     child.on('error', () => finish(1));
     child.on('close', finish);
     procs.set(id, entry);
+    prune();
     onUpdate?.();
     return view(entry);
   }
@@ -199,11 +215,13 @@ export function createProcessManager(onUpdate) {
   }
 
   function list(threadId) {
-    return [...procs.values()]
-      .filter(p => !threadId || p.threadId === threadId)
-      .slice(-6)
-      .reverse()
-      .map(view);
+    if (!procs.size) return EMPTY_PROCS;
+    const matched = [];
+    for (const p of procs.values()) {
+      if (!threadId || p.threadId === threadId) matched.push(p);
+    }
+    if (!matched.length) return EMPTY_PROCS;
+    return matched.slice(-6).reverse().map(view);
   }
 
   function stop(id) {
@@ -213,10 +231,14 @@ export function createProcessManager(onUpdate) {
       entry.status = 'stopped';
       entry.endedAt = Date.now();
       terminateProcessTree(entry.child, 'SIGTERM');
-      setTimeout(() => {
-        terminateProcessTree(entry.child, 'SIGKILL');
-        rmSync(entry.home, { recursive: true, force: true, maxRetries: 3 });
-      }, 1500).unref();
+      if (!entry.exited) {
+        entry.killTimer = setTimeout(() => {
+          entry.killTimer = null;
+          if (!entry.exited) terminateProcessTree(entry.child, 'SIGKILL');
+          rmSync(entry.home, { recursive: true, force: true, maxRetries: 3 });
+        }, 1500);
+        entry.killTimer.unref?.();
+      }
       onUpdate?.();
     }
     return view(entry);
@@ -224,7 +246,11 @@ export function createProcessManager(onUpdate) {
 
   function closeAll() {
     for (const entry of procs.values()) {
-      if (entry.status === 'running') {
+      if (entry.killTimer) {
+        clearTimeout(entry.killTimer);
+        entry.killTimer = null;
+      }
+      if (entry.status === 'running' && !entry.exited) {
         terminateProcessTree(entry.child, 'SIGTERM');
       }
       rmSync(entry.home, { recursive: true, force: true, maxRetries: 3 });

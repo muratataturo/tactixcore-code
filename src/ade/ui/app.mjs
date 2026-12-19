@@ -968,6 +968,20 @@ function setup() {
   h('div', 'project-label', h('b', 'truncate', info.project),
     h('small', '', info.demo ? 'デモワークスペース' : info.relatedRepos?.length ? 'マルチリポジトリ (' + (info.relatedRepos.length + 1) + ')' : 'ローカルプロジェクト'))));
   $('shade').onclick = toggleSidebar;
+  // Keep ArrowUp/ArrowDown/Home/End focus inside the sidebar thread list (hermes-agent #173119).
+  $('threads').addEventListener('keydown', e => {
+    if (e.isComposing || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    const items = [...$('threads').querySelectorAll('button.thread-item')];
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (idx < 0) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? 0
+      : e.key === 'End' ? items.length - 1
+        : e.key === 'ArrowDown' ? Math.min(items.length - 1, idx + 1)
+          : Math.max(0, idx - 1);
+    items[next].focus();
+  });
   compact.addEventListener('change', () => { drawer = false; layout(); });
   narrow.addEventListener('change', () => { view = 'chat'; layout(); });
   document.addEventListener('keydown', e => {

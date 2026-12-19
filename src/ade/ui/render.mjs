@@ -126,6 +126,16 @@ function inline(tokens) {
   });
 }
 
+function renderBlocks(tokens) {
+  if (!tokens?.length) return [];
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const node = block(tokens[i]);
+    if (node !== null) out.push(node);
+  }
+  return out;
+}
+
 function block(t) {
   switch (t.type) {
     case 'space': return null;
@@ -139,14 +149,14 @@ function block(t) {
           info.label && h('span', { class: 'fence-file truncate', title: info.path }, info.label)),
         tool('コードをコピー', 'copy', () => copy(t.text))), h('pre', '', h('code', '', t.text)));
     }
-    case 'blockquote': return h('blockquote', '', t.tokens.map(block));
+    case 'blockquote': return h('blockquote', '', renderBlocks(t.tokens));
     case 'table': {
       const row = (cells, tag) => h('tr', '', cells.map(c => h(tag, '', inline(c.tokens))));
       return h('div', 'table-wrap', h('table', '', h('thead', '', row(t.header, 'th')),
         h('tbody', '', t.rows.map(r => row(r, 'td')))));
     }
     case 'list': return h(t.ordered ? 'ol' : 'ul', '', t.items.map(item =>
-      h('li', '', item.task ? (item.checked ? '☑ ' : '☐ ') : '', item.tokens.map(block))));
+      h('li', '', item.task ? (item.checked ? '☑ ' : '☐ ') : '', renderBlocks(item.tokens))));
     case 'text': return t.tokens ? inline(t.tokens) : t.text;
     default: return h('p', '', t.tokens ? inline(t.tokens) : t.text ?? t.raw);
   }
@@ -154,7 +164,7 @@ function block(t) {
 
 export function markdown(text) {
   if (text.length > 100000) return h('pre', 'raw', text);
-  try { return h('div', 'prose', marked.lexer(text, { gfm: true, breaks: true }).map(block)); }
+  try { return h('div', 'prose', renderBlocks(marked.lexer(text, { gfm: true, breaks: true }))); }
   catch { return h('pre', 'raw', text); }
 }
 
