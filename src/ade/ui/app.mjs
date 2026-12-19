@@ -632,27 +632,33 @@ function palette() {
   const list = h('div', 'palette-list');
   const filter = h('input', { placeholder: 'スレッドと操作を検索…', 'aria-label': 'スレッドと操作を検索', autofocus: '', type: 'search' });
   const close = modal('クイックアクセス', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
+  // Include bilingual keywords & priority tie-breaking so queries like "model"
+  // rank the right action first (earendil-works/pi #13398).
   const choices = [
-    ...(info.studio.enabled ? [['Strategy Navigator　dev のチームと試合', 'team', () => panel.open('studio')]] : []),
-    ['新しいスレッド', 'plus', newDialog], ['ファイルを開く', 'folder', () => panel.open('files')],
-    ['ファイルを素早く開く（Quick Open）', 'search', quickOpenFile],
-    ['変更を確認', 'diff', () => panel.open('changes')], ['端末を開く', 'terminal', () => panel.open('terminal')],
-    ['試合分析', 'chart', () => panel.open('analysis')],
-    ['シュートマップ', 'pitch', () => panel.open('pitch')], ['サンプル試合', 'ball', sample],
-    ['アーカイブを検索', 'archive', () => { archive = true; renderThreads(); }],
-    ['テストを実行', 'play', tests], ['実行ログ', 'terminal', logDialog],
-    ['スレッドを比較', 'split', compare],
-    ['スレッド内を検索', 'search', openFindBar],
-    ['直前のスレッドに切り替え', 'back', switchToPrevious],
-    ['チェックリストにタスクを追加', 'check', addTaskDialog],
-    ['キーボードショートカット一覧', 'info', shortcutsDialog],
-    ['最後の自分の発言へ移動', 'up', jumpToLastUser],
-    ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true })],
-    ['エージェントを選択', 'spark', ctx.models],
-    ...(info.agents?.length ? [['外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title)]] : []),
-    [broadcast() ? '画面共有マスクを OFF' : '画面共有マスク（Broadcast Mode）を ON', broadcast() ? 'eyeOff' : 'eye', toggleBroadcast],
-    ['設定', 'settings', settings],
-    ...state.threads.map(t => [[t.title, t.studioTeam, t.studioGame].filter(Boolean).join('　'), t.archived ? 'archive' : 'thread', () => switchTo(t.id)])
+    ...(info.studio.enabled ? [['Strategy Navigator　dev のチームと試合', 'team', () => panel.open('studio'), 'studio dev team match', 1]] : []),
+    ['新しいスレッド', 'plus', newDialog, 'new thread', 1],
+    ['ファイルを開く', 'folder', () => panel.open('files'), 'files open browse', 0],
+    ['ファイルを素早く開く（Quick Open）', 'search', quickOpenFile, 'quick open file', 1],
+    ['変更を確認', 'diff', () => panel.open('changes'), 'changes diff git pr', 1],
+    ['端末を開く', 'terminal', () => panel.open('terminal'), 'terminal shell command', 1],
+    ['試合分析', 'chart', () => panel.open('analysis'), 'analysis pipeline report', 0],
+    ['シュートマップ', 'pitch', () => panel.open('pitch'), 'pitch shot xg', 0],
+    ['サンプル試合', 'ball', sample, 'sample demo match', 0],
+    ['アーカイブを検索', 'archive', () => { archive = true; renderThreads(); }, 'archive search', 0],
+    ['テストを実行', 'play', tests, 'test node run', 0],
+    ['実行ログ', 'terminal', logDialog, 'log run history', 0],
+    ['スレッドを比較', 'split', compare, 'compare split thread', 0],
+    ['スレッド内を検索', 'search', openFindBar, 'find search message', 0],
+    ['直前のスレッドに切り替え', 'back', switchToPrevious, 'previous back thread', 0],
+    ['チェックリストにタスクを追加', 'check', addTaskDialog, 'todo task checklist', 0],
+    ['キーボードショートカット一覧', 'info', shortcutsDialog, 'shortcuts keys help', 0],
+    ['最後の自分の発言へ移動', 'up', jumpToLastUser, 'last user jump', 0],
+    ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true }), 'skill review candidate', 0],
+    ['エージェントを選択', 'spark', ctx.models, 'model agent pi mode', 2],
+    ...(info.agents?.length ? [['外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title), 'handoff external codex claude orca opencode', 0]] : []),
+    [broadcast() ? '画面共有マスクを OFF' : '画面共有マスク（Broadcast Mode）を ON', broadcast() ? 'eyeOff' : 'eye', toggleBroadcast, 'broadcast mask share privacy', 0],
+    ['設定', 'settings', settings, 'settings theme dark light sendkey', 1],
+    ...state.threads.map(t => [[t.title, t.studioTeam, t.studioGame].filter(Boolean).join('　'), t.archived ? 'archive' : 'thread', () => switchTo(t.id), '', 0])
   ];
   let selected = 0;
   function select(i) {
@@ -664,8 +670,16 @@ function palette() {
     const q = filter.value.trim();
     const filtered = q
       ? choices
-        .map(row => ({ row, score: rankFuzzyMatch(q, row[0]) }))
-        .filter(x => x.score !== null)
+        .map(row => {
+          const titleScore = rankFuzzyMatch(q, row[0]);
+          const kwScore = row[3] ? rankFuzzyMatch(q, row[3]) : null;
+          const base = titleScore !== null && kwScore !== null ? Math.max(titleScore, kwScore - 2)
+            : titleScore !== null ? titleScore
+              : kwScore !== null ? kwScore - 2
+                : null;
+          return base === null ? null : { row, score: base + (row[4] ?? 0) };
+        })
+        .filter(Boolean)
         .sort((a, b) => b.score - a.score)
         .map(x => x.row)
       : choices;
