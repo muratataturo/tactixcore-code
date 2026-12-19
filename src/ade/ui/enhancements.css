@@ -280,3 +280,37 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 .usage-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
 .usage-table th, .usage-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
 .usage-table td.num, .usage-table th.num { text-align: right; }
+
+/* Project switcher button in sidebar */
+.project-switch {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 8px;
+}
+.project-switch:hover { background: var(--hover); }
+
+/* In-thread find bar */
+.find-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.find-bar input { padding: 5px 9px; font-size: 12.5px; flex: 1 1 auto; }
+
+/* Background process card */
+.proc-card {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: var(--surface);
+  margin-bottom: 8px;
+}
+.proc-card .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; }

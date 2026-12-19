@@ -46,7 +46,8 @@ const paths = {
   queue: 'M4 6h16M4 12h10M4 18h10M18 14v6M15 17h6',
   workflow: 'M5 5h5v5H5zM14 5h5v5h-5zM14 14h5v5h-5zM10 7.5h4M16.5 10v4',
   agent: 'M12 2v3M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Zm2.5 6h.01M14.5 13h.01M9 16h6',
-  quote: 'M7 7h4v5H7v2a2 2 0 0 1-2 2M15 7h4v5h-4v2a2 2 0 0 1-2 2'
+  quote: 'M7 7h4v5H7v2a2 2 0 0 1-2 2M15 7h4v5h-4v2a2 2 0 0 1-2 2',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8'
 };
 
 export function svg(name, attrs = {}, ...children) {
