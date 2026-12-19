@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, writeFileSync, chmodSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
@@ -658,4 +658,48 @@ test('v0.44: user-stopped Pi stream preserves safe partialText and terminal abor
   });
   setTimeout(() => ac.abort(), 80);
   await assert.rejects(cmdPromise, err => err?.name === 'AbortError');
+});
+
+test('v0.53: Batch 3 regressions (match metrics, telemetry cap, session diagnostics)', async t => {
+  const f = setup(t);
+
+  // match.mjs single-pass metrics() and O(N) max-xG matchReport()
+  const { example, matchData, metrics, matchReport } = await import('../src/ade/match.mjs');
+  const parsed = matchData(example);
+  const totals = metrics(parsed.shots);
+  assert.deepEqual(totals, { attempts: 12, goals: 2, onTarget: 6, xg: '1.86' });
+  const report = matchReport(parsed, 2);
+  assert.match(report, /64分の田中/);
+  assert.match(report, /0\.43/);
+  const noShots = matchReport({ ...parsed, shots: parsed.shots.filter(s => s.half === 1) }, 2);
+  assert.match(noShots, /記録されていません/);
+
+  // telemetry.mjs caps retained spans at 500 (newest preserved)
+  const { Trace } = await import('../src/telemetry.mjs');
+  const trace = new Trace();
+  for (let i = 0; i < 520; i++) {
+    trace.start(`span-${i}`).end({ idx: i });
+  }
+  assert.equal(trace.spans.length, 500);
+  assert.equal(trace.spans[0].name, 'span-20');
+  assert.equal(trace.spans.at(-1).name, 'span-519');
+
+  // telemetry.mjs rejects oversized (>64 KiB) OTLP response
+  const oversizedTrace = new Trace('https://example.invalid/v1/traces', async () => new Response('x'.repeat(70000), { status: 200 }));
+  oversizedTrace.start('big').end();
+  assert.equal(await oversizedTrace.flush(), false);
+
+  // sessions.mjs single-pass NDJSON parsing skips malformed lines and guards >8 MiB
+  const { readSessionDiagnostics } = await import('../src/sessions.mjs');
+  const diagDir = join(f.root, 'diagnostics');
+  mkdirSync(diagDir, { recursive: true });
+  const validId = 'session-valid-1234';
+  writeFileSync(join(diagDir, `${validId}.ndjson`), '{"type":"ok","n":1}\n{bad-json\n\n{"type":"ok","n":2}\n');
+  assert.deepEqual(readSessionDiagnostics(f.root, validId), [{ type: 'ok', n: 1 }, { type: 'ok', n: 2 }]);
+
+  const bigId = 'session-oversize-12';
+  const bigFile = join(diagDir, `${bigId}.ndjson`);
+  writeFileSync(bigFile, '');
+  truncateSync(bigFile, 8 * 1024 * 1024 + 1);
+  assert.deepEqual(readSessionDiagnostics(f.root, bigId), []);
 });

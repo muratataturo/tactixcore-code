@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.53.0
+
+- **第3バッチ回帰テスト追加**: `match.mjs` 単一パス集計 / 最大 xG 抽出・`telemetry.mjs` span 500 件上限および 64 KiB 超過応答拒否・`sessions.mjs` 不正 NDJSON スキップおよび 8 MiB 上限保護の単体テストを `ade-enhancements.test.mjs` に追加しました。
+
 ## 0.52.0
 
 - **`prefers-reduced-motion: reduce` 対応強化**: 視覚効果の低減設定時に `.cite-flash` アニメーションを無効化し、`jumpToMessage()` のスクロールも `auto`（即時移動）かつ不要な再レイアウトを省略するよう修正しました。
