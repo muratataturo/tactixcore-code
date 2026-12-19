@@ -105,12 +105,19 @@ async function refresh(id, git = false, end = false) {
   const next = await api('state', { id, git, revision: git ? undefined : thread().revision });
   if (switching || id !== thread().id || next.cursor < state.cursor) return;
   if (next.unchanged) {
+    const wasRunning = !!thread().running;
     state.cursor = next.cursor;
     state.threads = next.threads;
     thread().running = next.running;
     thread().queue = next.queue ?? [];
     thread().procs = next.procs ?? [];
-    renderThreads(); renderLineage(); renderBgWork(); renderStatus(); compose.render();
+    renderThreads(); renderLineage(); renderTasks(); renderBgWork(); renderStatus();
+    // Avoid rebuilding composer controls while the user is actively typing during streaming (t3code #57122).
+    if (document.activeElement === $('prompt') && wasRunning === !!next.running) {
+      compose.renderQueue?.();
+    } else {
+      compose.render();
+    }
     if (next.running) renderTimeline(false, true);
     if (panel.current().tab === 'compare' || panel.current().tab === 'terminal') panel.draw(true);
     return;
@@ -496,10 +503,50 @@ function threadMenu() {
   option(t.archived ? '復元する' : 'アーカイブ', 'archive', () => action('archive'), !!t.running);
 }
 
+function copyActiveSurface() {
+  const s = panel.current();
+  const target = s.tab === 'files' && s.file?.path
+    ? s.file.path
+    : s.tab === 'changes' && (s.gitPath || thread().changes.find(c => c.id === s.change)?.path)
+      ? (s.gitPath || thread().changes.find(c => c.id === s.change)?.path)
+      : s.tab === 'changes' && s.prStatus?.pr?.url
+        ? s.prStatus.pr.url
+        : state.rootPath || info.project;
+  if (target) copy(target);
+}
+
+function quickOpenFile() {
+  const list = h('div', 'palette-list');
+  const filter = h('input', { placeholder: 'ファイル名を入力して素早く開く…', 'aria-label': 'ファイル検索', autofocus: '', type: 'search' });
+  const close = modal('ファイルを開く（Quick Open）', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
+  let timer;
+  async function load() {
+    const { items } = await query('mention', { query: filter.value.trim() });
+    list.replaceChildren(...(items.length ? items.slice(0, 15).map(item => h('button', {
+      type: 'button',
+      class: 'choice',
+      onclick: async () => {
+        close();
+        if (item.repo) {
+          const created = await api('create', { title: item.repo + ': ' + item.path, repo: item.repo });
+          await switchTo(created.id);
+        }
+        const loaded = await query('file', { path: item.path });
+        panel.open('files', { file: loaded, preview: /\.mdx?$/i.test(item.path), draft: undefined });
+      }
+    }, icon('file', 16), h('div', '', h('b', 'truncate', item.path), item.repo && h('small', '', item.repo)), h('span', 'push'), icon('right', 13)))
+      : [h('p', 'muted', '一致するファイルが見つかりません。')]));
+  }
+  filter.oninput = () => { clearTimeout(timer); timer = setTimeout(() => load().catch(showError), 100); };
+  void load().catch(showError);
+}
+
 function shortcutsDialog() {
   const mod = apple ? '⌘' : 'Ctrl';
   const rows = [
     [mod + ' + K', 'クイックアクセス（スレッド・操作を検索）'],
+    [mod + ' + P', 'ファイルを開く（Quick Open / 兄弟リポジトリ含む）'],
+    [mod + ' + Shift + C', '表示中の作業パネルのパス / URL をコピー'],
     [apple ? '⌥ + N' : 'Alt + N', '新しいスレッドを作成'],
     [mod + ' + Shift + F', 'スレッド内のメッセージを検索'],
     ['Ctrl + `', '直前のスレッドと交互に切り替え'],
@@ -563,6 +610,7 @@ function palette() {
   const choices = [
     ...(info.studio.enabled ? [['Strategy Navigator　dev のチームと試合', 'team', () => panel.open('studio')]] : []),
     ['新しいスレッド', 'plus', newDialog], ['ファイルを開く', 'folder', () => panel.open('files')],
+    ['ファイルを素早く開く（Quick Open）', 'search', quickOpenFile],
     ['変更を確認', 'diff', () => panel.open('changes')], ['端末を開く', 'terminal', () => panel.open('terminal')],
     ['試合分析', 'chart', () => panel.open('analysis')],
     ['シュートマップ', 'pitch', () => panel.open('pitch')], ['サンプル試合', 'ball', sample],
@@ -655,7 +703,7 @@ function renderTasks() {
         onchange: () => action('taskToggle', { taskId: item.id })
       }),
       h('span', 'task-text', item.text),
-      !thread().archived && tool('削除', 'close', () => action('taskRemove', { taskId: item.id }), 'tool', { style: 'width:22px;height:22px;', disabled: !!thread().running }))))));
+      !thread().archived && tool('削除', 'close', () => action('taskRemove', { taskId: item.id }), 'tool mini-sm', { disabled: !!thread().running }))))));
 }
 
 function renderLineage() {
@@ -899,6 +947,8 @@ function setup() {
   document.addEventListener('keydown', e => {
     if (e.isComposing || switching || $('dialog').open) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); quickOpenFile(); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) { e.preventDefault(); copyActiveSurface(); }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFindBar(); }
     if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); shortcutsDialog(); }
     if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')) { e.preventDefault(); switchToPrevious().catch(showError); }

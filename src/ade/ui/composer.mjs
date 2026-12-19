@@ -129,7 +129,7 @@ export function composer(ctx) {
     }, 'chip context-item')), ...d.citations.map((c, idx) => h('span', 'chip context-item cite-chip',
       h('button', { type: 'button', class: 'cite-jump truncate', title: '元の箇所へ移動: ' + c.text.slice(0, 80),
         onclick: () => ctx.jumpToMessage?.(c.messageId) }, icon('quote', 12), ' ', c.text.replace(/\s+/g, ' ').slice(0, 28)),
-      tool('引用を削除', 'close', () => { d.citations.splice(idx, 1); controls(); }, 'tool', { style: 'width:18px;height:18px;' }))),
+      tool('引用を削除', 'close', () => { d.citations.splice(idx, 1); controls(); }, 'tool mini-xs'))),
     ...(d.skill && !local ? [
       button(ctx.info().skills[d.skill], 'close', () => { d.skill = ''; controls(); }, 'chip context-item')
     ] : []));
@@ -186,14 +186,14 @@ export function composer(ctx) {
       },
       h('span', 'queue-badge', '待機 ' + (idx + 1)),
       h('span', 'queue-text', item.prompt),
-      idx > 0 && tool('上へ移動', 'up', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx - 1 }), 'tool', { style: 'width:24px;height:24px;' }),
-      idx < queue.length - 1 && tool('下へ移動', 'down', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx + 1 }), 'tool', { style: 'width:24px;height:24px;' }),
+      idx > 0 && tool('上へ移動', 'up', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx - 1 }), 'tool mini-md'),
+      idx < queue.length - 1 && tool('下へ移動', 'down', () => ctx.query('queueReorder', { itemId: item.id, toIndex: idx + 1 }), 'tool mini-md'),
       tool('入力欄に戻して編集', 'edit', async () => {
         await ctx.query('queueRemove', { itemId: item.id });
         // Keep slash commands and exact message text when editing a queued item (t3code #56026).
         fill(item.prompt);
-      }, 'tool', { style: 'width:24px;height:24px;' }),
-      tool('キューから削除', 'close', () => ctx.query('queueRemove', { itemId: item.id }), 'tool', { style: 'width:24px;height:24px;' }));
+      }, 'tool mini-md'),
+      tool('キューから削除', 'close', () => ctx.query('queueRemove', { itemId: item.id }), 'tool mini-md'));
       return el;
     }));
   }
@@ -490,5 +490,5 @@ export function composer(ctx) {
     }
     if (e.key === 'Escape') $('suggest').classList.remove('command-list');
   };
-  return { render, fill, attach, quote, cite, modelDialog, dirty: () => [...drafts.values()].some(d => d.prompt.trim()) };
+  return { render, renderQueue, fill, attach, quote, cite, modelDialog, dirty: () => [...drafts.values()].some(d => d.prompt.trim()) };
 }

@@ -413,3 +413,13 @@ test('v0.21: STALE PR check rollup, unavailable labels distinction, allDiffs com
   assert.equal(row.pinned, true);
   assert.equal(row.pending, 2);
 });
+
+test('v0.22: /help lists /todo, /compact and /dev', async t => {
+  const f = setup(t);
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  const reply = await c.send('/help', {}, thread.id);
+  assert.match(reply.text, /\/todo/);
+  assert.match(reply.text, /\/compact/);
+  assert.match(reply.text, /\/dev/);
+});
