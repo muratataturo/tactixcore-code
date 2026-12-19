@@ -1,10 +1,10 @@
 import { h, button, tool, modal, notify } from './render.mjs';
 
 const colors = [
-  ['#ffce5d', '黄'],
-  ['#ff5c5c', '赤'],
-  ['#56e0b8', '緑'],
-  ['#ffffff', '白']
+  ['#ffce5d', '黄', 'swatch-yellow'],
+  ['#ff5c5c', '赤', 'swatch-red'],
+  ['#56e0b8', '緑', 'swatch-green'],
+  ['#ffffff', '白', 'swatch-white']
 ];
 
 function drawArrow(ctx, x1, y1, x2, y2, color) {
@@ -163,12 +163,11 @@ export async function openAnnotator(ctx, { source, title, caption = '' }) {
     arrowBtn.classList.toggle('primary', toolMode === 'arrow');
     textBtn.classList.toggle('primary', toolMode === 'text');
     labelInput.hidden = toolMode !== 'text';
-    swatchRow.replaceChildren(...colors.map(([hex, name]) => h('button', {
+    swatchRow.replaceChildren(...colors.map(([hex, name, cls]) => h('button', {
       type: 'button',
-      class: 'color-dot' + (color === hex ? ' active' : ''),
+      class: 'color-dot ' + cls + (color === hex ? ' active' : ''),
       title: name,
       'aria-label': '色: ' + name,
-      style: 'background:' + hex,
       onclick: () => { color = hex; syncToolbar(); }
     })));
   }

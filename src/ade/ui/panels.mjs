@@ -17,9 +17,37 @@ function syntaxButton(ctx, path, target, disabled) {
 export async function filesPanel(ctx, s, draw) {
   if (s.file) {
     const file = s.file;
+    s.openFiles = Array.isArray(s.openFiles) ? s.openFiles : [];
+    if (!s.openFiles.includes(file.path)) {
+      s.openFiles.push(file.path);
+      if (s.openFiles.length > 6) s.openFiles.shift();
+    }
     const canPreview = /\.mdx?$/i.test(file.path);
     const isMatch = /\.json$/i.test(file.path) && file.text.includes('tactixcore-shots/v1');
     const canChange = !ctx.thread().running && !ctx.thread().archived;
+    async function openTab(path) {
+      if (s.draft !== undefined && s.draft !== file.text && !await ask({
+        title: '未提案の編集を破棄しますか？', detail: file.path, submit: '破棄して切り替え'
+      })) return;
+      s.draft = undefined;
+      s.file = await ctx.query('file', { path });
+      s.preview = true;
+      draw();
+    }
+    function closeTab(path, e) {
+      e.stopPropagation();
+      s.openFiles = s.openFiles.filter(p => p !== path);
+      if (file.path === path) {
+        if (s.openFiles.length) return openTab(s.openFiles.at(-1));
+        s.draft = undefined;
+        s.file = null;
+        draw();
+      } else draw(true);
+    }
+    const tabBar = s.openFiles.length > 1 && h('div', 'open-file-tabs',
+      s.openFiles.map(p => h('div', { class: 'open-file-tab' + (p === file.path ? ' active' : '') },
+        h('button', { type: 'button', class: 'truncate', title: p, onclick: () => p !== file.path && openTab(p) }, base(p)),
+        tool('タブを閉じる', 'close', e => closeTab(p, e), 'tool mini-xs'))));
     async function submit() {
       if (!canChange) return;
       const input = { path: file.path, sha: file.sha, text: s.draft };
@@ -37,6 +65,7 @@ export async function filesPanel(ctx, s, draw) {
     }
     const editable = s.draft !== undefined;
     return h('div', 'file-page',
+      tabBar,
       h('div', 'subnav', tool('一覧に戻る', 'back', leave), h('b', { title: file.path }, base(file.path)),
         h('span', 'push'), !editable && canPreview && button(s.preview ? 'ソース' : 'プレビュー', null,
           () => { s.preview = !s.preview; draw(); }, 'text-btn'),
@@ -268,6 +297,10 @@ export async function changesPanel(ctx, s, draw) {
         h('b', { title: diff.path }, base(diff.path)), h('span', 'push'), h('span', 'positive', '+' + added),
         h('span', 'negative', '−' + removed),
         diff.status === 'pending' && syntaxButton(ctx, diff.path, { change: diff.id }, disabled),
+        tool('ファイルを開く', 'file', async () => {
+          const loaded = await ctx.query('file', { path: diff.path });
+          ctx.open('files', { file: loaded, preview: /\.mdx?$/i.test(diff.path), draft: undefined });
+        }),
         tool('パスをコピー', 'copy', () => copy(diff.path))),
       h('div', 'file-info', h('span', 'truncate', diff.path), h('span', 'push'), controls,
         s.change ? terms[diff.status] : 'HEAD → 作業ファイル'), lines,
@@ -282,9 +315,21 @@ export async function changesPanel(ctx, s, draw) {
   const git = await ctx.query('git');
   const drafts = thread.changes.slice().reverse();
   const pendingCount = drafts.filter(c => c.status === 'pending').length;
+  // Remember the last viewed diff scope filter (t3code #53158).
+  const scope = s.scope ?? 'all';
+  const showProposals = scope === 'all' || scope === 'proposals';
+  const showGit = scope === 'all' || scope === 'git';
+  const scopeBar = h('div', 'sidebar-groups',
+    [['all', 'すべて'], ['proposals', '提案 (' + drafts.length + ')'], ['git', 'Git (' + (git?.files.length ?? 0) + ')']].map(([k, label]) =>
+      h('button', {
+        type: 'button',
+        class: 'group-pill' + (scope === k ? ' active' : ''),
+        onclick: () => { s.scope = k; draw(true); }
+      }, label)));
   return h('div', 'pane-content', heading('変更の確認',
     tool('テストを実行', 'play', ctx.tests, 'tool', { disabled: !!thread.running || thread.archived }),
     tool('再読み込み', 'refresh', () => draw())),
+    scopeBar,
     h('div', 'actions',
       button('Skill の改善候補', 'layers', () => { s.reviews = true; draw(); }, 'btn compact'),
       pendingCount > 1 && [
@@ -298,17 +343,20 @@ export async function changesPanel(ctx, s, draw) {
           draw();
         }, 'btn compact', { disabled: !!thread.running || thread.archived })
       ]),
-    h('div', 'section-heading', 'このスレッドの提案', h('span', 'count', drafts.length)),
-    drafts.length ? drafts.map(c => h('button', { class: 'file-item', onclick: () => { s.change = c.id; draw(); } },
-      icon(c.created ? 'plus' : 'diff'), h('span', 'truncate', c.path), h('span', 'push'),
-      h('span', 'badge ' + c.status, terms[c.status]), icon('right', 13)))
-      : h('div', 'callout', '承認した提案だけが反映されます。ファイルを開いて編集すると、ここで差分を確認できます。'),
-    h('div', 'section-heading', icon('branch'), git?.branch || 'Git', h('span', 'push'),
-      !ctx.info().offline && !ctx.info().demo && git && tool('PR 状態を確認', 'refresh', async () => {
-        s.prStatus = await ctx.query('prStatus');
-        draw(true);
-      }),
-      h('small', 'mono', git?.head?.slice(0, 8))),
+    showProposals && [
+      h('div', 'section-heading', 'このスレッドの提案', h('span', 'count', drafts.length)),
+      drafts.length ? drafts.map(c => h('button', { class: 'file-item', onclick: () => { s.change = c.id; draw(); } },
+        icon(c.created ? 'plus' : 'diff'), h('span', 'truncate', c.path), h('span', 'push'),
+        h('span', 'badge ' + c.status, terms[c.status]), icon('right', 13)))
+        : h('div', 'callout', '承認した提案だけが反映されます。ファイルを開いて編集すると、ここで差分を確認できます。')
+    ],
+    showGit && [
+      h('div', 'section-heading', icon('branch'), git?.branch || 'Git', h('span', 'push'),
+        !ctx.info().offline && !ctx.info().demo && git && tool('PR 状態を確認', 'refresh', async () => {
+          s.prStatus = await ctx.query('prStatus');
+          draw(true);
+        }),
+        h('small', 'mono', git?.head?.slice(0, 8))),
     s.prStatus?.pr && h('div', 'pr-status-card',
       h('div', 'meta',
         icon('link', 13),
@@ -355,7 +403,7 @@ export async function changesPanel(ctx, s, draw) {
         : git.files.map(f => h('button', { class: 'file-item', onclick: () => { s.gitPath = f.path; draw(); } },
           h('b', 'mono', f.code), h('span', 'truncate', f.path), h('span', 'push'), icon('right', 13))),
     git && h('p', 'muted tiny', 'HEAD と作業ファイルを比較します。保護されたパスは表示しません。' +
-      (git.truncated ? '先頭150件を表示しています。' : '')));
+      (git.truncated ? '先頭150件を表示しています。' : ''))]);
 }
 
 const missing = { adk_entrypoint: '分析モジュール', adk_python: 'Python 環境', output_parent: '出力フォルダ',

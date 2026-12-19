@@ -40,15 +40,20 @@ function changedFilesCard(ctx, ids = []) {
     const slash = c.path.lastIndexOf('/');
     const name = slash >= 0 ? c.path.slice(slash + 1) : c.path;
     const dir = slash >= 0 ? c.path.slice(0, slash) : '';
-    return h('button', { type: 'button', class: 'changed-row proposal', onclick: () => ctx.open('changes', { change: c.id }) },
-      icon('file', 14),
-      h('span', 'changed-name', name),
-      dir && h('span', 'changed-dir', dir),
-      h('span', 'changed-counts',
-        (c.added > 0 || !c.removed) && h('span', 'changed-add', '+' + (c.added ?? 0)),
-        c.removed > 0 && h('span', 'changed-del', '−' + c.removed)),
-      h('span', 'changed-state', statusLabel[c.status] ?? ''),
-      icon('right', 13));
+    return h('div', 'changed-row-wrap',
+      h('button', { type: 'button', class: 'changed-row proposal', onclick: () => ctx.open('changes', { change: c.id }) },
+        icon('file', 14),
+        h('span', 'changed-name', name),
+        dir && h('span', 'changed-dir', dir),
+        h('span', 'changed-counts',
+          (c.added > 0 || !c.removed) && h('span', 'changed-add', '+' + (c.added ?? 0)),
+          c.removed > 0 && h('span', 'changed-del', '−' + c.removed)),
+        h('span', 'changed-state', statusLabel[c.status] ?? ''),
+        icon('right', 13)),
+      c.status === 'applied' && tool('ファイルを開く', 'folder', async () => {
+        const loaded = await ctx.query('file', { path: c.path });
+        ctx.open('files', { file: loaded, preview: /\.mdx?$/i.test(c.path), draft: undefined });
+      }, 'tool mini-md'));
   };
   return h('div', 'changed-card',
     items.length > 1 && h('div', 'changed-head', icon('diff', 14), items.length + ' ファイルの変更案',
@@ -84,7 +89,7 @@ function messageView(ctx, m) {
       h('div', 'verbatim', m.text),
       m.annotation && h('div', 'note-annotation', h('img', {
         src: m.annotation, alt: '注釈画像',
-        onclick: () => modal('注釈画像', h('div', 'dialog-body', h('img', { src: m.annotation, alt: '注釈画像', style: 'max-width:100%;height:auto;border-radius:8px;' })))
+        onclick: () => modal('注釈画像', h('div', 'dialog-body', h('img', { src: m.annotation, alt: '注釈画像', class: 'annotation-full' })))
       })));
   }
   if (m.role === 'system') return h('div', { 'data-msg-id': m.id }, h('div', 'journal' + (m.failed ? ' failure' : ''),

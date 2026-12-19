@@ -64,10 +64,22 @@ export function editor(text, onInput, submit) {
       if (e.isComposing) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); submit().catch(showError); }
       if (e.key === 'Escape') tabMovesFocus = true;
-      if (e.key === 'Tab' && !e.shiftKey && !tabMovesFocus) {
+      if (e.key === 'Tab' && !tabMovesFocus) {
         e.preventDefault();
-        input.setRangeText('  ', input.selectionStart, input.selectionEnd, 'end');
-        changed();
+        if (e.shiftKey) {
+          const lineStart = input.value.lastIndexOf('\n', input.selectionStart - 1) + 1;
+          const prefix = input.value.slice(lineStart, lineStart + 2);
+          if (prefix === '  ' || prefix.startsWith('\t')) {
+            const removeLen = prefix.startsWith('\t') ? 1 : 2;
+            const newPos = Math.max(lineStart, input.selectionStart - removeLen);
+            input.setRangeText('', lineStart, lineStart + removeLen, 'preserve');
+            input.setSelectionRange(newPos, newPos);
+            changed();
+          }
+        } else {
+          input.setRangeText('  ', input.selectionStart, input.selectionEnd, 'end');
+          changed();
+        }
       }
     },
     onblur: () => { tabMovesFocus = false; }

@@ -382,3 +382,46 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   margin-bottom: 6px;
 }
 .pr-status-card .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+
+/* Multi-tab open files strip & changed-row direct open */
+.open-file-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.open-file-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px 4px 9px;
+  border-radius: 6px 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 150px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+}
+.open-file-tab:hover { background: var(--hover); color: var(--ink); }
+.open-file-tab.active {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 560;
+  border-color: var(--line);
+}
+.changed-row-wrap { display: flex; align-items: center; padding-right: 6px; }
+.changed-row-wrap + .changed-row-wrap { border-top: 1px solid var(--line); }
+.changed-card .changed-row-wrap .changed-row { flex: 1 1 auto; min-width: 0; }
+
+/* Strict CSP-safe helper classes (zero inline styles) */
+.tool.mini-xs { width: 18px; height: 18px; }
+.tool.mini-sm { width: 22px; height: 22px; }
+.tool.mini-md { width: 24px; height: 24px; }
+.annotation-full { max-width: 100%; height: auto; border-radius: 8px; display: block; }
+.swatch-yellow { background: #ffce5d; }
+.swatch-red { background: #ff5c5c; }
+.swatch-green { background: #56e0b8; }
+.swatch-white { background: #ffffff; }
