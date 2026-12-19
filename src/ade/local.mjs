@@ -54,11 +54,11 @@ export function localReply(prompt, { match, workspace, analysis, progress }) {
       prompt.includes('前半') === prompt.includes('後半') ? 0 : prompt.includes('前半') ? 1 : 2;
     ensure([0, 1, 2].includes(half), 'BAD_PERIOD', '/match 1 で前半、/match 2 で後半を選びます。');
     progress('シュート記録を集計', 'ローカル');
-    const mentioned = [...new Set(match?.shots.map(s => s.player))].filter(name => prompt.includes(name));
+    const mentioned = match ? [...new Set(match.shots.map(s => s.player))].filter(name => prompt.includes(name)) : [];
     const player = command === '/match' ? args.slice(1).join(' ') : mentioned.length === 1 ? mentioned[0] : '';
     return matchAnswer(match, half, player || undefined);
   }
   ensure(command === '/help', 'LOCAL_ONLY',
     'ローカルでは /help で使える操作を確認できます。自由な質問は Pi を選択してください。');
-  return { text: '### ローカル操作\n\n- /doctor　5種類の分析環境を診断\n- /git　ブランチと変更を確認\n- /files　フォルダを確認\n- /match　シュートを集計（1 は前半、2 は後半）\n- /match 0 選手名　選手別に集計\n- /note メモ　このスレッドに保存\n- /todo タスク　チェックリストに追加\n- /compact　古い履歴を要約して圧縮\n- /dev チーム名　dev のチームを検索\n\nファイルの編集や変更案の確認は作業パネルで行えます。' };
+  return { text: '### ローカル操作\n\n- /doctor　5種類の分析環境を診断\n- /git（/status）　ブランチと変更を確認\n- /files　フォルダを確認\n- /match　シュートを集計（1 は前半、2 は後半）\n- /match 0 選手名　選手別に集計\n- /note メモ　このスレッドに保存\n- /todo タスク　チェックリストに追加\n- /compact　古い履歴を要約して圧縮\n- /dev チーム名　dev のチームを検索\n\nファイルの編集や変更案の確認は作業パネルで行えます。' };
 }

@@ -1,4 +1,4 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 const catalog = [
@@ -17,6 +17,7 @@ function findExecutable(bin, env) {
     for (const ext of exts) {
       const candidate = join(dir, bin + ext);
       try {
+        if (!statSync(candidate).isFile()) continue;
         accessSync(candidate, constants.X_OK);
         return candidate;
       } catch { /* next */ }

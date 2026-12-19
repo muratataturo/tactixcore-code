@@ -585,3 +585,11 @@ test('v0.33: store preserves newest-first order for same-millisecond thread crea
   const ids = state.threads.map(item => item.id);
   assert.ok(ids.indexOf(b.id) < ids.indexOf(a.id));
 });
+
+test('v0.34: detectExternalAgents ignores directories named like CLIs on PATH', async t => {
+  const f = setup(t);
+  const fakeBin = join(f.base, 'fake-bin');
+  mkdirSync(join(fakeBin, 'codex'), { recursive: true });
+  const detected = detectExternalAgents({ env: { PATH: fakeBin }, offline: false, demo: false });
+  assert.deepEqual(detected, []);
+});
