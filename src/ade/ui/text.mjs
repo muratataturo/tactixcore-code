@@ -192,3 +192,11 @@ export function trimCommonIndent(text) {
   }
   return rows.join('\n');
 }
+
+// Allocation-free line counter for diff rendering (avoids match(/\n/g) arrays).
+export function countLines(text) {
+  if (typeof text !== 'string' || !text.length) return 0;
+  let count = 0;
+  for (let idx = text.indexOf('\n'); idx !== -1; idx = text.indexOf('\n', idx + 1)) count++;
+  return count + (text.charCodeAt(text.length - 1) === 10 ? 0 : 1);
+}

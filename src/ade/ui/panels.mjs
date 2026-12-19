@@ -1,6 +1,7 @@
 import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError } from './render.mjs';
 import { icon } from './icons.mjs';
 import { editor, source, selection } from './source.mjs';
+import { countLines } from './text.mjs';
 
 const base = path => path.split('/').at(-1);
 const parent = path => path.split('/').slice(0, -1).join('/');
@@ -105,6 +106,9 @@ export async function filesPanel(ctx, s, draw) {
   const entries = await ctx.query('browse', { path, filter: s.filter, offset: s.offset });
   const list = h('div', 'file-list');
   function renderList({ items, total }) {
+    // Index Git status codes once per folder render instead of O(N*M) linear scans (orca #74022).
+    const gitFiles = ctx.state().git?.files;
+    const gitCodeByPath = gitFiles?.length ? new Map(gitFiles.map(f => [f.path, f.code])) : null;
     list.replaceChildren(...(items.length ? items.map(file => h('button', { class: 'file-item',
       onclick: async () => {
         if (file.directory) return navigate(file.path);
@@ -114,7 +118,7 @@ export async function filesPanel(ctx, s, draw) {
         draw();
       } }, icon(file.directory ? 'folder' : /\.(mjs|jsx?|tsx?|py|css|html|json)$/i.test(file.path) ? 'code' : 'file'),
     h('span', 'truncate', base(file.path)), h('span', 'push'),
-    file.directory ? icon('right', 13) : h('small', '', ctx.state().git?.files.find(f => f.path === file.path)?.code ?? '')))
+    file.directory ? icon('right', 13) : h('small', '', gitCodeByPath?.get(file.path) ?? '')))
       : [h('p', 'muted', '表示できるファイルがありません。')]));
     const offset = s.offset || 0;
     const go = delta => { s.offset = offset + delta; draw(); };
@@ -153,24 +157,29 @@ export async function filesPanel(ctx, s, draw) {
     'aria-label': 'ファイルの絞り込み', oninput: search })), list);
 }
 
-function lineCount(part) {
-  return (part.text.match(/\n/g)?.length ?? 0) + Number(!part.text.endsWith('\n'));
+function lineNumbers(start, count) {
+  if (count > 8000 || count <= 0) return '';
+  let out = String(start);
+  for (let j = 1; j < count; j++) out += '\n' + (start + j);
+  return out;
 }
 
 function diffView(parts, onReview, hunkSelection) {
   let old = 1, next = 1;
   const lines = h('div', 'diff-scroll');
+  const edits = [];
+  let prevWasSame = true;
   let added = 0, removed = 0;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
-    const n = lineCount(part);
+    const n = countLines(part.text);
     const add = part.kind === 'add', remove = part.kind === 'remove';
+    const isSame = !add && !remove;
     const startLine = add ? next : old;
     if (add) added += n;
     if (remove) removed += n;
-    const numbers = start => n > 8000 ? '' : Array.from({ length: n }, (_, j) => start + j).join('\n');
     const prefix = add ? '+' : remove ? '−' : ' ';
-    const checkbox = hunkSelection && (add || remove) && h('input', {
+    const checkbox = hunkSelection && !isSame && h('input', {
       type: 'checkbox',
       class: 'chunk-check',
       checked: hunkSelection.selected.has(i),
@@ -181,18 +190,20 @@ function diffView(parts, onReview, hunkSelection) {
         hunkSelection.onChange();
       }
     });
-    const reviewBtn = onReview && (add || remove) && tool('この箇所にレビューコメントを添えて引用', 'quote',
+    const reviewBtn = onReview && !isSame && tool('この箇所にレビューコメントを添えて引用', 'quote',
       () => onReview({ line: startLine, kind: part.kind, text: part.text }), 'tool chunk-review');
-    lines.append(h('div', 'chunk ' + part.kind,
-      h('pre', 'numbers', add ? '' : numbers(old)), h('pre', 'numbers', remove ? '' : numbers(next)),
+    const chunkEl = h('div', 'chunk ' + part.kind,
+      h('pre', 'numbers', add ? '' : lineNumbers(old, n)), h('pre', 'numbers', remove ? '' : lineNumbers(next, n)),
       h('pre', 'signs', (prefix + '\n').repeat(n)), h('pre', '', part.text),
       checkbox, reviewBtn,
-      !part.text.endsWith('\n') && h('small', '', '末尾に改行なし')));
+      !part.text.endsWith('\n') && h('small', '', '末尾に改行なし'));
+    lines.append(chunkEl);
+    // Collect hunk anchors during build instead of rescanning DOM children (orca #74019).
+    if (!isSame && prevWasSame) edits.push(chunkEl);
+    prevWasSame = isSame;
     if (!add) old += n;
     if (!remove) next += n;
   }
-  const edits = [...lines.children].filter(el => !el.classList.contains('same') &&
-    (!el.previousElementSibling || el.previousElementSibling.classList.contains('same')));
   let pos = 0;
   const counter = h('span', 'num');
   function jump(index) {

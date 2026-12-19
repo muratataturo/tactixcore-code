@@ -14,7 +14,7 @@ import { localReply, matchAnswer, skillNames } from './local.mjs';
 import { models } from './models.mjs';
 import { detectExternalAgents, handoffCommand } from './agents.mjs';
 import { pipelines } from './pipelines.mjs';
-import { normalizeSearchText } from './text.mjs';
+import { normalizeSearchText, countLines } from './text.mjs';
 import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
 import { commandPresets, runTerminalCommand, createProcessManager } from './terminal.mjs';
@@ -53,7 +53,7 @@ function summarize(change) {
   if (!stats) {
     let added = 0, removed = 0;
     for (const p of changes(before, after)) {
-      const n = (p.text.match(/\n/g)?.length ?? 0) + Number(!p.text.endsWith('\n'));
+      const n = countLines(p.text);
       if (p.kind === 'add') added += n;
       else if (p.kind === 'remove') removed += n;
     }

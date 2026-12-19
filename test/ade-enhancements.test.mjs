@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
 import { detectExternalAgents, handoffCommand } from '../src/ade/agents.mjs';
-import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries } from '../src/ade/text.mjs';
-import { splitCjkUrlToken, countSecrets, redactSecrets, rankFuzzyMatch, parseCodeFenceInfo, trimCommonIndent } from '../src/ade/ui/text.mjs';
+import { safeGitEnv, normalizeSearchText, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice, splitCjkUrlBoundaries, countLines } from '../src/ade/text.mjs';
+import { splitCjkUrlToken, countSecrets, redactSecrets, rankFuzzyMatch, parseCodeFenceInfo, trimCommonIndent, countLines as uiCountLines } from '../src/ade/ui/text.mjs';
 import { evaluatePrChecks, normalizePrDetail } from '../src/ade/pr.mjs';
 import { changes } from '../src/ade/workspace.mjs';
 
@@ -554,4 +554,11 @@ test('v0.27: terminal common-indent trim, empty procs reuse & clean kill-timer t
   const s2 = await c.dispatch('state', { id: thread.id, revision: s1.thread.revision });
   assert.equal(s1.thread.procs.length, 0);
   assert.equal(s1.thread.procs, s2.procs);
+});
+
+test('v0.28: allocation-free countLines parity across server and UI helpers', () => {
+  for (const [sample, expected] of [['', 0], ['a', 1], ['a\n', 1], ['a\nb', 2], ['a\nb\n', 2], ['\n\n', 2]]) {
+    assert.equal(countLines(sample), expected);
+    assert.equal(uiCountLines(sample), expected);
+  }
 });
