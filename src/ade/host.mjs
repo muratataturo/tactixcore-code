@@ -21,6 +21,7 @@ import { commandPresets, runTerminalCommand, createProcessManager } from './term
 import { fetchBranchPrStatus } from './pr.mjs';
 
 // Idle-evicting diff stats cache (matching Orca #63841 SettledDiffCache).
+const EMPTY_QUEUE = Object.freeze([]);
 const diffStatsCache = new Map();
 const DIFF_CACHE_IDLE_MS = 10 * 60_000;
 let diffEvictTimer;
@@ -215,12 +216,18 @@ export function createHost(options) {
     return { id: t.id };
   }
 
+  const queueView = id => {
+    const q = queues.get(id);
+    if (!q?.length) return EMPTY_QUEUE;
+    return q.map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
+  };
+
   function snapshot(id, withGit = false) {
     const threads = store.list();
     const thread = store.read(id ?? threads.find(t => !t.archived)?.id ?? threads[0]?.id);
     const { changes: diffs, running, ...rest } = thread;
     const active = jobs.get(thread.id)?.view;
-    const queue = (queues.get(thread.id) ?? []).map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
+    const queue = queueView(thread.id);
     const bytes = Buffer.byteLength(JSON.stringify(thread));
     const limit = 8 * 1024 * 1024;
     const storage = { bytes, limit, pct: Math.min(100, Math.round((bytes / limit) * 100)) };
@@ -531,7 +538,7 @@ export function createHost(options) {
       if (!input.git && Number.isSafeInteger(input.revision)) {
         const threads = store.list();
         if (threads.some(t => t.id === input.id && t.revision === input.revision)) {
-          const queue = (queues.get(input.id) ?? []).map(({ id, prompt, model, mode, steer }) => ({ id, prompt, model, mode, steer: !!steer }));
+          const queue = queueView(input.id);
           return { cursor, threads, running: jobs.get(input.id)?.view ?? null, queue, procs: procManager.list(input.id), unchanged: true };
         }
       }
@@ -593,8 +600,22 @@ export function createHost(options) {
         const work = workspace(t);
         const repo = work.status();
         ensure(repo, 'NEED_GIT', 'Git リポジトリで利用できます。');
-        const files = repo.files.map(f => `- \`${f.path}\` (${f.code})`);
-        const applied = t.changes.filter(c => c.status === 'applied').map(c => `- \`${c.path}\``);
+        // Keep one row per changed path in generated PR summaries (t3code #60081).
+        const seenPaths = new Set();
+        const files = [];
+        for (const f of repo.files) {
+          if (seenPaths.has(f.path)) continue;
+          seenPaths.add(f.path);
+          files.push(`- \`${f.path}\` (${f.code})`);
+        }
+        const applied = [];
+        if (!files.length) {
+          for (const c of t.changes) {
+            if (c.status !== 'applied' || seenPaths.has(c.path)) continue;
+            seenPaths.add(c.path);
+            applied.push(`- \`${c.path}\``);
+          }
+        }
         const lastCheck = t.messages.findLast(m => m.check);
         const title = 'feat: ' + t.title.replace(/\s+/g, ' ').slice(0, 68);
         const body = [

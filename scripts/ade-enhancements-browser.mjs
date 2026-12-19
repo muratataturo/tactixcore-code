@@ -28,7 +28,7 @@ const profile = join(tempBase, 'profile');
 mkdirSync(root, { recursive: true });
 writeFileSync(join(root, 'alpha.mjs'), 'export const alpha = 1;\nexport const mid = 2;\nexport const end = 3;\n');
 writeFileSync(join(root, 'beta.mjs'), 'export const beta = true;\n');
-writeFileSync(join(root, 'notes.md'), '# Match Notes\n\nCheck https://example.comを確認してください。\n');
+writeFileSync(join(root, 'notes.md'), '# Match Notes\n\nCheck https://example.comを確認してください。\n\n```ts /Users/demo/project/src/index.ts {1,3}\nexport const ok = true;\n```\n');
 
 const instance = await startAde({ root, profile, env: {}, offline: true });
 const browser = await chromium.launch({
@@ -112,6 +112,10 @@ try {
   // Check CJK bare URL was split so "を確認してください。" is NOT inside the URL code badge
   const refCode = await page.locator('.doc-scroll .reference code').innerText();
   assert.equal(refCode, 'https://example.com');
+  // Check code fence path label (t3code #60127)
+  const fenceFile = page.locator('.doc-scroll .fence-file');
+  assert.equal(await fenceFile.innerText(), 'index.ts');
+  assert.equal(await fenceFile.getAttribute('title'), '/Users/demo/project/src/index.ts');
 
   // 7. Create a 2-hunk edit proposal & verify per-hunk checkboxes + partial approve
   await page.locator('.open-file-tab', { hasText: 'alpha.mjs' }).locator('button').first().click();
@@ -135,9 +139,20 @@ try {
   await page.getByRole('button', { name: '分析', exact: true }).click();
   await page.locator('.pipeline-card', { hasText: 'Repo Care' }).waitFor({ state: 'visible' });
 
+  // 8b. /compact keeps the active thread highlighted in the sidebar (hermes-agent #173093)
+  for (let i = 1; i <= 6; i++) {
+    await prompt.fill('/note compact-check-' + i + ' ' + 'a'.repeat(160));
+    await prompt.press('Enter');
+    await page.locator('.note').filter({ hasText: 'compact-check-' + i }).waitFor({ state: 'visible' });
+  }
+  await prompt.fill('/compact');
+  await prompt.press('Enter');
+  await page.locator('.journal').filter({ hasText: '圧縮しました' }).waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#threads .thread-item.current[aria-current="page"]').count(), 1);
+
   // 9. Zero CSP / console / page errors
   assert.deepEqual(issues, [], 'unexpected browser errors: ' + issues.join(' | '));
-  console.log('Passed all v0.15-v0.23 enhancement E2E flows (Broadcast, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Partial Hunk Approve, Repo Care) with zero CSP/console errors.');
+  console.log('Passed all v0.15-v0.26 enhancement E2E flows (Broadcast, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight) with zero CSP/console errors.');
 } finally {
   await browser.close();
   await instance.close();

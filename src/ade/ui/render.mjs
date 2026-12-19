@@ -1,6 +1,6 @@
 import { marked } from '/marked.mjs';
 import { icon } from './icons.mjs';
-import { splitCjkUrlToken } from './text.mjs';
+import { splitCjkUrlToken, parseCodeFenceInfo } from './text.mjs';
 
 export const $ = id => document.getElementById(id);
 export function h(tag, props = {}, ...children) {
@@ -131,8 +131,14 @@ function block(t) {
     case 'space': return null;
     case 'hr': return h('hr');
     case 'heading': return h('h' + Math.min(5, Math.max(3, t.depth)), '', inline(t.tokens));
-    case 'code': return h('div', 'fence', h('div', 'fence-head', t.lang || 'code',
-      tool('コードをコピー', 'copy', () => copy(t.text))), h('pre', '', h('code', '', t.text)));
+    case 'code': {
+      const info = parseCodeFenceInfo(t.lang);
+      return h('div', 'fence', h('div', 'fence-head',
+        h('span', 'fence-meta',
+          h('span', 'fence-lang', info.lang),
+          info.label && h('span', { class: 'fence-file truncate', title: info.path }, info.label)),
+        tool('コードをコピー', 'copy', () => copy(t.text))), h('pre', '', h('code', '', t.text)));
+    }
     case 'blockquote': return h('blockquote', '', t.tokens.map(block));
     case 'table': {
       const row = (cells, tag) => h('tr', '', cells.map(c => h(tag, '', inline(c.tokens))));

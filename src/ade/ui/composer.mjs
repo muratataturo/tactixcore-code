@@ -170,7 +170,10 @@ export function composer(ctx) {
     const bar = $('queue-bar');
     if (!bar) return;
     const queue = ctx.thread().queue ?? [];
-    if (!queue.length) { bar.replaceChildren(); return; }
+    if (!queue.length) {
+      if (bar.childNodes.length) bar.replaceChildren();
+      return;
+    }
     bar.replaceChildren(...queue.map((item, idx) => {
       const el = h('div', {
         class: 'queue-item' + (item.steer ? ' steer' : ''),
