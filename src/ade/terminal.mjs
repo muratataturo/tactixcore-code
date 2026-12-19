@@ -38,7 +38,6 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
   const args = process.platform === 'win32' ? ['/d', '/s', '/c', trimmed] : ['-lc', trimmed];
   let combined = '';
   let combinedBytes = 0;
-  let truncated = false;
   let timedOut = false;
 
   try {
@@ -61,22 +60,37 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
         }
       });
 
-      const append = chunk => {
-        if (combinedBytes >= maxOutput) {
-          truncated = true;
-          return;
+      let lastPush = 0;
+      let killTimer = null;
+      let exited = false;
+      const escalateKill = () => {
+        terminateProcessTree(child, 'SIGTERM');
+        if (!killTimer && !exited) {
+          killTimer = setTimeout(() => {
+            killTimer = null;
+            if (!exited) terminateProcessTree(child, 'SIGKILL');
+          }, 2000);
+          killTimer.unref?.();
         }
+      };
+
+      const append = chunk => {
+        if (combinedBytes >= maxOutput) return;
         const str = chunk.toString('utf8');
         const bytes = Buffer.byteLength(str, 'utf8');
-        if (combinedBytes + bytes > maxOutput) {
+        const hitLimit = combinedBytes + bytes > maxOutput;
+        if (hitLimit) {
           combined = flattenRetainedSlice(sliceUtf8Head(combined + str, maxOutput)) + '\n…（出力上限 128 KiB で省略）';
           combinedBytes = maxOutput;
-          truncated = true;
         } else {
           combined += str;
           combinedBytes += bytes;
         }
-        onText?.(sanitizeOutput(combined));
+        const now = Date.now();
+        if (onText && (hitLimit || now - lastPush > 120)) {
+          lastPush = now;
+          onText(sanitizeOutput(combined));
+        }
       };
 
       child.stdout.on('data', append);
@@ -84,22 +98,20 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
 
       const timer = setTimeout(() => {
         timedOut = true;
-        terminateProcessTree(child, 'SIGTERM');
+        escalateKill();
       }, timeoutMs);
 
-      const onAbort = () => terminateProcessTree(child, 'SIGTERM');
+      const onAbort = () => escalateKill();
       signal?.addEventListener('abort', onAbort, { once: true });
 
-      child.on('error', err => {
+      const cleanup = () => {
+        exited = true;
         clearTimeout(timer);
+        if (killTimer) { clearTimeout(killTimer); killTimer = null; }
         signal?.removeEventListener('abort', onAbort);
-        reject(err);
-      });
-      child.on('close', exitCode => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        resolve(exitCode ?? 1);
-      });
+      };
+      child.on('error', err => { cleanup(); reject(err); });
+      child.on('close', exitCode => { cleanup(); resolve(exitCode ?? 1); });
     });
 
     signal?.throwIfAborted();
