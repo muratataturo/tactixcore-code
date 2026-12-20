@@ -77,14 +77,36 @@ export function terminalPanel(ctx, s, draw) {
     }
   }
 
+  const cmdHistory = [];
+  const seenCmd = new Set();
+  for (let i = 0; i < runs.length; i++) {
+    const cmd = runs[i].check?.command;
+    if (cmd && !seenCmd.has(cmd)) { seenCmd.add(cmd); cmdHistory.push(cmd); }
+  }
+  if (!Number.isInteger(s.cmdHistoryIdx)) s.cmdHistoryIdx = -1;
   const input = h('input', {
     type: 'text',
     value: s.cmd ?? '',
-    placeholder: enabled ? 'コマンドを入力（例: node --test test/ade-host.test.mjs）' : '--allow-tests 起動で利用できます',
+    placeholder: enabled ? 'コマンドを入力（↑↓で履歴、例: node --test test/ade-host.test.mjs）' : '--allow-tests 起動で利用できます',
     disabled: !enabled || busy,
     spellcheck: 'false',
     'aria-label': '実行するコマンド',
-    oninput: e => { s.cmd = e.target.value; }
+    oninput: e => { s.cmd = e.target.value; s.cmdHistoryIdx = -1; },
+    onkeydown: e => {
+      if (e.isComposing || !cmdHistory.length) return;
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (s.cmdHistoryIdx === -1) s.cmdDraft = input.value;
+        if (s.cmdHistoryIdx + 1 < cmdHistory.length) {
+          s.cmdHistoryIdx++;
+          input.value = s.cmd = cmdHistory[s.cmdHistoryIdx];
+        }
+      } else if (e.key === 'ArrowDown' && s.cmdHistoryIdx >= 0) {
+        e.preventDefault();
+        s.cmdHistoryIdx--;
+        input.value = s.cmd = s.cmdHistoryIdx === -1 ? (s.cmdDraft ?? '') : cmdHistory[s.cmdHistoryIdx];
+      }
+    }
   });
 
   const form = h('form', {

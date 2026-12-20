@@ -390,6 +390,7 @@ export async function changesPanel(ctx, s, draw) {
       draw(true);
     }
     const disabled = thread.archived || !!thread.running;
+    const gitEntry = s.gitPath ? ctx.state().git?.files?.find(f => f.path === s.gitPath) : null;
     partialBtn = diff.status === 'pending' && button('反映する', 'check', () => decide('approve'), 'btn primary', { disabled });
     return h('div', 'file-page',
       h('div', 'subnav', tool('変更一覧に戻る', 'back', () => { s.change = s.gitPath = null; draw(); }),
@@ -410,6 +411,15 @@ export async function changesPanel(ctx, s, draw) {
       h('div', 'bottom-bar', button('差分を引用', 'thread', () => { const excerpt = []; for (let i = 0; i < diff.parts.length; i++) { const part = diff.parts[i]; if (part.kind !== 'same') excerpt.push(part.text.replace(/^/gm, part.kind === 'add' ? '+ ' : '- ')); } return ctx.quote(diff.path + '\n' + excerpt.join('\n'),
       'この差分の影響と、追加すべきテストを検討してください。'); }, 'text-btn', { disabled: thread.archived }),
         h('span', 'push'),
+        gitEntry && (gitEntry.staged && !gitEntry.unstaged
+          ? button('ステージ解除', 'minus', async () => {
+            await ctx.action('gitUnstage', { path: diff.path });
+            draw(true);
+          }, 'btn', { disabled })
+          : button('ステージ', 'plus', async () => {
+            await ctx.action('gitStage', { path: diff.path });
+            draw(true);
+          }, 'btn', { disabled })),
         diff.status === 'pending' && [button('却下', 'close', () => decide('reject'), 'btn', { disabled }), partialBtn],
         diff.status === 'applied' && !diff.created && button('反映を戻す', 'restore', () => decide('undo'), 'btn', { disabled })));
   }
