@@ -737,7 +737,8 @@ function renderTasks() {
     return;
   }
   host.hidden = false;
-  const doneCount = tasks.filter(x => x.done).length;
+  let doneCount = 0;
+  for (let i = 0; i < tasks.length; i++) if (tasks[i].done) doneCount++;
   const wasOpen = host.querySelector('details')?.open ?? true;
   host.replaceChildren(h('details', { class: 'tasks-strip', open: wasOpen ? '' : null },
     h('summary', '', icon('check', 13), h('b', '', 'チェックリスト'),
