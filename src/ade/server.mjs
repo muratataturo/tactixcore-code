@@ -46,7 +46,10 @@ async function body(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    ensure(size <= 1024 * 1024, 'PAYLOAD_LIMIT', '送信データが大きすぎます。', 413);
+    if (size > 1024 * 1024) {
+      chunks.length = 0;
+      ensure(false, 'PAYLOAD_LIMIT', '送信データが大きすぎます。', 413);
+    }
     chunks.push(chunk);
   }
   let data;
@@ -56,7 +59,7 @@ async function body(req) {
 }
 
 async function watch(host, res, since) {
-  if (host.cursor === since && !res.destroyed) {
+  if (Number.isInteger(since) && host.cursor === since && !res.destroyed && !res.writableEnded) {
     await new Promise(resolve => {
       const finish = () => { clearTimeout(timer); unsubscribe(); res.off('close', finish); resolve(); };
       const timer = setTimeout(finish, 20000);
