@@ -84,6 +84,7 @@ export function terminalPanel(ctx, s, draw) {
       return;
     }
     if (!enabled) return ctx.tests();
+    if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
     const targetCmd = (s.cmd || '').trim() || 'node --test';
     watchMeta = { cmd: targetCmd, minutes, threadId: t.id };
     watchTimer = setInterval(() => {
@@ -114,8 +115,11 @@ export function terminalPanel(ctx, s, draw) {
       })
     ]),
     form,
-    procs.length > 0 && [
-      h('div', 'section-heading', 'バックグラウンドプロセス', h('span', 'count', procs.filter(p => p.status === 'running').length)),
+    procs.length > 0 && (() => {
+      let runningCount = 0;
+      for (let i = 0; i < procs.length; i++) if (procs[i].status === 'running') runningCount++;
+      return [
+      h('div', 'section-heading', 'バックグラウンドプロセス', h('span', 'count', runningCount)),
       ...procs.map(p => h('div', 'proc-card',
         h('div', 'meta',
           p.status === 'running' ? h('span', 'spinner') : icon(p.exitCode === 0 || p.status === 'stopped' ? 'check' : 'info', 14),
@@ -129,7 +133,8 @@ export function terminalPanel(ctx, s, draw) {
         p.output && h('pre', 'raw term-out', p.output),
         p.output && h('div', 'actions',
           button('出力を引用', 'quote', () => ctx.quote(p.output, 'このバックグラウンドプロセスの出力を確認してください。'), 'text-btn', { disabled: t.archived }))))
-    ],
+      ];
+    })(),
     t.running && h('div', 'term-live',
       h('div', 'meta', h('span', 'spinner'), h('b', '', t.running.label), h('span', 'push'), h('small', '', 'リアルタイム出力')),
       h('pre', 'raw term-out', t.running.text || '実行中…')),
