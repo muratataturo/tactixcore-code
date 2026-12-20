@@ -122,3 +122,19 @@ test('the run id scopes cancellation to one thread and three working threads can
   }
   assert.equal((await dispatch('state', { id: ids[0], revision })).thread.running, null);
 });
+
+test('v0.92: thinkingLevel forwards OpenRouter reasoning effort and rejects invalid levels', async t => {
+  const f = setup(t);
+  const bodies = [];
+  const { send } = f.start({ key: fixtureKey, fetchModel: async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return reply('ok');
+  } });
+  await send('auto question', { model: 'mini', mode: 'ask', thinkingLevel: 'auto' });
+  await send('deep question', { model: 'mini', mode: 'ask', thinkingLevel: 'high' });
+  await send('off question', { model: 'mini', mode: 'ask', thinkingLevel: 'off' });
+  assert.equal(bodies[0].reasoning, undefined);
+  assert.deepEqual(bodies[1].reasoning, { effort: 'high' });
+  assert.equal(bodies[2].reasoning, undefined);
+  await assert.rejects(send('bad level', { model: 'mini', mode: 'ask', thinkingLevel: 'turbo' }), { code: 'BAD_THINKING' });
+});

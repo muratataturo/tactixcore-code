@@ -39,6 +39,7 @@ const ctx = {
   thread, state: () => state, info: () => info, query, action, sample, settings, fork, stop, chat, showPanel, hidePanel, tests,
   open: (...args) => panel.open(...args),
   fill: value => compose.fill(value), attach: file => compose.attach(file), models: () => compose.modelDialog(),
+  thinking: () => compose.thinkingDialog(),
   quote: (text, intent) => compose.quote(text, intent),
   cite: entry => compose.cite(entry),
   jumpToMessage: id => {
@@ -669,6 +670,7 @@ function palette() {
     ['最後の自分の発言へ移動', 'up', jumpToLastUser, 'last user jump', 0],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true }), 'skill review candidate', 0],
     ['エージェントを選択', 'spark', ctx.models, 'model agent pi mode', 2],
+    ...(info.providerAvailable ? [['推論レベルを設定', 'activity', ctx.thinking, 'thinking reasoning effort level 推論 思考', 1]] : []),
     ...(info.agents?.length ? [['外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title), 'handoff external codex claude orca opencode', 0]] : []),
     [broadcast() ? '画面共有マスクを OFF' : '画面共有マスク（Broadcast Mode）を ON', broadcast() ? 'eyeOff' : 'eye', toggleBroadcast, 'broadcast mask share privacy', 0],
     ['設定', 'settings', settings, 'settings theme dark light sendkey', 1],

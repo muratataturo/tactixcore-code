@@ -152,7 +152,8 @@ export function responseOutcome(message, status) {
   return 'provider_error';
 }
 
-export async function createOpenRouterRuntime(route, stream, maxTokens = 512) {
+export async function createOpenRouterRuntime(route, stream, maxTokens = 512, options = {}) {
+  const reasoning = Boolean(options?.reasoning);
   const modelRuntime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
     modelsPath: null, refreshOnCreate: false
@@ -162,9 +163,9 @@ export async function createOpenRouterRuntime(route, stream, maxTokens = 512) {
     streamSimple: stream,
     models: [{
       id: route.id, name: route.id, input: ['text'],
-      contextWindow, maxTokens, reasoning: false,
+      contextWindow, maxTokens, reasoning,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      compat: { supportsStore: false }
+      compat: { supportsStore: false, ...(reasoning ? { thinkingFormat: 'openrouter', supportsReasoningEffort: true } : {}) }
     }]
   });
   return { modelRuntime, model: modelRuntime.getModel(provider, route.id) };

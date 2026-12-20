@@ -11,7 +11,7 @@ import { analysisService } from './analysis.mjs';
 import { ensure, messageFor, line } from './errors.mjs';
 import { example, matchData } from './match.mjs';
 import { localReply, matchAnswer, skillNames } from './local.mjs';
-import { models } from './models.mjs';
+import { models, thinkingLevels, THINKING_LEVEL_IDS } from './models.mjs';
 import { detectExternalAgents, handoffCommand } from './agents.mjs';
 import { pipelines } from './pipelines.mjs';
 import { normalizeSearchText, countLines } from './text.mjs';
@@ -349,6 +349,8 @@ export function createHost(options) {
     const provider = byId(models, input.model);
     const mode = input.mode;
     ensure(['ask', 'read', 'propose'].includes(mode));
+    const thinkingLevel = input.thinkingLevel ?? 'auto';
+    ensure(typeof thinkingLevel === 'string' && THINKING_LEVEL_IDS.has(thinkingLevel), 'BAD_THINKING', '推論レベルの指定を確認してください。');
     ensure(!input.skill || Object.hasOwn(skillNames, input.skill));
     const text = prompt.trim();
     const isCommand = text.startsWith('/');
@@ -365,6 +367,7 @@ export function createHost(options) {
       '添付は Pi への質問で4件まで指定できます。');
     t.mode = mode;
     t.model = provider.id;
+    t.thinkingLevel = thinkingLevel;
     if (text.startsWith('/note ')) {
       t.messages.push(message('note', text.slice(6).trim()));
       save(t);
@@ -439,7 +442,7 @@ export function createHost(options) {
       const { runPiTurn } = await import('./pi.mjs');
       const result = await runPiTurn({ ...context, key, model: provider.model, stage: provider.stage,
         studioEnabled: studio.status().enabled, studioSummary: studioSha ? t.studio.summary : undefined,
-        skill: input.skill, prompt: text, history, workspace: work, attachments, mode, threadId: t.id,
+        skill: input.skill, prompt: text, history, workspace: work, attachments, mode, thinkingLevel, threadId: t.id,
         agentDir: store.dir, fetchModel });
       return { ...result, via: 'pi', model: provider.name, parent: user.id };
     });
@@ -558,7 +561,7 @@ export function createHost(options) {
       ...snapshot(input.id ?? (match && !store.list().find(t => t.id === startingThread)?.archived ? startingThread : undefined), true),
       version: pkg.version, project: basename(main.root), playground: basename(field),
       studio: { ...studio.status(), landing: !offline && (options.studio === 'dev' || (!options.studio && !match)) },
-      demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, skills: skillNames,
+      demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, thinkingLevels, skills: skillNames,
       agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name), commandPresets
     };
     if (op === 'state') {

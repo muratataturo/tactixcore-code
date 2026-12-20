@@ -63,7 +63,9 @@ function fileTools({ workspace, mode, signal, progress, propose, seen, consumeSt
 // are never implicitly replayed as chat history.
 export async function runPiTurn(options) {
   const { key, model, stage, skill, prompt, history, threadId, signal, workspace, attachments, agentDir,
-    onText, fetchModel = globalThis.fetch } = options;
+    onText, thinkingLevel, fetchModel = globalThis.fetch } = options;
+  const activeThinking = thinkingLevel && thinkingLevel !== 'auto' ? thinkingLevel : undefined;
+  const enableReasoning = Boolean(activeThinking && activeThinking !== 'off');
   ensure(key, 'NO_KEY', 'OpenRouter のキーを設定してから再起動してください。');
   const route = resolveRoute(model, stage);
   const trace = new Trace();
@@ -85,7 +87,7 @@ export async function runPiTurn(options) {
         ledger.record(entry);
         options.onUsage?.(ledger.snapshot());
       }, fetchModel
-    }), budget);
+    }), budget, { reasoning: enableReasoning });
     const resourceLoader = new DefaultResourceLoader({
       cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true,
       noThemes: true, noContextFiles: true,
@@ -116,7 +118,8 @@ export async function runPiTurn(options) {
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: 'stop', timestamp: at });
     }
     ({ session } = await createAgentSession({ cwd, agentDir, ...provider, settingsManager,
-      resourceLoader, sessionManager: manager, customTools: tools, tools: tools.map(tool => tool.name) }));
+      resourceLoader, sessionManager: manager, customTools: tools, tools: tools.map(tool => tool.name),
+      ...(activeThinking ? { thinkingLevel: activeThinking } : {}) }));
     detachSteer = options.onSteer?.(note => {
       if (typeof session?.steer === 'function') void session.steer(note).catch(() => {});
     });
