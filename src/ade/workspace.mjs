@@ -87,10 +87,18 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
     ensure(typeof filter === 'string' && filter.length <= 600 && Number.isSafeInteger(offset) && offset >= 0);
     locate(path, { directoryOnly: true });
     const search = normalizeSearchText(filter);
-    const entries = policy.list(path, Infinity).filter(name => validName(name.replace(/\/$/, ''))
-      && (!search || normalizeSearchText(name).includes(search)));
-    const sorted = entries.map(name => ({ path: (path ? path + '/' : '') + name.replace(/\/$/, ''), directory: name.endsWith('/') }))
-      .sort((a, b) => Number(b.directory) - Number(a.directory) || a.path.localeCompare(b.path));
+    const raw = policy.list(path, Infinity);
+    const prefix = path ? path + '/' : '';
+    const sorted = [];
+    for (let i = 0; i < raw.length; i++) {
+      const name = raw[i];
+      const directory = name.endsWith('/');
+      const cleanName = directory ? name.slice(0, -1) : name;
+      if (!validName(cleanName)) continue;
+      if (search && !normalizeSearchText(name).includes(search)) continue;
+      sorted.push({ path: prefix + cleanName, directory });
+    }
+    sorted.sort((a, b) => Number(b.directory) - Number(a.directory) || a.path.localeCompare(b.path));
     return { items: sorted.slice(offset, offset + 200), total: sorted.length };
   }
   const list = path => browse(path).items;
