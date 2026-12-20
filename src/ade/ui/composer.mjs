@@ -107,7 +107,9 @@ export function composer(ctx) {
   function controls() {
     const d = draft();
     const running = ctx.thread().running;
-    const model = ctx.info().models.find(m => m.id === d.model);
+    const models = ctx.info().models;
+    const model = models.find(m => m.id === d.model) ?? models[0] ?? { id: 'local', name: 'ローカル' };
+    if (d.model !== model.id) d.model = model.id;
     const local = d.model === 'local';
     const canAsk = ctx.info().providerAvailable;
     const attach = tool('ファイルを添付', 'clip', () => {
@@ -282,6 +284,7 @@ export function composer(ctx) {
               const replaced = before.replace(/@[^\s@]{0,60}$/, item.repo ? '@' + item.label + ' ' : '');
               draft().prompt = replaced + after;
               prompt.value = draft().prompt;
+              prompt.setSelectionRange?.(replaced.length, replaced.length);
               clearMentionPopup();
               list.replaceChildren();
               if (!item.repo && ctx.info().providerAvailable) {
@@ -292,6 +295,7 @@ export function composer(ctx) {
               } else {
                 controls();
                 prompt.focus();
+                prompt.setSelectionRange?.(replaced.length, replaced.length);
               }
             }
           }, icon('file', 13), item.repo && h('span', 'mention-repo', item.repo), h('span', 'truncate', item.path))));
