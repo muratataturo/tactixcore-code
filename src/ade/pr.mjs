@@ -64,9 +64,15 @@ export function normalizePrDetail(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const rollup = evaluatePrChecks(raw.statusCheckRollup);
   // Keep unavailable labels distinct from an explicit empty set (t3code #59730).
-  const labels = Array.isArray(raw.labels)
-    ? raw.labels.map(l => (typeof l === 'string' ? l : l?.name)).filter(Boolean)
-    : null;
+  let labels = null;
+  if (Array.isArray(raw.labels)) {
+    labels = [];
+    for (let i = 0; i < raw.labels.length; i++) {
+      const l = raw.labels[i];
+      const name = typeof l === 'string' ? l : l?.name;
+      if (name) labels.push(name);
+    }
+  }
   return {
     number: Number.isSafeInteger(raw.number) ? raw.number : null,
     title: typeof raw.title === 'string' ? raw.title : '',

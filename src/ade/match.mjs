@@ -66,10 +66,14 @@ export function matchReport(match, half = 0, player) {
   const totals = metrics(shots);
   let best = shots[0];
   for (let i = 1; i < shots.length; i++) if (shots[i].xg > best.xg) best = shots[i];
-  const rows = [1, 2].filter(period => !half || period === half).map(period => {
-    const m = metrics(shots.filter(s => s.half === period));
-    return '| ' + (period === 1 ? '前半' : '後半') + ' | ' + m.attempts + ' | ' + m.onTarget + ' | ' + m.goals + ' | ' + m.xg + ' |';
-  });
+  const rows = [];
+  for (let period = 1; period <= 2; period++) {
+    if (half && period !== half) continue;
+    const periodShots = [];
+    for (let i = 0; i < shots.length; i++) if (shots[i].half === period) periodShots.push(shots[i]);
+    const m = metrics(periodShots);
+    rows.push('| ' + (period === 1 ? '前半' : '後半') + ' | ' + m.attempts + ' | ' + m.onTarget + ' | ' + m.goals + ' | ' + m.xg + ' |');
+  }
   return [
     '### ' + match.team + (player ? ' ・ ' + player : '') + ' のシュート分析',
     title + 'でシュートは **' + totals.attempts + '本**、枠内' + totals.onTarget + '本、' +

@@ -57,7 +57,17 @@ export function localReply(prompt, { match, workspace, analysis, progress }) {
       prompt.includes('前半') === prompt.includes('後半') ? 0 : prompt.includes('前半') ? 1 : 2;
     ensure([0, 1, 2].includes(half), 'BAD_PERIOD', '/match 1 で前半、/match 2 で後半を選びます。');
     progress('シュート記録を集計', 'ローカル');
-    const mentioned = match ? [...new Set(match.shots.map(s => s.player))].filter(name => prompt.includes(name)) : [];
+    const mentioned = [];
+    if (match) {
+      const seenPlayers = new Set();
+      for (let i = 0; i < match.shots.length; i++) {
+        const name = match.shots[i].player;
+        if (!seenPlayers.has(name) && prompt.includes(name)) {
+          seenPlayers.add(name);
+          mentioned.push(name);
+        }
+      }
+    }
     const player = command === '/match' ? args.slice(1).join(' ') : mentioned.length === 1 ? mentioned[0] : '';
     return matchAnswer(match, half, player || undefined);
   }

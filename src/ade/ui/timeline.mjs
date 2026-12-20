@@ -24,8 +24,12 @@ function planDetails(ctx, m) {
       h('code', '', value)], submit: '照合して実行' });
     if (confirmed) await ctx.action('execute', { message: m.id, sha: value });
   }
-  return h('div', 'plan-card', h('dl', '', fields.filter(pair => pair[1]).map(([label, val]) =>
-    [h('dt', '', label), h('dd', '', val)])),
+  const dlNodes = [];
+  for (let i = 0; i < fields.length; i++) {
+    const [label, val] = fields[i];
+    if (val) dlNodes.push(h('dt', '', label), h('dd', '', val));
+  }
+  return h('div', 'plan-card', h('dl', '', dlNodes),
   h('div', 'plan-hash', icon('shield'), 'SHA-256', h('code', '', value.slice(0, 14) + '…'), tool('計画のハッシュをコピー', 'copy', () => copy(value))),
   h('div', 'actions', button('計画を編集', 'edit', () => ctx.open('analysis', { plan: { ...spec, video: spec.videos?.join('\n') } })),
     button(m.started ? '実行受付済み' : ctx.info().offline ? 'オフライン' : '分析を実行', 'play', run, 'btn primary', { disabled: !ready })));

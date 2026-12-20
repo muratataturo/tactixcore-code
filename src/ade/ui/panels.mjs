@@ -340,9 +340,12 @@ async function reviewPanel(ctx, s, draw) {
       h('div', 'file-info', detail, h('span', 'push'), controls, h('code', '', summary.candidate_id.slice(0, 8)),
         tool('候補 ID をコピー', 'copy', () => copy(summary.candidate_id))),
       lines, h('div', 'bottom-bar',
-        button('変更点を引用', 'thread', () => ctx.quote(summary.skill + '　' + detail + '\n' +
-          parts.filter(part => part.kind === 'add').map(p => p.text).join('\n'),
-        'この Skill 候補の改善効果を評価できるテストを提案してください。'), 'text-btn', { disabled: ctx.thread().archived }),
+        button('変更点を引用', 'thread', () => {
+          const addedText = [];
+          for (let i = 0; i < parts.length; i++) if (parts[i].kind === 'add') addedText.push(parts[i].text);
+          return ctx.quote(summary.skill + '　' + detail + '\n' + addedText.join('\n'),
+            'この Skill 候補の改善効果を評価できるテストを提案してください。');
+        }, 'text-btn', { disabled: ctx.thread().archived }),
         h('span', 'push'),
         ctx.info().demo ? h('small', 'muted', 'デモ用の候補') : button('Router の確認コマンド', 'copy', () => copy(cmd), 'btn compact',
           { title: 'PLAYGROUND を設定したシェルで使う確認コマンドをコピー' })));
@@ -695,7 +698,16 @@ export async function analysisPanel(ctx, s, draw) {
       h('span', 'push'), h('span', 'badge' + (r.missing.length ? '' : ' good'), r.missing.length ? '要設定' : '準備済み'), icon(active ? 'down' : 'right')),
       active && h('form', { class: 'plan-form', onsubmit: async e => {
         e.preventDefault();
-        const spec = { ...form, videos: form.video?.split('\n').map(v => v.trim()).filter(Boolean) };
+        let videos;
+        if (form.video) {
+          videos = [];
+          const rows = form.video.split('\n');
+          for (let i = 0; i < rows.length; i++) {
+            const v = rows[i].trim();
+            if (v) videos.push(v);
+          }
+        }
+        const spec = { ...form, videos };
         await ctx.action('plan', { spec });
         ctx.chat();
       } },
