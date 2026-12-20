@@ -80,7 +80,26 @@ const ctx = {
     await switchTo(id);
     if (thread().id === id) panel.open('compare', { other });
   },
-  sendLocal: async prompt => { await action('send', { model: 'local', mode: 'ask', prompt }); chat(); }
+  sendLocal: async prompt => { await action('send', { model: 'local', mode: 'ask', prompt }); chat(); },
+  uploadVideo: (file, onProgress) => new Promise((resolve, reject) => {
+    if (!token) return reject(new Error('ターミナルに表示された起動用リンクから開いてください。'));
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload', true);
+    xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name || 'match.mp4'));
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* ignore */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(Object.assign(new Error(data.code || 'UPLOAD_FAILED'), { display: data.message || 'アップロードに失敗しました。' }));
+    };
+    xhr.onerror = () => reject(Object.assign(new Error('UPLOAD_FAILED'), { display: '通信エラーによりアップロードできませんでした。' }));
+    xhr.send(file);
+  })
 };
 
 async function api(op, input = {}) {

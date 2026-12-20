@@ -901,6 +901,7 @@ export function createHost(options) {
   return {
     dispatch,
     media: studio.range,
+    uploadRoot: () => field,
     get cursor() { return cursor; },
     onChange(callback) {
       signal.once('update', callback);
