@@ -61,7 +61,7 @@ export function duration(ms) {
 }
 
 export function select(label, options, value, onchange) {
-  return h('select', { 'aria-label': label, onchange: e => onchange(e.target.value) },
+  return h('select', { 'aria-label': label, onchange: e => onchange?.(e.target.value) },
     options.map(o => h('option', { value: o.value, disabled: o.disabled, selected: value === o.value }, o.text)));
 }
 

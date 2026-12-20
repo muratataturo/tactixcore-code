@@ -245,12 +245,12 @@ export function detailView(ctx, s, nav, back, refresh) {
     const defaultSkill = row.game.kind === 'enemy' ? 'opponent-scouting-gameplan'
       : row.game.kind === 'individual' ? 'player-individual-analysis'
       : 'own-team-match-review';
-    const skillSel = select([
-      ['own-team-match-review', '自チーム分析（own-team-match-review）'],
-      ['opponent-scouting-gameplan', '敵チーム分析・スカウティング（opponent-scouting-gameplan）'],
-      ['player-individual-analysis', '選手個人分析（player-individual-analysis）'],
-      ['coach-training-review', 'コーチ練習レビュー（coach-training-review）']
-    ], defaultSkill);
+    const skillSel = select('分析スキル', [
+      { value: 'own-team-match-review', text: '自チーム分析（own-team-match-review）' },
+      { value: 'opponent-scouting-gameplan', text: '敵チーム分析・スカウティング（opponent-scouting-gameplan）' },
+      { value: 'player-individual-analysis', text: '選手個人分析（player-individual-analysis）' },
+      { value: 'coach-training-review', text: 'コーチ練習レビュー（coach-training-review）' }
+    ], defaultSkill, () => syncFields());
     const teamNameIn = h('input', { type: 'text', value: team.name, maxlength: 80, placeholder: '自チーム名' });
     const ownKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 青・水色ユニフォーム（必須推奨）' });
     const oppNameIn = h('input', { type: 'text', value: '', maxlength: 80, placeholder: '例: 対戦相手名（任意）' });
@@ -270,10 +270,17 @@ export function detailView(ctx, s, nav, back, refresh) {
       oppNameRow.hidden = isCoach;
       oppKitRow.hidden = isCoach;
     };
-    skillSel.addEventListener('change', syncFields);
     syncFields();
-    const thinkSel = select([['medium', 'medium（推奨・標準分析）'], ['high', 'high（深い戦術分析）'], ['low', 'low（高速・低コスト）']], 'medium');
-    const clipsSel = select([['18', '18 クリップ（推奨）'], ['12', '12 クリップ（標準）'], ['24', '24 クリップ（広範囲）']], '18');
+    const thinkSel = select('推論レベル', [
+      { value: 'medium', text: 'medium（推奨・標準分析）' },
+      { value: 'high', text: 'high（深い戦術分析）' },
+      { value: 'low', text: 'low（高速・低コスト）' }
+    ], 'medium');
+    const clipsSel = select('最大クリップ数', [
+      { value: '18', text: '18 クリップ（推奨）' },
+      { value: '12', text: '12 クリップ（標準）' },
+      { value: '24', text: '24 クリップ（広範囲）' }
+    ], '18');
     const annCount = row.events?.items?.filter(it => it.video === targetVideo.id).length ?? 0;
     const useAnnIn = h('input', { type: 'checkbox', checked: annCount > 0 });
     const form = h('div', 'sn-video-options',
