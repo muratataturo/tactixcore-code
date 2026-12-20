@@ -300,6 +300,55 @@ export function formatBytesJa(n) {
   return (n / (1024 * 1024)).toLocaleString('ja-JP', { maximumFractionDigits: 2 }) + ' MiB';
 }
 
+// Compute O(N) common-prefix/suffix inline highlights for paired remove+add
+// diff chunks. Works cleanly on CJK text (no whitespace-only tokenizer bias)
+// and skips oversized/mismatched blocks to keep diff rendering snappy.
+export function diffInlineLines(oldText, newText) {
+  if (typeof oldText !== 'string' || typeof newText !== 'string') return null;
+  if (oldText.length > 4000 || newText.length > 4000) return null;
+  const oldLines = oldText.endsWith('\n') ? oldText.slice(0, -1).split('\n') : oldText.split('\n');
+  const newLines = newText.endsWith('\n') ? newText.slice(0, -1).split('\n') : newText.split('\n');
+  if (oldLines.length !== newLines.length || oldLines.length > 60) return null;
+  const left = [];
+  const right = [];
+  let anyChanged = false;
+  for (let i = 0; i < oldLines.length; i++) {
+    const a = oldLines[i];
+    const b = newLines[i];
+    if (a === b || a.length > 600 || b.length > 600) {
+      left.push([{ text: a, changed: false }]);
+      right.push([{ text: b, changed: false }]);
+      continue;
+    }
+    let p = 0;
+    const minLen = Math.min(a.length, b.length);
+    while (p < minLen && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+    let s = 0;
+    while (s < minLen - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+    const aMid = a.slice(p, a.length - s);
+    const bMid = b.slice(p, b.length - s);
+    if (!aMid && !bMid) {
+      left.push([{ text: a, changed: false }]);
+      right.push([{ text: b, changed: false }]);
+      continue;
+    }
+    anyChanged = true;
+    const prefix = p ? a.slice(0, p) : '';
+    const suffix = s ? a.slice(a.length - s) : '';
+    left.push([
+      ...(prefix ? [{ text: prefix, changed: false }] : []),
+      ...(aMid ? [{ text: aMid, changed: true }] : []),
+      ...(suffix ? [{ text: suffix, changed: false }] : [])
+    ]);
+    right.push([
+      ...(prefix ? [{ text: prefix, changed: false }] : []),
+      ...(bMid ? [{ text: bMid, changed: true }] : []),
+      ...(suffix ? [{ text: suffix, changed: false }] : [])
+    ]);
+  }
+  return anyChanged ? { left, right, trailingNewlineOld: oldText.endsWith('\n'), trailingNewlineNew: newText.endsWith('\n') } : null;
+}
+
 // Pair adjacent remove+add chunks into side-by-side rows while preserving partIndex
 // for partial hunk approval and inline review comments.
 export function buildDiffRows(parts) {
