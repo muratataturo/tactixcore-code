@@ -207,7 +207,8 @@ export async function openAnnotator(ctx, { source, title, caption = '' }) {
       }, 'btn'),
       button('メモに保存', 'note', async () => {
         const dataUrl = canvas.toDataURL('image/png');
-        const labels = shapes.filter(s => s.type === 'text').map(s => s.text);
+        const labels = [];
+        for (let i = 0; i < shapes.length; i++) if (shapes[i].type === 'text') labels.push(shapes[i].text);
         const summary = [noteInput.value.trim() || title, labels.length ? '注釈ラベル: ' + labels.join(' / ') : ''].filter(Boolean).join('\n');
         await ctx.action('note', { text: summary, annotation: dataUrl });
         close();
