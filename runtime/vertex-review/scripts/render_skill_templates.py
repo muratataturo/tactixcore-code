@@ -5,13 +5,17 @@ Always loads the LATEST templates directly from `<playground_root>/.agents/skill
 so updates to Strategy Navigator skills propagate automatically:
 - `player`: `.agents/skills/player-individual-analysis/templates/reference_builder.py` (9 tabs)
 - `coach`: `.agents/skills/coach-training-review/scripts/build_training_report.py` (8 tabs)
-- `highlights`: latest 4-workspace Highlight Report (`ハイライト` / `カスタム編集` / `ダウンロード` / `SNS投稿`)
+- `highlights`: dynamically loads `.agents/skills/society-player-highlights/scripts/highlight_page.py`
+  (`ハイライト` / `カスタム編集` / `ダウンロード` / `SNS投稿`) with a compact fallback if absent.
 """
 from __future__ import annotations
 
 import html
+import importlib.util
 import json
 import re
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -426,6 +430,76 @@ def render_official_coach_html(
     return _scrub_visible_clip_ids(out, label_map)
 
 
+DEFAULT_SOCCER_HIGHLIGHT_THEME: dict[str, str] = {
+    "primary_color": "#205d43",
+    "secondary_color": "#d4a843",
+    "kicker_bg": "#153d2c",
+    "kicker_text": "#f3f7f4",
+    "bg": "#f8f9f7",
+    "ink": "#141814",
+    "muted": "#5a6359",
+    "border": "#dfe3dc",
+    "accent_soft": "rgba(32, 93, 67, 0.10)",
+}
+
+
+def render_official_highlight_html(
+    playground_root: Path,
+    player: dict[str, Any],
+    clips: list[dict[str, Any]],
+    reels: list[dict[str, Any]],
+    folder: Path,
+    theme: dict[str, str] | None = None,
+    sport_badge: str = "SOCCER",
+) -> str:
+    """Dynamically invoke the live `society-player-highlights/scripts/highlight_page.py`.
+
+    Ensures any update to `.agents/skills/society-player-highlights/` (templates,
+    `highlight_custom.js`, `highlight_social.js`, CSS) propagates automatically.
+    Also injects `SN_LOADING_UX_SNIPPET` (`loading_ux_contract`) before `</body>`.
+    """
+    scripts_dir = playground_root / ".agents" / "skills" / "society-player-highlights" / "scripts"
+    hp_path = scripts_dir / "highlight_page.py"
+    if not hp_path.is_file():
+        raise FileNotFoundError(f"Official highlight_page.py not found: {hp_path}")
+
+    scripts_str = str(scripts_dir)
+    added_path = scripts_str not in sys.path
+    if added_path:
+        sys.path.insert(0, scripts_str)
+    try:
+        spec = importlib.util.spec_from_file_location("_sn_official_highlight_page", hp_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Cannot load module spec from {hp_path}")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory(prefix="sn-hl-render-") as tmp:
+            tmp_dir = Path(tmp)
+            # Symlink media directories so media_index computes real file sizes.
+            for sub in ("clips", "reels"):
+                src = folder / sub
+                if src.exists():
+                    (tmp_dir / sub).symlink_to(src)
+            mod.build_page(
+                player=player,
+                clips=clips,
+                reels=reels,
+                folder=tmp_dir,
+                theme=theme or DEFAULT_SOCCER_HIGHLIGHT_THEME,
+            )
+            doc = (tmp_dir / "index.html").read_text(encoding="utf-8")
+    finally:
+        if added_path and scripts_str in sys.path:
+            sys.path.remove(scripts_str)
+
+    if sport_badge and sport_badge != "SOCIETY":
+        doc = doc.replace(">SOCIETY<", f">{esc(sport_badge)}<")
+    if "sn-loading-overlay" not in doc:
+        doc = doc.replace("</body>", SN_LOADING_UX_SNIPPET + "\n</body>", 1)
+    return doc
+
+
 def render_latest_highlight_html(
     title: str,
     subtitle: str,
@@ -433,8 +507,30 @@ def render_latest_highlight_html(
     scenes: list[dict[str, Any]],
     player_report_href: str | None = None,
     hub_href: str | None = "../index.html",
+    playground_root: Path | None = None,
+    player_meta: dict[str, Any] | None = None,
+    official_clips: list[dict[str, Any]] | None = None,
+    official_reels: list[dict[str, Any]] | None = None,
+    output_folder: Path | None = None,
+    theme: dict[str, str] | None = None,
 ) -> str:
-    """Latest 4-workspace Highlight Report UI with `カスタム編集` (`data-workspace="custom"`)."""
+    """Latest 4-workspace Highlight Report UI with `カスタム編集` (`data-workspace="custom"`).
+
+    Prefers the live official `.agents/skills/society-player-highlights/scripts/highlight_page.py`
+    when `playground_root`, `player_meta`, `official_clips`, `official_reels`, and `output_folder`
+    are provided; otherwise falls back to the compact standalone 4-workspace HTML.
+    """
+    if playground_root and player_meta and official_clips and official_reels and output_folder:
+        hp_path = playground_root / ".agents" / "skills" / "society-player-highlights" / "scripts" / "highlight_page.py"
+        if hp_path.is_file():
+            return render_official_highlight_html(
+                playground_root=playground_root,
+                player=player_meta,
+                clips=official_clips,
+                reels=official_reels,
+                folder=output_folder,
+                theme=theme,
+            )
     first_reel = reels[0]["file"] if reels else ""
     scenes_json = json.dumps(scenes, ensure_ascii=False)
     reels_json = json.dumps(reels, ensure_ascii=False)
@@ -591,4 +687,5 @@ document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click'
   const el = document.getElementById(b.dataset.copy); navigator.clipboard?.writeText(el.value).catch(()=>{{}});
   const orig = b.textContent; b.textContent = 'コピーしました'; setTimeout(() => b.textContent = orig, 1500);
 }}));
-</script></body></html>"""
+</script>{SN_LOADING_UX_SNIPPET}
+</body></html>"""
