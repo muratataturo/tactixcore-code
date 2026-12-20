@@ -6,6 +6,7 @@ const commands = [
   ['/match', 'シュートを集計', 'pitch'], ['/doctor', '分析環境を確認', 'activity'],
   ['/git', 'Git の状態を確認', 'branch'], ['/files', 'ファイル一覧', 'folder'],
   ['/note ', 'ローカルメモ', 'note'], ['/todo ', 'チェックリストに追加', 'check'],
+  ['/thinking ', '推論レベルを切替', 'activity'],
   ['/compact', '履歴を要約して圧縮', 'layers'],
   ['/help', '操作の一覧', 'info']
 ];
@@ -486,6 +487,26 @@ export function composer(ctx) {
       d.prompt = '';
       render();
       return ctx.open('studio', { library: { selection: [], teamSearch: team } });
+    }
+    const thinkingCmd = /^\/thinking(?:\s+(.*))?$/i.exec(text);
+    if (thinkingCmd && !text.includes('\n')) {
+      const levels = ctx.info().thinkingLevels ?? [];
+      const arg = (thinkingCmd[1] ?? '').trim().toLowerCase();
+      d.prompt = '';
+      if (!arg) {
+        render();
+        return thinkingDialog();
+      }
+      const match = levels.find(l => l.id === arg);
+      if (!match) {
+        render();
+        return notify('指定できる推論レベル: ' + levels.map(l => l.id).join(' / '), true);
+      }
+      d.thinkingLevel = match.id;
+      storageSet('localStorage', 'ade.thinkingLevel', match.id);
+      if (d.model === 'local' && ctx.info().providerAvailable) d.model = 'auto';
+      render();
+      return notify('推論レベルを ' + match.name + ' に変更しました');
     }
     const passesToPi = d.model !== 'local' && !text.startsWith('/');
     const { includeStudio, citations = [], ...rest } = d;
