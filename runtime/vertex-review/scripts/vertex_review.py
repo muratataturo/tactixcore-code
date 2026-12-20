@@ -931,6 +931,54 @@ def run_single_clip_audit(
     return audits, metas, summary
 
 
+def load_personalization_and_memory(
+    playground_root: Path,
+    team_id: str,
+    player_id: str = "",
+    mode: str = "own",
+) -> dict[str, Any]:
+    """Read team personalization registry and entity analysis_memory (read-only)."""
+    result: dict[str, Any] = {
+        "team_personalization_matched": False,
+        "entity_memory_matched": False,
+        "active_rules": [],
+        "sources": [],
+    }
+    p_reg = playground_root / "config" / "analysis-personalization.json"
+    if p_reg.is_file():
+        try:
+            reg = json.loads(p_reg.read_text(encoding="utf-8"))
+            agent = "opponent" if mode == "opponent" else "ownteam"
+            for entry in reg.get("teams", []):
+                aliases = [entry.get("team_id")] + list(entry.get("aliases") or [])
+                if entry.get("agent") == agent and team_id in aliases:
+                    result["team_personalization_matched"] = True
+                    result["personalization_root"] = entry.get("personalization_root")
+                    result["sources"].append("config/analysis-personalization.json")
+                    break
+        except Exception:
+            pass
+    m_idx = playground_root / "config" / "analysis_memory" / "index.json"
+    if m_idx.is_file():
+        try:
+            idx = json.loads(m_idx.read_text(encoding="utf-8"))
+            targets = {t for t in (team_id, player_id) if t}
+            for ent in idx.get("entities", []):
+                if ent.get("entity_id") in targets:
+                    result["entity_memory_matched"] = True
+                    result["entity_id"] = ent.get("entity_id")
+                    result["revision"] = ent.get("revision")
+                    result["sources"].append("config/analysis_memory/index.json")
+                    local_cur = playground_root / "config" / "analysis_memory" / "entities" / ent.get("entity_type", "individual") / ent.get("entity_id", "") / "current.json"
+                    if local_cur.is_file():
+                        cur = json.loads(local_cur.read_text(encoding="utf-8"))
+                        result["active_rules"] = [it.get("rule") or it.get("text") for it in cur.get("items", []) if it.get("status") == "active" and (it.get("rule") or it.get("text"))]
+                    break
+        except Exception:
+            pass
+    return result
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mode", choices=["own", "opponent", "player", "coach"], required=True)
@@ -944,6 +992,7 @@ def main() -> int:
     ap.add_argument("--roster-json", default=None)
     ap.add_argument("--highlight-url", default=None)
     ap.add_argument("--spatial-links-json", default=None)
+    ap.add_argument("--seeded-annos-json", default=None)
     ap.add_argument("--game-id", required=True)
     ap.add_argument("--input", required=True)
     ap.add_argument("--model", required=True)
@@ -1254,15 +1303,21 @@ def main() -> int:
     if args.spatial_links_json and Path(args.spatial_links_json).is_file():
         spatial_links = json.loads(Path(args.spatial_links_json).read_text(encoding="utf-8"))
 
+    seeded_annos: list[dict[str, Any]] | None = None
+    if args.seeded_annos_json and Path(args.seeded_annos_json).is_file():
+        seeded_annos = json.loads(Path(args.seeded_annos_json).read_text(encoding="utf-8"))
+
+    memory_status = load_personalization_and_memory(playground_root, args.team_id, args.player_name, args.mode)
+
     roster_players: list[dict[str, Any]] | None = None
     if args.roster_json and Path(args.roster_json).is_file():
         rr = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
         roster_players = rr.get("players", rr) if isinstance(rr, dict) else list(rr)
 
     if args.mode == "own":
-        html_out = render_own_team_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, grounded_growth=grounded_growth)
+        html_out = render_own_team_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, grounded_growth=grounded_growth, seeded_annos=seeded_annos)
     elif args.mode == "opponent":
-        html_out = render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info)
+        html_out = render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, seeded_annos=seeded_annos)
     elif args.mode == "player":
         html_out = render_player_html(parsed, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
     else:
@@ -1300,6 +1355,8 @@ def main() -> int:
         "cost_estimate": cost_info,
         "clips_count": len(clips),
         "has_base_3d": has_base_3d,
+        "personalization_status": memory_status,
+        "seeded_annos_count": len(seeded_annos) if seeded_annos is not None else None,
         "report_data_sha256": audit["report_data_sha256"],
         "index_html_sha256": audit["index_html_sha256"],
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
