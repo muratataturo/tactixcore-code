@@ -142,6 +142,8 @@ data = {'clip_audits': [], 'home_summary_3pillars': {}, 'tactical_findings': [],
 meta = {'mode': 'own', 'team_id': 't1', 'team_name': 'T1', 'player_name': None, 'own_kit': 'blue', 'opponent_name': 'Opp', 'opponent_kit': 'red', 'game_id': 'g1', 'model': 'gemini-4-neon', 'model_version': 'gemini-4-neon', 'thinking_level': 'low', 'wall_sec': 1}
 h1 = render_own_team_html(data, [], meta, root, root / 'own')
 assert len(h1) > 1000
+assert 'REP3D_SCENES[0].id' not in h1.split('if (REP3D_SCENES.length)')[0]
+assert 'REP3D_SCENES[0]?.id' in h1
 print('TPL_OK')
 `;
     const out = execFileSync('python3', ['-c', pyScript, dir], { encoding: 'utf8' });
