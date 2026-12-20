@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.115.0
+
+- **CLI 対話モード（`tactixcore-code`）の `/model` で Vertex AI モデルを選択可能に**: `src/interactive.mjs` と `src/cli.mjs` が `registerVertexProvider()` で 6 つの Vertex AI モデル（`gemini-4-carbon` / `gemini-4-argon` / `gemini-4-hydrogen` / `gemini-3.8-flash` / `gemini-3.1-pro-preview` / `gemini-3.5-flash`）を Pi の `ModelRuntime` に登録するようにしました。OpenRouter キーなしでも ADC 認証（`quota_project_id` 優先）だけで起動でき、`/model` スラッシュコマンドで切替・`--model` / `--vertex-project` / `--vertex-location` 指定が可能です。
+
 ## 0.114.1
 
 - **Vertex AI ADC プロジェクト優先順修正**: `detectVertexAuth()` が `gcloud` の `config_default`（別組織の古いプロジェクトを指す場合がある）より、ADC ファイル自身の `quota_project_id` を優先して解決するようにしました（`--vertex-project` / `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` は引き続き最優先）。

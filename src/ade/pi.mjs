@@ -5,6 +5,7 @@ import { GOOGLE_VERTEX_MODELS } from '@earendil-works/pi-ai/providers/google-ver
 import { streamSimple as vertexStreamSimple } from '@earendil-works/pi-ai/api/google-vertex';
 import { createOpenRouterRuntime, openRouterStream, resolveRoute, responseOutcome } from '../pi.mjs';
 import { buildVertexRuntimeEnv } from './vertex-auth.mjs';
+import { VERTEX_MODEL_IDS } from './models.mjs';
 import { Trace } from '../telemetry.mjs';
 import { createUsageLedger } from '../usage.mjs';
 import { digest } from '../analysis-plan.mjs';
@@ -64,6 +65,22 @@ function fileTools({ workspace, mode, signal, progress, propose, seen, consumeSt
   return tools;
 }
 
+export function registerVertexProvider(modelRuntime, stream, maxTokens = 8192, modelIds = VERTEX_MODEL_IDS) {
+  const registered = [];
+  for (let i = 0; i < modelIds.length; i++) {
+    const id = modelIds[i];
+    const base = GOOGLE_VERTEX_MODELS[id];
+    if (base) registered.push({ ...base, maxTokens: Math.min(base.maxTokens ?? maxTokens, maxTokens) });
+  }
+  ensure(registered.length > 0, 'BAD_MODEL', '選択した Vertex AI モデルを利用できません。');
+  modelRuntime.registerProvider('google-vertex', {
+    baseUrl: registered[0].baseUrl, api: 'google-vertex', apiKey: 'gcp-vertex-credentials',
+    streamSimple: stream,
+    models: registered
+  });
+  return registered;
+}
+
 export async function createVertexRuntime(modelId, stream, maxTokens = 8192) {
   const base = GOOGLE_VERTEX_MODELS[modelId];
   ensure(base, 'BAD_MODEL', '選択した Vertex AI モデルを利用できません。');
@@ -71,15 +88,11 @@ export async function createVertexRuntime(modelId, stream, maxTokens = 8192) {
     credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
     modelsPath: null, refreshOnCreate: false
   });
-  modelRuntime.registerProvider('google-vertex', {
-    baseUrl: base.baseUrl, api: 'google-vertex', apiKey: 'gcp-vertex-credentials',
-    streamSimple: stream,
-    models: [{ ...base, maxTokens: Math.min(base.maxTokens ?? maxTokens, maxTokens) }]
-  });
+  registerVertexProvider(modelRuntime, stream, maxTokens, [modelId]);
   return { modelRuntime, model: modelRuntime.getModel('google-vertex', modelId) };
 }
 
-function createVertexStream({ trace, parent, modelId, auth, env, maxRequests, maxTokens, recordUsage, fetchModel }) {
+export function createVertexStream({ trace, parent, modelId, auth, env, maxRequests, maxTokens, recordUsage, fetchModel }) {
   let requests = 0;
   const scopedEnv = buildVertexRuntimeEnv(auth, env);
   const apiKey = auth.method === 'api_key' && typeof env?.GOOGLE_CLOUD_API_KEY === 'string'
@@ -87,11 +100,12 @@ function createVertexStream({ trace, parent, modelId, auth, env, maxRequests, ma
   return (model, context, options) => {
     const turn = ++requests;
     if (turn > maxRequests) throw new Error('Pi request limit reached');
-    const span = trace.start(`chat ${modelId}`, {
+    const activeModelId = model?.id || modelId;
+    const span = trace.start(`chat ${activeModelId}`, {
       parent, kind: 3, fields: {
         'gen_ai.operation.name': 'chat',
         'gen_ai.provider.name': 'google-vertex',
-        'gen_ai.request.model': modelId,
+        'gen_ai.request.model': activeModelId,
         'tactixcore.vertex.location': auth.location
       }
     });
@@ -106,7 +120,7 @@ function createVertexStream({ trace, parent, modelId, auth, env, maxRequests, ma
     void stream.result().then(message => {
       const outcome = responseOutcome(message);
       recordUsage?.({
-        model: message.model || modelId,
+        model: message.model || activeModelId,
         usage: {
           prompt_tokens: message.usage?.input,
           completion_tokens: message.usage?.output,
@@ -117,7 +131,7 @@ function createVertexStream({ trace, parent, modelId, auth, env, maxRequests, ma
         outcome, tokenLimit, elapsedMs: Math.round(performance.now() - started), traceId: trace.traceId
       });
       span.end({
-        'gen_ai.response.model': message.model || modelId,
+        'gen_ai.response.model': message.model || activeModelId,
         'gen_ai.usage.input_tokens': message.usage?.input,
         'gen_ai.usage.output_tokens': message.usage?.output,
         'tactixcore.response.outcome': outcome

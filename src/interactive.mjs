@@ -4,11 +4,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices,
-  InteractiveMode, initTheme, SessionManager, SettingsManager
+  InteractiveMode, initTheme, ModelRuntime, SessionManager, SettingsManager
 } from '@earendil-works/pi-coding-agent';
+import { InMemoryCredentialStore, InMemoryModelsStore } from '@earendil-works/pi-ai';
 import { getCapabilities, resetCapabilitiesCache } from '@earendil-works/pi-tui';
 import { bundledSkills, readBundledSkill } from './analysis-cli.mjs';
 import { createOpenRouterRuntime, defaultOutputTokens, openRouterStream, resolveRoute, responseOutcome } from './pi.mjs';
+import { detectVertexAuth } from './ade/vertex-auth.mjs';
+import { VERTEX_MODEL_IDS } from './ade/models.mjs';
+import { createVertexStream, registerVertexProvider } from './ade/pi.mjs';
 import { Trace } from './telemetry.mjs';
 import { workspaceTools } from './workspace-tools.mjs';
 import { dashboardExtension } from './dashboard.mjs';
@@ -20,9 +24,24 @@ import { createStudioTool, StudioDataManager, studioExtension } from './studio-m
 
 export async function openInteractivePi({
   key, envFile, model, stage, skill, endpoint, profile, maxTokens = defaultOutputTokens, persist = true,
-  resume, parallel = true
+  resume, parallel = true, env = process.env, vertexProject, vertexLocation
 }) {
-  const route = resolveRoute(model, stage ?? (model ? 'triage' : 'synthesis'));
+  const vertexAuth = detectVertexAuth(env, { projectOverride: vertexProject, locationOverride: vertexLocation });
+  const normalizedVertexId = typeof model === 'string'
+    ? (model.startsWith('vertex-') ? model.slice('vertex-'.length) : model)
+    : undefined;
+  const requestedVertexId = normalizedVertexId && VERTEX_MODEL_IDS.includes(normalizedVertexId)
+    ? normalizedVertexId : undefined;
+  if (requestedVertexId && !vertexAuth.available) {
+    throw new Error(vertexAuth.reason || 'Vertex AI authentication is unavailable.');
+  }
+  if (!key && !vertexAuth.available) {
+    throw new Error('No OpenRouter key or Vertex AI authentication configured.');
+  }
+  const route = key && !requestedVertexId
+    ? resolveRoute(model, stage ?? (model ? 'triage' : 'synthesis'))
+    : undefined;
+  const initialVertexId = requestedVertexId ?? (!key && vertexAuth.available ? VERTEX_MODEL_IDS[0] : undefined);
   const cwd = realpathSync(process.cwd());
   const agentDir = join(profile, 'agent');
   mkdirSync(agentDir, { recursive: true, mode: 0o700 });
@@ -101,7 +120,7 @@ export async function openInteractivePi({
         if (outcome === 'output_limit') {
           ctx.ui.notify('Output limit reached. Ask Pi to continue in smaller sections or increase --max-output-tokens.', 'warning');
         } else if (outcome === 'stream_interrupted' || outcome === 'timeout') {
-          ctx.ui.notify('OpenRouter stream was interrupted. Ask Pi to continue from the last complete step.', 'warning');
+          ctx.ui.notify('Model stream was interrupted. Ask Pi to continue from the last complete step.', 'warning');
         }
       });
     };
@@ -112,12 +131,16 @@ export async function openInteractivePi({
       } });
       return {
         trace, parent, parallelStarted: false,
-        stream: openRouterStream({
+        stream: route ? openRouterStream({
           trace, parent, route, key, maxRequests: 12, maxTokens, recordUsage: recorder.inference, sessionKey
-        })
+        }) : undefined,
+        vertexStream: vertexAuth.available ? createVertexStream({
+          trace, parent, modelId: initialVertexId ?? VERTEX_MODEL_IDS[0], auth: vertexAuth, env,
+          maxRequests: 12, maxTokens, recordUsage: recorder.inference
+        }) : undefined
       };
     };
-    const research = parallel ? createParallelResearchTool({
+    const research = key && parallel ? createParallelResearchTool({
       reserve() {
         turn ??= newTurn();
         if (turn.parallelStarted) throw new Error('A parallel research batch already ran in this turn.');
@@ -130,9 +153,10 @@ export async function openInteractivePi({
         };
       },
       runWorker(task, scope, signal) {
+        const workerRoute = route?.id === 'openrouter/auto' || !route ? resolveRoute(undefined, 'triage') : route;
         return runResearchWorker({
           task: task.task, workspace, agentDir, key, signal, ...scope,
-          route: route.id === 'openrouter/auto' ? resolveRoute(undefined, 'triage') : route,
+          route: workerRoute,
           tools: fileTools.filter(tool => ['workspace_read', 'workspace_list'].includes(tool.name)),
           recordUsage: recorder.inference
         });
@@ -148,20 +172,39 @@ export async function openInteractivePi({
         parent.end({ 'tactixcore.parallel.tasks': reports.length, 'tactixcore.parallel.completed': completed });
       }
     }) : undefined;
-    const webTools = createWebTools({
+    const webTools = key ? createWebTools({
       key,
       scope: () => {
         turn ??= newTurn();
         return { trace: turn.trace, parent: turn.parent };
       },
       recordUsage: recorder.inference
-    });
+    }) : [];
     const studio = new StudioDataManager(profile);
     const studioTool = createStudioTool(studio);
     const customTools = [...fileTools, ...webTools, studioTool, ...(research ? [research.tool] : [])];
-    const provider = await createOpenRouterRuntime(route, (...args) => (turn ??= newTurn()).stream(...args), maxTokens);
+    let modelRuntime;
+    let initialModel;
+    if (key) {
+      const orProvider = await createOpenRouterRuntime(
+        route ?? resolveRoute(undefined, stage ?? 'synthesis'),
+        (...args) => (turn ??= newTurn()).stream(...args),
+        maxTokens
+      );
+      modelRuntime = orProvider.modelRuntime;
+      initialModel = orProvider.model;
+    } else {
+      modelRuntime = await ModelRuntime.create({
+        credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
+        modelsPath: null, refreshOnCreate: false
+      });
+    }
+    if (vertexAuth.available) {
+      registerVertexProvider(modelRuntime, (...args) => (turn ??= newTurn()).vertexStream(...args), maxTokens, VERTEX_MODEL_IDS);
+      if (initialVertexId) initialModel = modelRuntime.getModel('google-vertex', initialVertexId);
+    }
     const services = await createAgentSessionServices({
-      cwd: workspace, agentDir, modelRuntime: provider.modelRuntime, settingsManager,
+      cwd: workspace, agentDir, modelRuntime, settingsManager,
       resourceLoaderOptions: {
         noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
         extensionFactories: [
@@ -175,7 +218,7 @@ export async function openInteractivePi({
     });
     const result = await createAgentSessionFromServices({
       services, sessionManager: sessionOptions.sessionManager, sessionStartEvent: sessionOptions.sessionStartEvent,
-      model: provider.model, customTools, tools: customTools.map(tool => tool.name)
+      model: initialModel, customTools, tools: customTools.map(tool => tool.name)
     });
     result.session.subscribe(event => {
       if (event.type === 'agent_settled' && turn) {

@@ -13,6 +13,15 @@ export const models = [
   { id: 'vertex-gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'vertex', model: 'gemini-3.5-flash' }
 ];
 
+export const VERTEX_MODEL_IDS = [
+  'gemini-4-carbon',
+  'gemini-4-argon',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.1-pro-preview',
+  'gemini-3.5-flash'
+];
+
 export const isVertexModel = model => model?.provider === 'vertex';
 
 export function defaultAiModelId({ openRouterAvailable, vertex } = {}) {
