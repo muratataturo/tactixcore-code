@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.117.1
+
+- **`gemini-helium` の HTTP 400（`Thinking budget is not supported`）を修正**: `@earendil-works/pi-ai` 1.10.0 が `gemini-helium` を `thinkingLevel` 対応モデルとして判定せず `thinkingBudget: 0` を送っていたため、`normalizeVertexPayload()`（`onPayload`）で `thinkingLevel` へ変換するようにしました。あわせて `MODEL_FAILED` のエラー文言で出力上限・タイムアウト・コンテキスト超過を切り分け表示するようにしました。
+
 ## 0.117.0
 
 - **チャット対話モード & ADE から Vertex AI 動画分析レポート作成に対応**:

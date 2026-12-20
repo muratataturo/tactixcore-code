@@ -146,6 +146,22 @@ export async function createVertexRuntime(modelId, stream, maxTokens = 8192) {
   return { modelRuntime, model: modelRuntime.getModel('google-vertex', modelId) };
 }
 
+const VERTEX_THINKING_LEVEL_MAP = {
+  off: 'LOW', minimal: 'MINIMAL', low: 'LOW', medium: 'MEDIUM', high: 'HIGH', xhigh: 'HIGH'
+};
+
+export function normalizeVertexPayload(modelId, payload, reasoning) {
+  // pi-ai 1.10.0 usesGoogleThinkingLevel() doesn't recognize gemini-helium yet
+  // and emits thinkingBudget: 0, which Vertex AI rejects with HTTP 400.
+  if (modelId !== 'gemini-helium' || !payload?.config?.thinkingConfig) return payload;
+  const tc = { ...payload.config.thinkingConfig };
+  if ('thinkingBudget' in tc) {
+    delete tc.thinkingBudget;
+    tc.thinkingLevel = VERTEX_THINKING_LEVEL_MAP[reasoning] ?? 'LOW';
+  }
+  return { ...payload, config: { ...payload.config, thinkingConfig: tc } };
+}
+
 export function createVertexStream({ trace, parent, modelId, auth, env, maxRequests, maxTokens, recordUsage, fetchModel }) {
   let requests = 0;
   const scopedEnv = buildVertexRuntimeEnv(auth, env);
@@ -169,7 +185,11 @@ export function createVertexStream({ trace, parent, modelId, auth, env, maxReque
       ...options,
       ...(apiKey ? { apiKey } : { project: auth.project, location: auth.location, env: scopedEnv }),
       maxTokens: tokenLimit,
-      ...(fetchModel ? { fetch: fetchModel } : {})
+      ...(fetchModel ? { fetch: fetchModel } : {}),
+      onPayload: async (payload, reqModel) => {
+        const next = await options?.onPayload?.(payload, reqModel) ?? payload;
+        return normalizeVertexPayload(activeModelId, next, options?.reasoning);
+      }
     });
     void stream.result().then(message => {
       const outcome = responseOutcome(message);
@@ -291,8 +311,17 @@ export async function runPiTurn(options) {
     signal.throwIfAborted();
     const last = session.messages.findLast(m => m.role === 'assistant');
     const answer = session.getLastAssistantText()?.trim();
-    ensure(last && responseOutcome(last) === 'completed' && answer && allowedText(answer), 'MODEL_FAILED',
-      'Pi の応答が完了しませんでした。通信・設定・出力上限を確認してください。');
+    const outcome = last ? responseOutcome(last) : 'missing';
+    if (!last || outcome !== 'completed' || !answer || !allowedText(answer)) {
+      const hint = outcome === 'output_limit'
+        ? '出力上限に達しました（質問を短くするか推論レベルを下げて再試行してください）。'
+        : outcome === 'timeout'
+          ? '応答がタイムアウトしました。少し待ってから再試行してください。'
+          : outcome === 'context_overflow'
+            ? '履歴が長すぎます。/compact で圧縮してから再試行してください。'
+            : '通信・設定・出力上限を確認してください。';
+      throw new AdeError('MODEL_FAILED', 'Pi の応答が完了しませんでした。' + hint);
+    }
     return { text: answer, usage: ledger.snapshot() };
   } catch (error) {
     if (error instanceof AdeError) throw error;

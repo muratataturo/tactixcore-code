@@ -177,3 +177,15 @@ test('v0.117: ADE analysisService & planAnalysis support Vertex video review wit
   assert.ok(interactiveSrc.includes("name: 'run_video_review'") && interactiveSrc.includes('ctx.ui.confirm'));
   assert.ok(piSrc.includes("name: 'plan_video_review'"));
 });
+
+test('v0.117.1: normalizeVertexPayload replaces thinkingBudget with thinkingLevel for gemini-helium', async () => {
+  const { normalizeVertexPayload } = await import('../src/ade/pi.mjs');
+  const raw = { model: 'gemini-helium', config: { thinkingConfig: { thinkingBudget: 0 } } };
+  const fixedAuto = normalizeVertexPayload('gemini-helium', raw, undefined);
+  assert.deepEqual(fixedAuto.config.thinkingConfig, { thinkingLevel: 'LOW' });
+  assert.equal('thinkingBudget' in raw.config.thinkingConfig, true); // does not mutate caller object
+  const fixedHigh = normalizeVertexPayload('gemini-helium', raw, 'high');
+  assert.deepEqual(fixedHigh.config.thinkingConfig, { thinkingLevel: 'HIGH' });
+  const untouched = normalizeVertexPayload('gemini-4-carbon', raw, 'low');
+  assert.strictEqual(untouched, raw);
+});
