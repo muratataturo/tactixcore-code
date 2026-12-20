@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import pkg from '../../package.json' with { type: 'json' };
 import { digest } from '../analysis-plan.mjs';
 import { reviewCandidates } from '../improve.mjs';
@@ -927,42 +927,84 @@ export function createHost(options) {
       const label = typeof input.command === 'string' ? input.command.trim().slice(0, 32) : 'コマンド';
       return running(t, label || 'コマンド', context => runTerminalCommand(work.root, input.command, context));
     }
-    if (op === 'execute') {
+    if (op === 'execute' || op === 'retryExecute') {
       ensure(!offline, 'OFFLINE', 'オフラインでは外部の分析を起動できません。', 403);
       const m = byId(t.messages, input.message);
-      ensure(m.plan && !m.started && m.plan.fields.plan_sha256 === input.sha, 'INVALID_PLAN', '実行する計画を再確認してください。', 409);
+      const isRetry = op === 'retryExecute';
+      const retryMode = isRetry ? input.mode : 'execute';
+      ensure(['execute', 'rerun', 'rerender'].includes(retryMode), 'INVALID_PLAN', '実行モードを確認してください。');
+      ensure(m.plan && m.plan.fields.plan_sha256 === input.sha, 'INVALID_PLAN', '実行する計画を再確認してください。', 409);
+      if (isRetry) {
+        ensure(m.failed, 'INVALID_PLAN', '失敗した計画のみ再実行できます。', 409);
+        if (retryMode === 'rerender') {
+          ensure(m.failed.canRerender && typeof m.failed.rerenderDir === 'string',
+            'INVALID_PLAN', '再レンダリング元の report_data.json が見つかりません。', 409);
+        }
+      } else {
+        ensure(!m.started, 'INVALID_PLAN', '実行する計画を再確認してください。', 409);
+      }
+      const prevFailed = m.failed;
+      delete m.failed;
       m.started = true;
       return running(t, skillNames[m.plan.spec.skill], async ({ signal, progress }) => {
-        let executablePlan = m.plan;
-        if (m.plan.studioTarget) {
-          let lastPct = -5;
-          progress('dev から動画をキャッシュへ取得');
-          const fetched = await studio.downloadTarget(m.plan.studioTarget, {
-            signal,
-            onProgress: ev => {
-              if (ev?.phase === 'video_cache') {
-                progress('動画キャッシュ再利用');
-              } else if (ev?.phase === 'download' && ev.total > 0) {
-                const pct = Math.min(100, Math.round((ev.completed / ev.total) * 100));
-                if (pct >= lastPct + 5 || pct === 100) {
-                  lastPct = pct;
-                  progress('動画を取得中', pct + '%');
+        try {
+          let executablePlan = m.plan;
+          let videoPath = m.plan.spec.videos?.[0];
+          if (m.plan.studioTarget) {
+            let lastPct = -5;
+            progress('dev から動画をキャッシュへ取得');
+            const fetched = await studio.downloadTarget(m.plan.studioTarget, {
+              signal,
+              onProgress: ev => {
+                if (ev?.phase === 'video_cache') {
+                  progress('動画キャッシュ再利用');
+                } else if (ev?.phase === 'download' && ev.total > 0) {
+                  const pct = Math.min(100, Math.round((ev.completed / ev.total) * 100));
+                  if (pct >= lastPct + 5 || pct === 100) {
+                    lastPct = pct;
+                    progress('動画を取得中', pct + '%');
+                  }
                 }
               }
-            }
-          });
-          progress('実行計画を照合');
-          executablePlan = analysis.plan({
-            ...m.plan.spec,
-            videos: [fetched.path],
-            allowVertexMedia: true
-          });
-        } else {
-          progress('実行計画を再照合');
+            });
+            videoPath = fetched.path;
+          }
+          if (retryMode === 'rerender') {
+            const engineDir = join(field, prevFailed.rerenderDir);
+            const reportData = join(engineDir, 'report_data.json');
+            const seededAnnos = join(engineDir, 'initial_annotations.json');
+            progress('既存結果から再レンダリング');
+            executablePlan = analysis.plan({
+              ...m.plan.spec,
+              videos: videoPath ? [videoPath] : m.plan.spec.videos,
+              allowVertexMedia: true,
+              rerenderFrom: reportData,
+              ...(existsSync(seededAnnos) ? { seededAnnosJson: seededAnnos } : {})
+            });
+          } else if (m.plan.studioTarget) {
+            progress('実行計画を照合');
+            executablePlan = analysis.plan({
+              ...m.plan.spec,
+              videos: [videoPath],
+              allowVertexMedia: true
+            });
+          } else {
+            progress('実行計画を再照合');
+          }
+          const report = await analysis.execute(executablePlan, signal);
+          progress('成果物と根拠を照合', report.run_sha256.slice(0, 12));
+          return { via: 'local', text: retryMode === 'rerender'
+            ? '既存分析結果からレポートを再レンダリングし、根拠を照合しました（Vertex AI 再課金なし）。'
+            : '分析を完了し、レポートと根拠を照合しました。', report };
+        } catch (error) {
+          m.failed = {
+            at: Date.now(),
+            canRerender: Boolean(error?.analysisRetry?.canRerender ?? (retryMode === 'rerender' && prevFailed?.canRerender)),
+            ...((error?.analysisRetry?.rerenderDir || (retryMode === 'rerender' && prevFailed?.rerenderDir))
+              ? { rerenderDir: error?.analysisRetry?.rerenderDir ?? prevFailed.rerenderDir } : {})
+          };
+          throw error;
         }
-        const report = await analysis.execute(executablePlan, signal);
-        progress('成果物と根拠を照合', report.run_sha256.slice(0, 12));
-        return { via: 'local', text: '分析を完了し、レポートと根拠を照合しました。', report };
       });
     }
     if (op === 'worktreeRemove') {

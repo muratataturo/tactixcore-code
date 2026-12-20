@@ -448,6 +448,13 @@ function planVertexReview(skill, options) {
   if (options.clipsDir) args.push('--clips-dir', inside(root, options.clipsDir, 'dir'));
   if (options.clipsSpec) args.push('--clips-spec', inside(root, options.clipsSpec, 'file'));
   if (options.baseBundle) args.push('--base-bundle', inside(root, options.baseBundle, 'dir'));
+  const rerenderFrom = options.rerenderFrom ? inside(root, options.rerenderFrom, 'file') : undefined;
+  const seededAnnosJson = options.seededAnnosJson ? inside(root, options.seededAnnosJson, 'file') : undefined;
+  if (rerenderFrom) {
+    args.push('--rerender-from', rerenderFrom);
+    if (!options.noAutoSpaceAnnos) args.push('--no-auto-space-annos');
+  }
+  if (seededAnnosJson) args.push('--seeded-annos-json', seededAnnosJson);
   args.push('--preprocess-mode', preprocessMode);
   if (hybridVerifyModel) {
     args.push('--hybrid-verify-model', hybridVerifyModel, '--hybrid-merge-rule', hybridMergeRule);
@@ -456,7 +463,9 @@ function planVertexReview(skill, options) {
   if (options.matchVideo) args.push('--match-video', realpathSync(resolve(options.matchVideo)));
   if (options.auditConcurrency) args.push('--audit-concurrency', String(Math.max(1, Math.min(8, Number(options.auditConcurrency) || 4))));
   const manifestSha256 = createHash('sha256').update(JSON.stringify({
-    schema: 'vertex-review-plan/v2', skill, mode, team, opponentId, game, video, model, thinkingLevel, preprocessMode, project, location
+    schema: 'vertex-review-plan/v2', skill, mode, team, opponentId, game, video, model, thinkingLevel, preprocessMode, project, location,
+    ...(rerenderFrom ? { rerenderFrom } : {}),
+    ...(seededAnnosJson ? { seededAnnosJson } : {})
   })).digest('hex');
   return {
     skill: spec.outSkill,
