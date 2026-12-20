@@ -25,10 +25,12 @@ export function tool(label, symbol, onclick, cls = 'tool', props = {}) {
   return h('button', { type: 'button', title: label, 'aria-label': label, class: cls, onclick, ...props }, icon(symbol, 17));
 }
 
+let toastTimer;
 export function notify(text, error = false) {
+  clearTimeout(toastTimer);
   const el = h('div', { class: 'toast' + (error ? ' warn' : ''), role: error ? 'alert' : 'status' }, icon(error ? 'info' : 'check'), text);
   $('toasts').replaceChildren(el);
-  setTimeout(() => el.remove(), error ? 5600 : 3000);
+  toastTimer = setTimeout(() => { toastTimer = undefined; el.remove(); }, error ? 5600 : 3000);
 }
 
 export function showError(error) {
