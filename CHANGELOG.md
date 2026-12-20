@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.121.0
+
+- **Vertex 動画分析の品質改善（暗転除外・`--max-clips`・`dev` 注釈時刻優先・ユニフォーム色/相手名/推論レベル指定）**:
+  - `runtime/vertex-review/scripts/vertex_review.py` に `select_clip_windows()` と `_is_blank_frame()` を追加し、暗転・静止の死に映像を自動スキップしてアクティブ区間からクリップを再配分するように改善。`--max-clips`（4〜40、既定 12）と `--clips-dir` なしの `--clips-spec` にも対応。
+  - `src/ade/studio.mjs` がメモリ限定の `videoTargets` に純数値の注釈区間（`{ start_sec, end_sec }` のみ、コメント・生 ID は一切保持／送信せず）を保存し、`src/ade/host.mjs` が実行時に `temp/studio-clips/*.json` として `--clips-spec` 連携。
+  - `src/ade/ui/studio-detail.mjs` の **「動画から自チーム分析」** に設定モーダル（自チーム名・自チーム色・相手名・相手色・推論レベル `low/medium/high`・最大クリップ数 `12/18/24`・注釈時刻優先）を追加し、`src/ade/ui/timeline.mjs` の承認カードにも各条件を表示（既定値は `thinkingLevel: 'medium'` / `maxClips: 18`）。
+
 ## 0.120.1
 
 - **3D 再構成なしレポート表示時の `TypeError` 修正**: `runtime/own-team-match-review/templates/comprehensive_reference.html` で `REP3D_SCENES` が空配列（Vertex AI 単体実行など）のときに `REP3D_SCENES[0].id` を直接参照してスクリプト全体が停止していた問題を修正。空配列時は安全にスキップして案内を表示します。

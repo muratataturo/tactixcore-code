@@ -62,16 +62,26 @@ test('Studio video review: chat request and studioVideoPlan create 1-click appro
   assert(planMsg, 'expected pending approval card in thread');
   assert.equal(planMsg.plan.spec.skill, 'own-team-match-review');
   assert.equal(planMsg.plan.spec.runner, 'vertex');
-  assert.equal(planMsg.plan.fields.coverage, 'vertex-gemini-4-neon-low');
+  assert.equal(planMsg.plan.fields.coverage, 'vertex-gemini-4-neon-medium');
+  assert.equal(planMsg.plan.spec.maxClips, 18);
   assert(planMsg.plan.studioTarget);
   assert.doesNotMatch(JSON.stringify(afterChat), /PRIVATE_|download_path|synthetic-access/);
 
   // Flow A: direct button creates fresh thread with pending card, and execute downloads into studio-cache
   await assert.rejects(c.dispatch('studioVideoPlan', { team, game, video }), { code: 'STUDIO_CONFIRM' });
-  const { id: directId } = await c.dispatch('studioVideoPlan', { team, game, video, confirm: true });
+  const { id: directId } = await c.dispatch('studioVideoPlan', {
+    team, game, video, confirm: true,
+    ownKit: '青・水色', opponentName: '相手FC', opponentKit: '緑・白',
+    thinkingLevel: 'high', maxClips: 24, useAnnotations: true
+  });
   const directThread = await c.read(directId);
   const directPlanMsg = directThread.messages.find(m => m.plan);
   assert(directPlanMsg?.plan?.studioTarget);
+  assert.equal(directPlanMsg.plan.spec.ownKit, '青・水色');
+  assert.equal(directPlanMsg.plan.spec.opponentName, '相手FC');
+  assert.equal(directPlanMsg.plan.spec.opponentKit, '緑・白');
+  assert.equal(directPlanMsg.plan.spec.thinkingLevel, 'high');
+  assert.equal(directPlanMsg.plan.spec.maxClips, 24);
   assert(!fixture.calls.some(call => call.name === 'range'), 'must not download before user clicks execute');
 
   await c.action('execute', { message: directPlanMsg.id, sha: directPlanMsg.plan.fields.plan_sha256 }, directId);
@@ -88,6 +98,12 @@ test('Studio video review: chat request and studioVideoPlan create 1-click appro
   const downloadedPath = capturedPlan.args[inputIdx + 1];
   assert(downloadedPath.includes('studio-cache'));
   assert(existsSync(downloadedPath));
+  const maxClipsIdx = capturedPlan.args.indexOf('--max-clips');
+  assert.equal(capturedPlan.args[maxClipsIdx + 1], '24');
+  assert(capturedPlan.args.includes('--own-kit'));
+  assert.equal(capturedPlan.args[capturedPlan.args.indexOf('--own-kit') + 1], '青・水色');
+  assert.equal(capturedPlan.args[capturedPlan.args.indexOf('--opponent-name') + 1], '相手FC');
+  assert.equal(capturedPlan.args[capturedPlan.args.indexOf('--opponent-kit') + 1], '緑・白');
 
   // After restart (in-memory binding cleared), asking again politely guides user to re-select
   await c.host.close();

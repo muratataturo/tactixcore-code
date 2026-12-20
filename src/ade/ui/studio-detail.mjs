@@ -242,10 +242,42 @@ export function detailView(ctx, s, nav, back, refresh) {
   async function startVideoReview(row) {
     const targetVideo = row.videos?.find(v => v.playback);
     if (!targetVideo || !fresh()) return;
+    const teamNameIn = h('input', { type: 'text', value: team.name, maxlength: 80, placeholder: '自チーム名' });
+    const ownKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 青・水色ユニフォーム（必須推奨）' });
+    const oppNameIn = h('input', { type: 'text', value: '', maxlength: 80, placeholder: '例: 対戦相手名（任意）' });
+    const oppKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 緑・白ユニフォーム（任意）' });
+    const thinkSel = select([['medium', 'medium（推奨・標準分析）'], ['high', 'high（深い戦術分析）'], ['low', 'low（高速・低コスト）']], 'medium');
+    const clipsSel = select([['18', '18 クリップ（推奨）'], ['12', '12 クリップ（標準）'], ['24', '24 クリップ（広範囲）']], '18');
+    const annCount = row.events?.items?.filter(it => it.video === targetVideo.id).length ?? 0;
+    const useAnnIn = h('input', { type: 'checkbox', checked: annCount > 0 });
+    const form = h('div', 'sn-video-options',
+      h('label', '', '自チーム名', teamNameIn),
+      h('label', '', '自チームユニフォーム色（推奨）', ownKitIn),
+      h('label', '', '相手チーム名', oppNameIn),
+      h('label', '', '相手ユニフォーム色', oppKitIn),
+      h('label', '', '推論レベル', thinkSel),
+      h('label', '', '最大クリップ数（暗転・静止は自動除外）', clipsSel),
+      h('label', 'check-row', useAnnIn,
+        annCount > 0 ? 'dev 注釈の時刻（' + annCount + ' 件）を優先抽出する' : 'dev 注釈があれば時刻を優先抽出する（現在は 0 件のため均等サンプリング＋暗転除外）'));
+    const ok = await ask({
+      title: '自チーム分析の条件を設定',
+      submit: '承認カードを作成',
+      detail: [h('p', '', 'ここでの操作はまだ動画をダウンロード・Vertex AI 送信しません。次の承認カードで実行を確認します。'), form]
+    });
+    if (!ok || !fresh()) return;
     const library = { ...nav, selection: [...nav.selection], data: { ...data, ticket: null },
       detail: { ...detail }, retry: null };
     try {
-      await ctx.startStudioVideo({ team: team.key, game: row.game.key, video: targetVideo.playback }, library);
+      await ctx.startStudioVideo({
+        team: team.key, game: row.game.key, video: targetVideo.playback,
+        teamName: teamNameIn.value.trim() || undefined,
+        ownKit: ownKitIn.value.trim() || undefined,
+        opponentName: oppNameIn.value.trim() || undefined,
+        opponentKit: oppKitIn.value.trim() || undefined,
+        thinkingLevel: thinkSel.value,
+        maxClips: Number(clipsSel.value),
+        useAnnotations: Boolean(useAnnIn.checked)
+      }, library);
     } catch (error) {
       notify(error.display ?? '動画分析計画を作成できませんでした。', true);
     }

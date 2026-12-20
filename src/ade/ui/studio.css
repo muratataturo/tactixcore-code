@@ -83,6 +83,10 @@
 .sn-video .choice { width: 100%; }
 .sn-saved { background: var(--wash-soft); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; margin-bottom: 15px; font-size: 12px; line-height: 1.8; }
 .sn-saved small { margin-top: 5px; }
+.sn-video-options { display: grid; gap: 10px; margin-top: 10px; }
+.sn-video-options label { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }
+.sn-video-options input[type="text"], .sn-video-options select { width: 100%; min-width: 0; }
+.sn-video-options .check-row { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 @container (max-width: 540px) {
   #tabs.with-studio { gap: 1px; padding-inline: 7px; }
   .with-studio .tab { padding-inline: 5px; gap: 4px; font-size: 12px; }

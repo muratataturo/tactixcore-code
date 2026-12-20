@@ -28,6 +28,7 @@ const vertexThinking = ['low', 'medium', 'high'];
 function inputs(form) {
   const { skill, team, game, opponent, player, input, videos, bundle,
     runner, model, thinkingLevel, allowVertexMedia, teamName, ownKit,
+    opponentName, opponentKit, maxClips, clipsSpec, useAnnotations,
     rerenderFrom, seededAnnosJson } = form ?? {};
   ensure([...manifests, ...reviews].includes(skill));
   const spec = { skill, team: line(team, 80) };
@@ -50,6 +51,15 @@ function inputs(form) {
       spec.thinkingLevel = vertexThinking.includes(thinkingLevel) ? thinkingLevel : 'low';
       if (teamName) spec.teamName = line(teamName, 80);
       if (ownKit) spec.ownKit = line(ownKit, 120);
+      if (opponentName) spec.opponentName = line(opponentName, 80);
+      if (opponentKit) spec.opponentKit = line(opponentKit, 120);
+      if (maxClips !== undefined) {
+        const n = Math.round(Number(maxClips));
+        ensure(Number.isInteger(n) && n >= 4 && n <= 40, 'BAD_MAX_CLIPS', 'クリップ数は 4〜40 の範囲で指定してください。');
+        spec.maxClips = n;
+      }
+      if (clipsSpec) spec.clipsSpec = line(clipsSpec, 1024);
+      if (typeof useAnnotations === 'boolean') spec.useAnnotations = useAnnotations;
       if (rerenderFrom) spec.rerenderFrom = line(rerenderFrom, 1024);
       if (seededAnnosJson) spec.seededAnnosJson = line(seededAnnosJson, 1024);
     }
@@ -83,6 +93,10 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
           thinkingLevel: spec.thinkingLevel,
           teamName: spec.teamName,
           ownKit: spec.ownKit,
+          opponentName: spec.opponentName,
+          opponentKit: spec.opponentKit,
+          maxClips: spec.maxClips,
+          clipsSpec: spec.clipsSpec ? local(root, spec.clipsSpec) : undefined,
           rerenderFrom: spec.rerenderFrom ? local(root, spec.rerenderFrom) : undefined,
           seededAnnosJson: spec.seededAnnosJson ? local(root, spec.seededAnnosJson) : undefined,
           vertexProject,

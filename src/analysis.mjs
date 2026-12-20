@@ -447,6 +447,8 @@ function planVertexReview(skill, options) {
   if (options.spaceMaxClips !== undefined) args.push('--space-max-clips', String(Math.max(1, Number(options.spaceMaxClips))));
   if (options.clipsDir) args.push('--clips-dir', inside(root, options.clipsDir, 'dir'));
   if (options.clipsSpec) args.push('--clips-spec', inside(root, options.clipsSpec, 'file'));
+  const maxClips = options.maxClips !== undefined ? Math.max(4, Math.min(40, Math.round(Number(options.maxClips) || 12))) : undefined;
+  if (maxClips !== undefined) args.push('--max-clips', String(maxClips));
   if (options.baseBundle) args.push('--base-bundle', inside(root, options.baseBundle, 'dir'));
   const rerenderFrom = options.rerenderFrom ? inside(root, options.rerenderFrom, 'file') : undefined;
   const seededAnnosJson = options.seededAnnosJson ? inside(root, options.seededAnnosJson, 'file') : undefined;
@@ -464,6 +466,10 @@ function planVertexReview(skill, options) {
   if (options.auditConcurrency) args.push('--audit-concurrency', String(Math.max(1, Math.min(8, Number(options.auditConcurrency) || 4))));
   const manifestSha256 = createHash('sha256').update(JSON.stringify({
     schema: 'vertex-review-plan/v2', skill, mode, team, opponentId, game, video, model, thinkingLevel, preprocessMode, project, location,
+    ...(options.ownKit ? { ownKit: options.ownKit } : {}),
+    ...(options.opponentName ? { opponentName: options.opponentName } : {}),
+    ...(options.opponentKit ? { opponentKit: options.opponentKit } : {}),
+    ...(maxClips !== undefined ? { maxClips } : {}),
     ...(rerenderFrom ? { rerenderFrom } : {}),
     ...(seededAnnosJson ? { seededAnnosJson } : {})
   })).digest('hex');

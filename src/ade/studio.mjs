@@ -48,13 +48,36 @@ export function studioService(profile, { enabled, transport, opener }) {
     media.clear();
     api?.initializedOrigins?.clear();
   }
-  function rememberTarget(identity, team, game, source, video) {
+  function collectSegments(events, videoId) {
+    if (!events?.items?.length) return [];
+    const raw = [];
+    for (let i = 0; i < events.items.length; i++) {
+      const it = events.items[i];
+      if (it.video !== videoId) continue;
+      const st = Number(it.start), en = Number(it.end);
+      if (!Number.isFinite(st) || !Number.isFinite(en) || st < 0 || en < st) continue;
+      raw.push([st, Math.min(en, st + 20)]);
+    }
+    raw.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (let i = 0; i < raw.length; i++) {
+      const [st, en] = raw[i];
+      if (merged.length && st < merged[merged.length - 1][1] + 2) {
+        merged[merged.length - 1][1] = Math.min(merged[merged.length - 1][0] + 20, Math.max(merged[merged.length - 1][1], en));
+      } else {
+        merged.push([st, Math.max(st + 8, en)]);
+      }
+    }
+    return merged.slice(0, 40).map(([s, e]) => ({ start_sec: Number(s.toFixed(2)), end_sec: Number(e.toFixed(2)) }));
+  }
+  function rememberTarget(identity, team, game, source, video, segments = []) {
     const targetKey = digest(JSON.stringify([identity, team.key, game.key, source.id, source.asset]));
     videoTargets.delete(targetKey);
     if (videoTargets.size >= 64) videoTargets.delete(videoTargets.keys().next().value);
     videoTargets.set(targetKey, {
       targetKey, identity, team, game, source,
-      video: { name: video.name, seconds: video.seconds, bytes: video.bytes }
+      video: { name: video.name, seconds: video.seconds, bytes: video.bytes },
+      segments
     });
     return targetKey;
   }
@@ -198,7 +221,17 @@ export function studioService(profile, { enabled, transport, opener }) {
       sameUser();
       if (teams.get(team.key) !== entry || entry.games !== games) throw changed();
       const summary = studioBrief(rows);
-      for (const game of selection) entry.sources.set(game.key, sources.get(game.key) ?? new Map());
+      for (const game of selection) {
+        const segsMap = new Map();
+        const row = rows.find(r => r.game.key === game.key);
+        const gameSources = sources.get(game.key);
+        if (gameSources && row?.videos && row.events) {
+          for (const src of gameSources.values()) segsMap.set(src.id, collectSegments(row.events, src.id));
+        }
+        entry.sources.set(game.key, gameSources ?? new Map());
+        entry.segments = entry.segments ?? new Map();
+        entry.segments.set(game.key, segsMap);
+      }
       const targetKeys = [];
       for (const row of rows) {
         const gameSources = sources.get(row.game.key);
@@ -207,7 +240,8 @@ export function studioService(profile, { enabled, transport, opener }) {
           if (!v.playback) continue;
           const src = gameSources.get(v.playback);
           if (!src) continue;
-          targetKeys.push(rememberTarget(identity, team, row.game, src, v));
+          const segs = entry.segments?.get(row.game.key)?.get(src.id) ?? [];
+          targetKeys.push(rememberTarget(identity, team, row.game, src, v, segs));
           break;
         }
       }
@@ -246,7 +280,8 @@ export function studioService(profile, { enabled, transport, opener }) {
     const game = entry?.games.get(gameKey);
     const source = entry?.sources.get(gameKey)?.get(videoKey);
     if (!entry || !game || !source) throw changed();
-    return rememberTarget(session, entry.team, game, source, { name: source.asset, seconds: null, bytes: source.size });
+    const segs = entry.segments?.get(gameKey)?.get(source.id) ?? [];
+    return rememberTarget(session, entry.team, game, source, { name: source.asset, seconds: null, bytes: source.size }, segs);
   }
   function describeTarget(key) {
     if (!status().connected) throw authError();
@@ -255,8 +290,15 @@ export function studioService(profile, { enabled, transport, opener }) {
     return {
       teamId: item.team.id, teamName: item.team.name,
       gameId: item.game.id, gameName: item.game.name, gameKind: item.game.kind,
-      videoName: item.video.name, videoBytes: item.video.bytes, videoSeconds: item.video.seconds
+      videoName: item.video.name, videoBytes: item.video.bytes, videoSeconds: item.video.seconds,
+      segmentCount: item.segments?.length ?? 0
     };
+  }
+  function targetSegments(key) {
+    if (!status().connected) throw authError();
+    const item = videoTargets.get(key);
+    if (!item || item.identity !== session) return [];
+    return item.segments ?? [];
   }
   async function downloadTarget(key, { signal, onProgress } = {}) {
     if (!status().connected) throw authError();
@@ -278,6 +320,6 @@ export function studioService(profile, { enabled, transport, opener }) {
       downloads.delete(item.source.path);
     }
   }
-  return { query, status, consume, consumeWithTargets, targetKeyFor, describeTarget, downloadTarget,
+  return { query, status, consume, consumeWithTargets, targetKeyFor, describeTarget, targetSegments, downloadTarget,
     range: media.range, close() { lifetime.abort(); reset(''); } };
 }

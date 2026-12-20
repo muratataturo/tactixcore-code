@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import pkg from '../../package.json' with { type: 'json' };
 import { digest } from '../analysis-plan.mjs';
 import { reviewCandidates } from '../improve.mjs';
@@ -151,12 +151,23 @@ export function createHost(options) {
   const studioThreadTargets = new Map();
   const STUDIO_VIDEO_REVIEW_RE = /(?:自チーム分析|own-team-match-review|(?:動画|映像).*(?:分析|レポート|review|report)|(?:分析|レポート).*(?:動画|映像))/i;
 
-  function buildStudioVideoPlan(targetKey, { model = 'gemini-4-neon', thinkingLevel = 'low' } = {}) {
+  function buildStudioVideoPlan(targetKey, opts = {}) {
     ensure(!offline, 'OFFLINE', 'オフラインでは動画分析を起動できません。', 403);
     const auth = getVertexAuth();
     ensure(auth.available, 'NO_VERTEX_AUTH', auth.reason || 'Vertex AI の認証を設定してください（gcloud auth application-default login）。');
     const info = studio.describeTarget(targetKey);
     const skill = 'own-team-match-review';
+    const model = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'].includes(opts.model)
+      ? opts.model : 'gemini-4-neon';
+    const thinkingLevel = ['low', 'medium', 'high'].includes(opts.thinkingLevel) ? opts.thinkingLevel : 'medium';
+    const maxClips = opts.maxClips !== undefined
+      ? Math.max(4, Math.min(40, Math.round(Number(opts.maxClips) || 18))) : 18;
+    const useAnnotations = typeof opts.useAnnotations === 'boolean' ? opts.useAnnotations : true;
+    const cleanOpt = (v, max) => (typeof v === 'string' && v.trim() && allowedText(v.trim())) ? v.trim().slice(0, max) : undefined;
+    const teamName = cleanOpt(opts.teamName, 80) ?? info.teamName;
+    const ownKit = cleanOpt(opts.ownKit, 120);
+    const opponentName = cleanOpt(opts.opponentName, 80);
+    const opponentKit = cleanOpt(opts.opponentKit, 120);
     const spec = {
       skill,
       team: info.teamId,
@@ -166,10 +177,15 @@ export function createHost(options) {
       allowVertexMedia: true,
       model,
       thinkingLevel,
-      teamName: info.teamName
+      maxClips,
+      useAnnotations,
+      teamName,
+      ...(ownKit ? { ownKit } : {}),
+      ...(opponentName ? { opponentName } : {}),
+      ...(opponentKit ? { opponentKit } : {})
     };
     const planSha = digest(JSON.stringify({
-      schema: 'studio-video-review/v1',
+      schema: 'studio-video-review/v2',
       skill,
       team_id: info.teamId,
       game_id: info.gameId,
@@ -179,6 +195,12 @@ export function createHost(options) {
       runner: 'vertex',
       model,
       thinkingLevel,
+      maxClips,
+      useAnnotations,
+      teamName,
+      ownKit: ownKit ?? null,
+      opponentName: opponentName ?? null,
+      opponentKit: opponentKit ?? null,
       code_version: pkg.version
     }));
     return {
@@ -672,7 +694,15 @@ export function createHost(options) {
       ensure(input.confirm === true, 'STUDIO_CONFIRM', '動画分析計画の作成を確認してください。');
       const targetKey = studio.targetKeyFor(input.team, input.game, input.video);
       const info = studio.describeTarget(targetKey);
-      const plan = buildStudioVideoPlan(targetKey);
+      const plan = buildStudioVideoPlan(targetKey, {
+        teamName: input.teamName,
+        ownKit: input.ownKit,
+        opponentName: input.opponentName,
+        opponentKit: input.opponentKit,
+        thinkingLevel: input.thinkingLevel,
+        maxClips: input.maxClips,
+        useAnnotations: input.useAnnotations
+      });
       const next = newThread('dev ・ ' + info.gameName.slice(0, 28) + '（自チーム分析）');
       const defaultModel = defaultAiModelId({ openRouterAvailable: !!key && !offline, vertex: publicVertexStatus(getVertexAuth()) });
       if (defaultModel !== 'local') next.model = defaultModel;
@@ -982,11 +1012,28 @@ export function createHost(options) {
               ...(existsSync(seededAnnos) ? { seededAnnosJson: seededAnnos } : {})
             });
           } else if (m.plan.studioTarget) {
+            let clipsSpec;
+            if (m.plan.spec.useAnnotations !== false) {
+              const segs = studio.targetSegments(m.plan.studioTarget);
+              if (segs.length) {
+                const clipsDir = join(field, 'temp', 'studio-clips');
+                mkdirSync(clipsDir, { recursive: true, mode: 0o700 });
+                clipsSpec = join(clipsDir, m.plan.fields.plan_sha256.slice(0, 16) + '.json');
+                const specRows = segs.map((s, idx) => ({
+                  id: 'clip_' + String(idx + 1).padStart(2, '0'),
+                  start_sec: s.start_sec,
+                  duration_sec: Math.max(4, Math.min(20, Number((s.end_sec - s.start_sec).toFixed(2))))
+                }));
+                writeFileSync(clipsSpec, JSON.stringify(specRows, null, 2) + '\n', { mode: 0o600 });
+                progress('注釈タイムスタンプを反映', segs.length + '区間');
+              }
+            }
             progress('実行計画を照合');
             executablePlan = analysis.plan({
               ...m.plan.spec,
               videos: [videoPath],
-              allowVertexMedia: true
+              allowVertexMedia: true,
+              ...(clipsSpec ? { clipsSpec } : {})
             });
           } else {
             progress('実行計画を再照合');
