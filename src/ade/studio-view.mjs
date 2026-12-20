@@ -23,7 +23,12 @@ function rows(data, field, max) {
   return list;
 }
 function unique(list) {
-  check(new Set(list.map(row => row.key)).size === list.length);
+  const seen = new Set();
+  for (let i = 0; i < list.length; i++) {
+    const key = list[i].key;
+    check(!seen.has(key));
+    seen.add(key);
+  }
   return list;
 }
 
@@ -39,14 +44,18 @@ export function teamList(data, session) {
 export function gameList(data, team) {
   // Studio also accepts the account ID as a team filter. Narrow its result to
   // the exact team; a workspace from a sibling team must never be selectable.
-  const games = rows(data, 'games', 10000).filter(g => g.team_id === team.id && g.account_id === team.account);
-  return unique(games.map(g => {
+  const raw = rows(data, 'games', 10000);
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const g = raw[i];
+    if (g.team_id !== team.id || g.account_id !== team.account) continue;
     const game = id(g.game_id), workspace = id(g.workspace_id);
     check(integer(g.videos_count));
-    return { key: digest(JSON.stringify([team.key, game, workspace])), id: game, workspace,
+    out.push({ key: digest(JSON.stringify([team.key, game, workspace])), id: game, workspace,
       name: label(g.name, game), kind: ['own', 'enemy', 'individual'].includes(g.kind) ? g.kind : 'other',
-      videos: g.videos_count };
-  }));
+      videos: g.videos_count });
+  }
+  return unique(out);
 }
 
 export function verifyTarget(data, team, game) {
