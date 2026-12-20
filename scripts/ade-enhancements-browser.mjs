@@ -196,9 +196,45 @@ try {
   await fileFilter.press('Escape');
   assert.equal(await fileFilter.inputValue(), '');
 
+  // 8h. Quick Open path:line jump (L2 badge), Ctrl+G Go to Line (L3 badge), and middle-click tab close (v0.97-v0.107)
+  await page.keyboard.press('Control+P');
+  await page.locator('#dialog input[type="search"]').fill('alpha.mjs:2');
+  await page.locator('#dialog button.choice', { hasText: 'alpha.mjs:2' }).click();
+  await page.locator('.file-info', { hasText: 'L2' }).waitFor({ state: 'visible' });
+  await page.locator('#messages').click();
+  await page.keyboard.press('Control+G');
+  await page.locator('#dialog').waitFor({ state: 'visible' });
+  await page.locator('#dialog input').fill('3');
+  await page.getByRole('button', { name: '移動' }).click();
+  await page.locator('.file-info', { hasText: 'L3' }).waitFor({ state: 'visible' });
+  await page.locator('.open-file-tab[data-path="notes.md"]').click({ button: 'middle' });
+  await page.waitForFunction(() => document.querySelectorAll('.open-file-tab').length === 0);
+
+  // 8i. Unified <-> Split diff toggle, inline word-diff highlights, and Cmd+K diff toggle (v0.93/v0.101)
+  await page.getByRole('button', { name: '変更', exact: true }).click();
+  await page.locator('.file-item', { hasText: 'alpha.mjs' }).first().click();
+  await page.locator('.diff-scroll').waitFor({ state: 'visible' });
+  assert.ok(await page.locator('.diff-word-add, .diff-word-del').count() >= 1, 'expected inline word-diff highlights');
+  await page.getByRole('button', { name: '差分レイアウトを切替' }).click();
+  await page.locator('.diff-scroll.diff-split').waitFor({ state: 'visible' });
+  assert.ok(await page.locator('.diff-split .diff-word-add, .diff-split .diff-word-del').count() >= 1, 'expected split inline word-diff highlights');
+  await page.keyboard.press('Control+K');
+  await page.locator('#dialog input[type="search"]').fill('並列');
+  await page.locator('#dialog button.choice', { hasText: '差分表示を切替' }).first().click();
+  await page.waitForFunction(() => !document.querySelector('.diff-scroll.diff-split'));
+
+  // 8j. Cmd+K exposes archive/restore & Go to Line (v0.105/v0.107) and /thinking validation works offline (v0.103)
+  await page.keyboard.press('Control+K');
+  await page.locator('#dialog input[type="search"]').fill('アーカイブ');
+  await page.locator('#dialog button.choice', { hasText: '現在のスレッドをアーカイブ' }).waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await prompt.fill('/thinking invalid');
+  await prompt.press('Enter');
+  await page.locator('#toasts .toast.warn').filter({ hasText: '指定できる推論レベル' }).waitFor({ state: 'visible' });
+
   // 9. Zero CSP / console / page errors
   assert.deepEqual(issues, [], 'unexpected browser errors: ' + issues.join(' | '));
-  console.log('Passed all v0.15-v0.44 enhancement E2E flows (Broadcast, Toast Role, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open, Tabs, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight, Sidebar Keyboard Nav, @mention Kbd, Palette Empty/Bilingual/Escape & Focus Restore, Files Escape) with zero CSP/console errors.');
+  console.log('Passed all v0.15-v0.110 enhancement E2E flows (Broadcast, Toast Role, /todo, Secret Redact, Find Aa, Shortcuts, Quick Open path:line, Ctrl+G Go to Line, Middle-Click Tab Close, Unified/Split Diff & Inline Highlights, CJK URL, Fence Path Label, Partial Hunk Approve, Repo Care, /compact highlight, Sidebar Keyboard Nav, @mention Kbd, Palette Empty/Bilingual/Diff/Archive/Escape & Focus Restore, /thinking, Files Escape) with zero CSP/console errors.');
 } finally {
   await browser.close();
   await instance.close();

@@ -1014,3 +1014,21 @@ test('v0.107: Batch A-C regressions (clampLineNumber, single-pass match/pr, ja-J
   assert.ok(timelineSrc.includes("toLocaleString('ja-JP')"));
   assert.ok(appSrc.includes('goToLineDialog') && appSrc.includes("e.key.toLowerCase() === 'g'"));
 });
+
+test('v0.110: Batch G-H regressions (codespell spaced link, tab-size 4, paused send guard, timer reuse)', async () => {
+  const { parseTerminalFileLinks } = await import('../src/ade/ui/text.mjs');
+  const hit = 'docs/my guide.md:12: teh ==> the';
+  const links = parseTerminalFileLinks(hit).filter(s => s.type === 'link');
+  assert.deepEqual(links.map(l => ({ path: l.path, line: l.line })), [{ path: 'docs/my guide.md', line: 12 }]);
+  assert.equal(parseTerminalFileLinks(hit).map(s => s.text).join(''), hit);
+
+  const { readFileSync } = await import('node:fs');
+  const enhCss = readFileSync(new URL('../src/ade/ui/enhancements.css', import.meta.url), 'utf8');
+  const workCss = readFileSync(new URL('../src/ade/ui/work.css', import.meta.url), 'utf8');
+  const composerSrc = readFileSync(new URL('../src/ade/ui/composer.mjs', import.meta.url), 'utf8');
+  const timelineSrc = readFileSync(new URL('../src/ade/ui/timeline.mjs', import.meta.url), 'utf8');
+  assert.match(enhCss, /\.term-out\s*\{[^}]*tab-size:\s*4/);
+  assert.match(workCss, /\.check-card \.raw\s*\{[^}]*tab-size:\s*4/);
+  assert.ok(composerSrc.includes('!ctx.online()'));
+  assert.ok(timelineSrc.includes("'data-run-id'"));
+});
