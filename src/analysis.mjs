@@ -338,6 +338,7 @@ function planOpponentScouting(options) {
 const ALLOWED_VERTEX_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'];
 const ALLOWED_THINKING_LEVELS = ['low', 'medium', 'high'];
 const ALLOWED_PREPROCESS_MODES = ['horizon', 'proxy'];
+const ALLOWED_HYBRID_RULES = ['a', 'b'];
 
 function planVertexReview(skill, options) {
   const mode = skill === 'opponent-scouting-gameplan' ? 'opponent' : 'own';
@@ -358,6 +359,14 @@ function planVertexReview(skill, options) {
   const preprocessMode = options.preprocessMode ?? 'horizon';
   if (!ALLOWED_PREPROCESS_MODES.includes(preprocessMode)) {
     throw new Error(`Unsupported preprocess mode: ${preprocessMode}`);
+  }
+  const hybridVerifyModel = options.hybridVerifyModel;
+  if (hybridVerifyModel !== undefined && !ALLOWED_VERTEX_MODELS.includes(hybridVerifyModel)) {
+    throw new Error(`Unsupported hybrid verify model: ${hybridVerifyModel}`);
+  }
+  const hybridMergeRule = options.hybridMergeRule ?? 'a';
+  if (!ALLOWED_HYBRID_RULES.includes(hybridMergeRule)) {
+    throw new Error(`Unsupported hybrid merge rule: ${hybridMergeRule}`);
   }
   const videoRaw = options.videos?.[0] ?? options.video;
   const source = label(videoRaw, 4096);
@@ -402,6 +411,9 @@ function planVertexReview(skill, options) {
   if (options.clipsSpec) args.push('--clips-spec', inside(root, options.clipsSpec, 'file'));
   if (options.baseBundle) args.push('--base-bundle', inside(root, options.baseBundle, 'dir'));
   args.push('--preprocess-mode', preprocessMode);
+  if (hybridVerifyModel) {
+    args.push('--hybrid-verify-model', hybridVerifyModel, '--hybrid-merge-rule', hybridMergeRule);
+  }
   if (options.horizonCrop) args.push('--horizon-crop', label(options.horizonCrop, 60));
   if (options.matchVideo) args.push('--match-video', realpathSync(resolve(options.matchVideo)));
   if (options.auditConcurrency) args.push('--audit-concurrency', String(Math.max(1, Math.min(8, Number(options.auditConcurrency) || 4))));

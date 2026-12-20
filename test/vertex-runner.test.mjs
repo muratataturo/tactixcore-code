@@ -61,6 +61,35 @@ test('vertex runner requires --allow-vertex-media and project, and wires horizon
     assert.ok(plan.args.includes('--audit-concurrency'));
     assert.ok(plan.args.includes('4'));
     assert.match(plan.manifestSha256, /^[0-9a-f]{64}$/);
+
+    const hybridPlan = planAnalysis('soccer-ownteam', {
+      runner: 'vertex',
+      playground: dir,
+      team: 'fukuroi',
+      video: mp4,
+      allowVertexMedia: true,
+      vertexProject: 'proj-test',
+      model: 'gemini-helium',
+      hybridVerifyModel: 'gemini-4-neon',
+      hybridMergeRule: 'a',
+      env: {},
+    });
+    assert.ok(hybridPlan.args.includes('--hybrid-verify-model'));
+    assert.ok(hybridPlan.args.includes('gemini-4-neon'));
+    assert.ok(hybridPlan.args.includes('--hybrid-merge-rule'));
+    assert.ok(hybridPlan.args.includes('a'));
+    assert.throws(() => planAnalysis('soccer-ownteam', {
+      runner: 'vertex',
+      playground: dir,
+      team: 'fukuroi',
+      video: mp4,
+      allowVertexMedia: true,
+      vertexProject: 'proj-test',
+      model: 'gemini-helium',
+      hybridVerifyModel: 'gemini-4-neon',
+      hybridMergeRule: 'z',
+      env: {},
+    }), /hybrid merge rule/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

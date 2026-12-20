@@ -682,6 +682,29 @@ def merge_audited_clips(base_audits: list[dict[str, Any]], syn_audits: list[dict
     return merged
 
 
+def merge_hybrid_audits(
+    stage1_audits: list[dict[str, Any]],
+    stage2_audits: list[dict[str, Any]],
+    rule: str = "a",
+) -> list[dict[str, Any]]:
+    by_id = {str(r["clip_id"]): r for r in stage2_audits}
+    merged: list[dict[str, Any]] = []
+    for s1 in stage1_audits:
+        cid = str(s1["clip_id"])
+        if cid not in by_id:
+            merged.append(dict(s1))
+            continue
+        s2 = dict(by_id[cid])
+        if rule == "b" and s1.get("is_shot") and not s2.get("is_shot"):
+            s2["is_shot"] = True
+            s2["shot_team"] = s1.get("shot_team", "none")
+            s2["shot_outcome"] = s1.get("shot_outcome", "none")
+            s2["shot_confidence"] = "low"
+            s2["observation"] = f"[1次捕捉/2次非シュート保留] {s1.get('observation', '')} | verify: {s2.get('observation', '')}"
+        merged.append(s2)
+    return merged
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mode", choices=["own", "opponent"], required=True)
@@ -693,6 +716,8 @@ def main() -> int:
     ap.add_argument("--game-id", required=True)
     ap.add_argument("--input", required=True)
     ap.add_argument("--model", required=True)
+    ap.add_argument("--hybrid-verify-model", default=None)
+    ap.add_argument("--hybrid-merge-rule", choices=["a", "b"], default="a")
     ap.add_argument("--thinking-level", choices=["low", "medium", "high"], default="low")
     ap.add_argument("--preprocess-mode", choices=["horizon", "proxy"], default="horizon")
     ap.add_argument("--horizon-crop", default=None)
@@ -744,6 +769,34 @@ def main() -> int:
             opponent_kit=args.opponent_kit,
             concurrency=args.audit_concurrency,
         )
+        verify_metas: list[dict[str, Any]] = []
+        verify_summary: dict[str, Any] | None = None
+        stage1_usage = audit_summary["usage"]
+        stage2_usage: dict[str, int] = {"prompt_tokens": 0, "candidates_tokens": 0, "thoughts_tokens": 0, "total_tokens": 0}
+        synthesis_model = args.model
+        if args.hybrid_verify_model and args.hybrid_verify_model != args.model:
+            cand_ids = {
+                a["clip_id"] for a in base_audits
+                if a.get("is_shot") or a.get("is_goal") or a.get("restart_after") == "kickoff"
+            }
+            cand_clips = [c for c in clips if c["id"] in cand_ids]
+            if cand_clips:
+                s2_audits, verify_metas, verify_summary = run_horizon_audit(
+                    project=args.vertex_project,
+                    location=args.vertex_location,
+                    account=args.vertex_account,
+                    model=args.hybrid_verify_model,
+                    thinking_level=args.thinking_level,
+                    clips=cand_clips,
+                    team_name=args.team_name,
+                    own_kit=args.own_kit,
+                    opponent_name=args.opponent_name,
+                    opponent_kit=args.opponent_kit,
+                    concurrency=args.audit_concurrency,
+                )
+                base_audits = merge_hybrid_audits(base_audits, s2_audits, rule=args.hybrid_merge_rule)
+                stage2_usage = verify_summary["usage"]
+            synthesis_model = args.hybrid_verify_model
         audit_json_str = json.dumps(base_audits, ensure_ascii=False)
         if args.mode == "own":
             syn_prompt = (
@@ -768,20 +821,26 @@ def main() -> int:
             )
             schema = OPPONENT_SCHEMA
         client = build_client(args.vertex_project, args.vertex_location, args.vertex_account)
-        parsed, syn_meta = call_vertex_json(client, args.model, args.thinking_level, [types.Part.from_text(text=syn_prompt)], schema)
+        parsed, syn_meta = call_vertex_json(client, synthesis_model, args.thinking_level, [types.Part.from_text(text=syn_prompt)], schema)
         parsed["clip_audits"] = merge_audited_clips(base_audits, parsed.get("clip_audits", []))
-        total_usage = sum_usage([audit_summary["usage"], syn_meta["usage"]])
+        total_usage = sum_usage([stage1_usage, stage2_usage, syn_meta["usage"]])
+        verify_wall = float(verify_summary["batch_wall_sec"]) if verify_summary else 0.0
         vmeta = {
             "model_requested": args.model,
-            "model_version": syn_meta.get("model_version") or args.model,
+            "hybrid_verify_model": args.hybrid_verify_model,
+            "hybrid_merge_rule": args.hybrid_merge_rule if args.hybrid_verify_model else None,
+            "model_version": syn_meta.get("model_version") or synthesis_model,
             "thinking_level": args.thinking_level,
             "preprocess_mode": "horizon",
             "finish_reason": syn_meta.get("finish_reason"),
-            "wall_sec": round(audit_summary["batch_wall_sec"] + float(syn_meta["wall_sec"]), 2),
+            "wall_sec": round(audit_summary["batch_wall_sec"] + verify_wall + float(syn_meta["wall_sec"]), 2),
             "audit_latency": audit_summary,
+            "verify_latency": verify_summary,
+            "verify_metas": verify_metas,
             "synthesis_wall_sec": syn_meta.get("wall_sec"),
             "usage": total_usage,
-            "audit_usage": audit_summary["usage"],
+            "audit_usage": stage1_usage,
+            "verify_usage": stage2_usage if verify_summary else None,
             "synthesis_usage": syn_meta["usage"],
         }
     else:
@@ -839,7 +898,26 @@ def main() -> int:
                         dst.symlink_to(bb / sub)
             has_base_3d = True
 
-    cost_info = estimate_vertex_cost(vmeta.get("model_version") or args.model, vmeta.get("usage") or {})
+    if vmeta.get("hybrid_verify_model") and vmeta.get("verify_usage") is not None:
+        c_s1 = estimate_vertex_cost(args.model, vmeta.get("audit_usage") or {})
+        c_s2 = estimate_vertex_cost(vmeta["hybrid_verify_model"], sum_usage([vmeta.get("verify_usage") or {}, vmeta.get("synthesis_usage") or {}]))
+        if c_s1.get("estimated") and c_s2.get("estimated"):
+            tot_usd = round(c_s1["total_usd"] + c_s2["total_usd"], 6)
+            cost_info = {
+                "estimated": True,
+                "tier": "vertex_global_standard_list_price_2026_12_19_hybrid",
+                "usd_jpy_reference": c_s1["usd_jpy_reference"],
+                "stage1": c_s1,
+                "stage2_and_synthesis": c_s2,
+                "total_usd": tot_usd,
+                "total_jpy": round(tot_usd * c_s1["usd_jpy_reference"], 2),
+                "batch_50pct_jpy": round(tot_usd * 0.5 * c_s1["usd_jpy_reference"], 2),
+                "note": "Sum of Stage 1 and Stage 2/synthesis Vertex AI global list-price estimates; actual billing invoice may differ.",
+            }
+        else:
+            cost_info = estimate_vertex_cost(vmeta.get("model_version") or args.model, vmeta.get("usage") or {})
+    else:
+        cost_info = estimate_vertex_cost(vmeta.get("model_version") or args.model, vmeta.get("usage") or {})
 
     meta = {
         "mode": args.mode,
