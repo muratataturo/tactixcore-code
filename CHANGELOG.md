@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.120.0
+
+- **失敗した分析カードからの再試行・`--rerender-from` 途中再開に対応**:
+  - `src/analysis.mjs` / `src/ade/analysis.mjs` に `rerenderFrom` / `seededAnnosJson`（作業領域内に限定・シンボリックリンク拒否）と失敗時の `analysisRetry`（`engine/report_data.json` が存在する場合 `canRerender: true`）を追加。
+  - `src/ade/host.mjs` に `retryExecute`（`mode: 'rerender' | 'rerun'`）を追加。成功済み計画の再実行は引き続き禁止しつつ、失敗カードのみ明示確認付きで再レンダリング（**Vertex AI 再課金なし**）または再実行（`studio-cache` 動画再利用）が可能になりました。
+  - `src/ade/ui/timeline.mjs` の承認カードに、失敗時の **「途中から再レンダリング」** / **「再実行」** ボタンを追加（厳格 CSP・ストレージ規律を維持）。
+
 ## 0.119.1
 
 - **Vertex AI 動画分析レポートのバンドル済みテンプレートへのフォールバック修正**:

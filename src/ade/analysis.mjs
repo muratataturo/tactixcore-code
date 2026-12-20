@@ -1,5 +1,5 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { planAnalysis, executeAnalysis } from '../analysis.mjs';
 import { describePlan, digest } from '../analysis-plan.mjs';
 import { verifyReport } from '../reports.mjs';
@@ -27,7 +27,8 @@ const vertexThinking = ['low', 'medium', 'high'];
 
 function inputs(form) {
   const { skill, team, game, opponent, player, input, videos, bundle,
-    runner, model, thinkingLevel, allowVertexMedia, teamName, ownKit } = form ?? {};
+    runner, model, thinkingLevel, allowVertexMedia, teamName, ownKit,
+    rerenderFrom, seededAnnosJson } = form ?? {};
   ensure([...manifests, ...reviews].includes(skill));
   const spec = { skill, team: line(team, 80) };
   if (skill === 'soccer-opponent' || skill === reviews[1]) spec.opponent = line(opponent, 80);
@@ -49,6 +50,8 @@ function inputs(form) {
       spec.thinkingLevel = vertexThinking.includes(thinkingLevel) ? thinkingLevel : 'low';
       if (teamName) spec.teamName = line(teamName, 80);
       if (ownKit) spec.ownKit = line(ownKit, 120);
+      if (rerenderFrom) spec.rerenderFrom = line(rerenderFrom, 1024);
+      if (seededAnnosJson) spec.seededAnnosJson = line(seededAnnosJson, 1024);
     }
   }
   ensure(allowedText(JSON.stringify(spec)), 'PROTECTED', '入力に保護対象の文字列が含まれています。');
@@ -80,6 +83,8 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
           thinkingLevel: spec.thinkingLevel,
           teamName: spec.teamName,
           ownKit: spec.ownKit,
+          rerenderFrom: spec.rerenderFrom ? local(root, spec.rerenderFrom) : undefined,
+          seededAnnosJson: spec.seededAnnosJson ? local(root, spec.seededAnnosJson) : undefined,
           vertexProject,
           vertexLocation
         } : {})
@@ -101,10 +106,13 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
     signal.throwIfAborted();
     let run;
     let errDetail = '';
+    let loggedPath = '';
     const status = await executeAnalysis(plan, { env, signal, start, expectedPlanSha256: fields.plan_sha256,
       out: text => { run = JSON.parse(text); },
       err: text => {
         if (typeof text !== 'string') return;
+        const logMatch = /Log:\s+(.+?)\s*$/m.exec(text);
+        if (logMatch) loggedPath = logMatch[1].trim();
         const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
         for (let i = lines.length - 1; i >= 0; i--) {
           const lineText = lines[i];
@@ -118,10 +126,26 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
         }
       } });
     signal.throwIfAborted();
-    ensure(status === 0 && run?.plan_sha256 === fields.plan_sha256, 'ANALYSIS_FAILED',
-      errDetail
+    if (status !== 0 || run?.plan_sha256 !== fields.plan_sha256) {
+      const failure = new AdeError('ANALYSIS_FAILED', errDetail
         ? '分析が完了しませんでした（' + errDetail + '）。'
         : '分析が完了しませんでした。入力、エンジン、実行環境を確認してください。');
+      let canRerender = false;
+      let rerenderDir;
+      if (plan.runner === 'vertex' && loggedPath) {
+        try {
+          const engineDir = join(dirname(loggedPath), 'engine');
+          const reportData = join(engineDir, 'report_data.json');
+          if (existsSync(reportData)) {
+            const safeEngine = local(root, engineDir);
+            rerenderDir = relative(root, safeEngine);
+            canRerender = true;
+          }
+        } catch { /* ignore invalid log dir */ }
+      }
+      failure.analysisRetry = { canRerender, ...(rerenderDir ? { rerenderDir } : {}) };
+      throw failure;
+    }
     const verified = await verifyReport(run.directory, run.run_sha256);
     ensure(verified.run_id === plan.runId && verified.plan_sha256 === fields.plan_sha256, 'UNVERIFIED');
     return { ...verified, directory: relative(root, local(root, run.directory)), report: run.report, evidence: run.evidence };

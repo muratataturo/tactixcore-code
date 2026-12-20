@@ -128,3 +128,58 @@ test('planAnalysis prefers profile vertex-venv/bin/python and TACTIXCORE_VERTEX_
   });
   assert.equal(p2.python, customPython);
 });
+
+test('failed Vertex plan card can rerender from report_data.json or rerun, while succeeded plan stays locked', async t => {
+  const f = setup(t);
+  const env = makeVertexEnv(f.profile, f.env);
+  const fixture = studioFixture(f.profile, { media: Buffer.from('0123456789abcdef') });
+  let attempt = 0;
+  let lastArgs = [];
+  const fakeStart = async (plan) => {
+    attempt++;
+    lastArgs = plan.args;
+    mkdirSync(dirname(plan.artifact), { recursive: true });
+    if (attempt === 1) {
+      writeFileSync(join(dirname(plan.artifact), 'report_data.json'), JSON.stringify({ ok: true }));
+      writeFileSync(join(dirname(plan.artifact), 'initial_annotations.json'), JSON.stringify([]));
+      writeFileSync(plan.logPath, 'FileNotFoundError: missing template\n');
+      return 1;
+    }
+    writeFileSync(plan.artifact, '<!doctype html><title>rerendered</title>');
+    writeFileSync(plan.evidence, JSON.stringify({ ok: true, rerender: true }));
+    return 0;
+  };
+  const c = f.start({
+    env, key: fixtureKey, vertexProject: 'demo-vertex-proj',
+    fetchStudio: fixture.fetchStudio, analysisStart: fakeStart
+  });
+  const query = (action, params = {}) => c.dispatch('studio', { action, ...params });
+  const team = (await query('teams')).teams[0].key;
+  const game = (await query('games', { team })).games[0].key;
+  const inspected = await query('inspect', { team, games: [game] });
+  const video = inspected.rows[0].videos[0].playback;
+
+  const { id } = await c.dispatch('studioVideoPlan', { team, game, video, confirm: true });
+  const planMsg = (await c.read(id)).messages.find(m => m.plan);
+  const sha = planMsg.plan.fields.plan_sha256;
+
+  // Attempt 1 fails AFTER writing report_data.json -> exposes canRerender
+  await c.action('execute', { message: planMsg.id, sha }, id);
+  const afterFail = await c.idle(id);
+  const failedPlanMsg = afterFail.messages.find(m => m.id === planMsg.id);
+  assert.equal(failedPlanMsg.failed?.canRerender, true);
+  assert(failedPlanMsg.failed?.rerenderDir);
+
+  // Rerender succeeds with --rerender-from, --seeded-annos-json, and --no-auto-space-annos
+  await c.action('retryExecute', { message: planMsg.id, sha, mode: 'rerender' }, id);
+  const afterRerender = await c.idle(id);
+  assert.equal(afterRerender.messages.at(-1)?.report?.status, 'verified', afterRerender.messages.at(-1)?.text);
+  assert(lastArgs.includes('--rerender-from'));
+  assert(lastArgs.includes('--seeded-annos-json'));
+  assert(lastArgs.includes('--no-auto-space-annos'));
+  assert.equal(afterRerender.messages.find(m => m.id === planMsg.id).failed, undefined);
+
+  // Succeeded plan cannot be replayed via retryExecute or execute
+  await assert.rejects(c.action('retryExecute', { message: planMsg.id, sha, mode: 'rerun' }, id), { code: 'INVALID_PLAN' });
+  await assert.rejects(c.action('execute', { message: planMsg.id, sha }, id), { code: 'INVALID_PLAN' });
+});

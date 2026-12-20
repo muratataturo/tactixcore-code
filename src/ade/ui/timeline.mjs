@@ -19,6 +19,7 @@ function planDetails(ctx, m) {
     ['選手', f.player_id], ['入力', spec.input ?? spec.videos?.join('\n')], ['監査素材', spec.bundle],
     ['エンジン', f.coverage || 'ADK'], ['Code', f.code_version]];
   const ready = !ctx.info().offline && !m.started && !ctx.thread().running && !ctx.thread().archived;
+  const retryReady = !ctx.info().offline && Boolean(m.failed) && !ctx.thread().running && !ctx.thread().archived;
   const isStudioVideo = Boolean(m.plan.studioTarget);
   async function run() {
     const confirmed = await ask({ title: 'この計画を実行しますか？', detail: [
@@ -28,6 +29,22 @@ function planDetails(ctx, m) {
         : '信頼できる分析用の作業領域でのみ実行してください。Python が起動し、エンジンによっては外部への送信と費用が発生します。'),
       h('code', '', value)], submit: isStudioVideo ? '動画取得して実行' : '照合して実行' });
     if (confirmed) await ctx.action('execute', { message: m.id, sha: value });
+  }
+  async function rerender() {
+    const confirmed = await ask({ title: '途中から再レンダリングしますか？', detail: [
+      h('b', '', f.team_id + ' ／ ' + f.game_ids.join('、')),
+      h('p', '', 'すでに保存されている report_data.json と注釈データを使って HTML レポートと検証ファイルだけを再生成します（Vertex AI の再課金なし）。'),
+      h('code', '', value)], submit: '再レンダリング実行' });
+    if (confirmed) await ctx.action('retryExecute', { message: m.id, sha: value, mode: 'rerender' });
+  }
+  async function rerun() {
+    const confirmed = await ask({ title: 'この計画を再実行しますか？', detail: [
+      h('b', '', f.team_id + ' ／ ' + f.game_ids.join('、')),
+      h('p', '', isStudioVideo
+        ? '動画キャッシュ（studio-cache）は再利用されます。Vertex AI への送信と推論費用が再度発生します。'
+        : '信頼できる分析用の作業領域でのみ再実行してください。エンジンによっては外部への送信と費用が発生します。'),
+      h('code', '', value)], submit: '再実行する' });
+    if (confirmed) await ctx.action('retryExecute', { message: m.id, sha: value, mode: 'rerun' });
   }
   const dlNodes = [];
   for (let i = 0; i < fields.length; i++) {
@@ -40,7 +57,9 @@ function planDetails(ctx, m) {
     plan: isStudioVideo ? { skill: spec.skill, team: spec.team, game: spec.game, runner: spec.runner, model: spec.model, thinkingLevel: spec.thinkingLevel }
       : { ...spec, video: spec.videos?.join('\n') }
   })),
-    button(m.started ? '実行受付済み' : ctx.info().offline ? 'オフライン' : '分析を実行', 'play', run, 'btn primary', { disabled: !ready })));
+  retryReady && m.failed.canRerender && button('途中から再レンダリング', 'refresh', rerender, 'btn primary'),
+  retryReady && button('再実行', 'play', rerun, m.failed.canRerender ? 'btn' : 'btn primary'),
+  !m.failed && button(m.started ? '実行受付済み' : ctx.info().offline ? 'オフライン' : '分析を実行', 'play', run, 'btn primary', { disabled: !ready })));
 }
 
 function changedFilesCard(ctx, ids = [], changesById = null) {
