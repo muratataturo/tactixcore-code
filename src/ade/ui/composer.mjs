@@ -317,8 +317,12 @@ export function composer(ctx) {
     }
     clearMentionPopup();
     if (value.startsWith('/') && !value.includes(' ') && !value.includes('\n')) {
-      list.replaceChildren(...available.filter(([command]) => command.startsWith(value)).map(([command, desc, symbol]) =>
-        button(command + '　' + desc, symbol, () => fill(command), 'choice')));
+      const items = [];
+      for (let i = 0; i < available.length; i++) {
+        const [command, desc, symbol] = available[i];
+        if (command.startsWith(value)) items.push(button(command + '　' + desc, symbol, () => fill(command), 'choice'));
+      }
+      list.replaceChildren(...items);
       list.classList.add('command-list');
     } else {
       list.classList.remove('command-list');

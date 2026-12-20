@@ -65,9 +65,12 @@ export function changes(before, after) {
   // every byte of the proposed edit when the line algorithm hits its limit.
   const parts = diffLines(left, right, { timeout: 100, maxEditLength: 1500 })
     ?? [{ removed: true, value: left }, { added: true, value: right }];
-  return parts.filter(p => p.value.length).map(p => ({
-    kind: p.added ? 'add' : p.removed ? 'remove' : 'same', text: p.value
-  }));
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.value.length) out.push({ kind: p.added ? 'add' : p.removed ? 'remove' : 'same', text: p.value });
+  }
+  return out;
 }
 
 export function openWorkspace(directory, { envFile, profile, protectedPaths = [] } = {}) {
@@ -266,11 +269,16 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
       'BAD_COMMIT_MESSAGE', '1行の安全なコミットメッセージを入力してください。');
     const repo = status();
     ensure(repo && repo.files.length > 0, 'NO_CHANGES', 'コミット対象の変更がありません。');
-    const selected = stagedOnly
-      ? repo.files.filter(f => f.staged).map(f => f.path)
-      : Array.isArray(paths) && paths.length
-        ? paths.filter(p => repo.files.some(f => f.path === p))
-        : repo.files.map(f => f.path);
+    const selected = [];
+    if (stagedOnly) {
+      for (let i = 0; i < repo.files.length; i++) if (repo.files[i].staged) selected.push(repo.files[i].path);
+    } else if (Array.isArray(paths) && paths.length) {
+      const validPaths = new Set();
+      for (let i = 0; i < repo.files.length; i++) validPaths.add(repo.files[i].path);
+      for (let i = 0; i < paths.length; i++) if (validPaths.has(paths[i])) selected.push(paths[i]);
+    } else {
+      for (let i = 0; i < repo.files.length; i++) selected.push(repo.files[i].path);
+    }
     ensure(selected.length > 0, 'NO_CHANGES', stagedOnly ? 'ステージ済みのファイルがありません。' : '有効なコミット対象ファイルがありません。');
     // Refuse commits with unresolved conflict markers even when .gitattributes sets `-diff` (t3code #60591).
     for (const filePath of selected) {

@@ -763,7 +763,12 @@ function palette() {
     ...(info.agents?.length ? [['外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title), 'handoff external codex claude orca opencode', 0]] : []),
     [broadcast() ? '画面共有マスクを OFF' : '画面共有マスク（Broadcast Mode）を ON', broadcast() ? 'eyeOff' : 'eye', toggleBroadcast, 'broadcast mask share privacy', 0],
     ['設定', 'settings', settings, 'settings theme dark light sendkey', 1],
-    ...state.threads.map(t => [[t.title, t.studioTeam, t.studioGame].filter(Boolean).join('　'), t.archived ? 'archive' : 'thread', () => switchTo(t.id), '', 0])
+    ...state.threads.map(t => {
+      let label = t.title || '';
+      if (t.studioTeam) label = label ? label + '　' + t.studioTeam : t.studioTeam;
+      if (t.studioGame) label = label ? label + '　' + t.studioGame : t.studioGame;
+      return [label, t.archived ? 'archive' : 'thread', () => switchTo(t.id), '', 0];
+    })
   ];
   let selected = 0;
   function select(i) {
