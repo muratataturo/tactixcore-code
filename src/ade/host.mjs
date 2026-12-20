@@ -11,7 +11,8 @@ import { analysisService } from './analysis.mjs';
 import { ensure, messageFor, line } from './errors.mjs';
 import { example, matchData } from './match.mjs';
 import { localReply, matchAnswer, skillNames } from './local.mjs';
-import { models, thinkingLevels, THINKING_LEVEL_IDS } from './models.mjs';
+import { models, thinkingLevels, THINKING_LEVEL_IDS, isVertexModel, defaultAiModelId } from './models.mjs';
+import { detectVertexAuth, publicVertexStatus } from './vertex-auth.mjs';
 import { detectExternalAgents, handoffCommand } from './agents.mjs';
 import { pipelines } from './pipelines.mjs';
 import { normalizeSearchText, countLines } from './text.mjs';
@@ -107,6 +108,10 @@ export function createHost(options) {
   const main = openWorkspace(root, { envFile, profile });
   const field = realpathSync(playground);
   const offline = !!(demo || options.offline);
+  const getVertexAuth = () => detectVertexAuth(env, {
+    offline, projectOverride: options.vertexProject, locationOverride: options.vertexLocation
+  });
+  const isProviderAvailable = (vertex = getVertexAuth()) => !offline && (Boolean(key) || vertex.available);
   ensure([undefined, 'dev', 'off'].includes(options.studio));
   const testsEnabled = !offline && options.allowTests === true;
   const analysis = analysisService(field, env, { keyAvailable: !!key && !offline, offline, start: analysisStart });
@@ -338,7 +343,7 @@ export function createHost(options) {
             // Surface permanent queue refusals instead of dropping silently (hermes-agent #173349).
             try {
               const fresh = store.read(t.id);
-              if (['NO_KEY', 'OFFLINE'].includes(error?.code)) queues.delete(t.id);
+              if (['NO_KEY', 'NO_VERTEX_AUTH', 'OFFLINE'].includes(error?.code)) queues.delete(t.id);
               fresh.messages.push(message('system',
                 'キュー内の指示を実行できませんでした: ' + messageFor(error), { failed: true }));
               save(fresh);
@@ -435,7 +440,14 @@ export function createHost(options) {
       return {};
     }
     const work = workspace(t);
-    ensure(isLocal || (key && !offline), 'NO_KEY', 'Pi 用のキーを設定してください。ローカル操作はキーなしで使えます。');
+    const vertex = isVertexModel(provider);
+    const vertexAuth = vertex ? getVertexAuth() : null;
+    if (vertex) {
+      ensure(isLocal || (vertexAuth.available && !offline), 'NO_VERTEX_AUTH',
+        vertexAuth.reason || 'Vertex AI の認証を設定してください（gcloud auth application-default login）。');
+    } else {
+      ensure(isLocal || (key && !offline), 'NO_KEY', 'Pi 用のキーを設定してください。ローカル操作はキーなしで使えます。');
+    }
     const attachments = files.map(item => {
       const file = work.read(item.path);
       ensure(file.sha === item.sha, 'STALE_FILE', '添付ファイルが変更されました。もう一度選択してください。', 409);
@@ -449,7 +461,8 @@ export function createHost(options) {
     return running(t, isLocal ? 'ローカル処理' : provider.name, async context => {
       if (isLocal) return { ...localReply(text, { match: t.match, workspace: work, analysis, ...context }), via: 'local', parent: user.id };
       const { runPiTurn } = await import('./pi.mjs');
-      const result = await runPiTurn({ ...context, key, model: provider.model, stage: provider.stage,
+      const result = await runPiTurn({ ...context, key, model: provider.model, providerKind: provider.provider,
+        vertexAuth, env, stage: provider.stage,
         studioEnabled: studio.status().enabled, studioSummary: studioSha ? t.studio.summary : undefined,
         skill: input.skill, prompt: text, history, workspace: work, attachments, mode, thinkingLevel, threadId: t.id,
         agentDir: store.dir, fetchModel });
@@ -561,18 +574,30 @@ export function createHost(options) {
       const brief = studio.consume(input.ticket);
       const next = newThread('dev ・ ' + brief.games.length + '試合の分析');
       next.studio = brief;
-      if (key && !offline) next.model = 'auto';
+      const defaultModel = defaultAiModelId({ openRouterAvailable: !!key && !offline, vertex: publicVertexStatus(getVertexAuth()) });
+      if (defaultModel !== 'local') next.model = defaultModel;
       next.messages.push(message('assistant', brief.summary, { via: 'local', kind: 'studio', model: 'dev 集計' }));
       // Do not inherit --match data, demo shots, file permissions or Pi history.
       return { id: save(next).id };
     }
-    if (op === 'init') return {
-      ...snapshot(input.id ?? (match && !store.list().find(t => t.id === startingThread)?.archived ? startingThread : undefined), true),
-      version: pkg.version, project: basename(main.root), playground: basename(field),
-      studio: { ...studio.status(), landing: !offline && (options.studio === 'dev' || (!options.studio && !match)) },
-      demo, offline, testsEnabled, providerAvailable: !!key && !offline, models, thinkingLevels, skills: skillNames,
-      agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name), commandPresets
-    };
+    if (op === 'vertexStatus') {
+      const vertex = publicVertexStatus(getVertexAuth());
+      return { vertex, openRouterAvailable: !!key && !offline, providerAvailable: !offline && (Boolean(key) || vertex.available) };
+    }
+    if (op === 'init') {
+      const vertex = publicVertexStatus(getVertexAuth());
+      return {
+        ...snapshot(input.id ?? (match && !store.list().find(t => t.id === startingThread)?.archived ? startingThread : undefined), true),
+        version: pkg.version, project: basename(main.root), playground: basename(field),
+        studio: { ...studio.status(), landing: !offline && (options.studio === 'dev' || (!options.studio && !match)) },
+        demo, offline, testsEnabled,
+        openRouterAvailable: !!key && !offline,
+        vertex,
+        providerAvailable: isProviderAvailable(vertex),
+        models, thinkingLevels, skills: skillNames,
+        agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name), commandPresets
+      };
+    }
     if (op === 'state') {
       if (!input.git && Number.isSafeInteger(input.revision)) {
         const threads = store.list();

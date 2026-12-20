@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.114.0
+
+- **Vertex AI（Google Cloud）認証 & モデル選択対応**: ADE / Pi 1.10.0 ネイティブ `google-vertex` プロバイダー経由で、OpenRouter キーなしでも ADC（`gcloud auth application-default login` + `gcloud config set project`）・サービスアカウント・API キー認証により **Gemini 4 Carbon / Argon / Hydrogen・Gemini 3.8 Flash・Gemini 3.1 Pro Preview・Gemini 3.5 Flash** を選択できるようにしました。モデル選択ダイアログと設定画面で認証状態の表示・再確認ができ、送信先確認ダイアログとフッター案内も OpenRouter / Vertex AI で分離しています。`--vertex-project` / `--vertex-location` オプションも追加しました。
+
 ## 0.113.0
 
 - **Batch M（R101〜R108）**: 巨大 diff 表示の凍結/クラッシュを防ぐ `capDiffParts()` と省略バナー（`t3code#60737`）、`/compact` の `compact-boundary` 区切り表示（`pi#13381`）、`⌘K` で `"model"` 検索時にエージェント選択を先頭にしつつ推論レベルもヒットさせる改善と単一パス化（`pi#13398` / `orca#74680`）、`terminal.mjs` `finish()` の二重終了ガード（`orca#74675`）を実装しました。

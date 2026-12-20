@@ -40,6 +40,17 @@ const ctx = {
   open: (...args) => panel.open(...args),
   fill: value => compose.fill(value), attach: file => compose.attach(file), models: () => compose.modelDialog(),
   thinking: () => compose.thinkingDialog(),
+  refreshVertex: async () => {
+    const res = await query('vertexStatus');
+    info.vertex = res.vertex;
+    info.openRouterAvailable = res.openRouterAvailable;
+    info.providerAvailable = res.providerAvailable;
+    compose.render();
+    notify(res.vertex?.available
+      ? 'Vertex AI 認証を確認しました（' + (res.vertex.project || 'API key') + ' / ' + res.vertex.location + '）'
+      : (res.vertex?.reason || 'Vertex AI の認証を確認できませんでした。'), !res.vertex?.available);
+    return res;
+  },
   quote: (text, intent) => compose.quote(text, intent),
   cite: entry => compose.cite(entry),
   jumpToMessage: id => {
@@ -736,10 +747,21 @@ function settings() {
     info.studio.enabled ? choice('dev のチームを開く', 'Studio の認証でチーム・試合・注釈を読み取ります。', 'team', () => {
       $('dialog').close(); panel.open('studio');
     }) : h('p', 'muted', 'この起動モードでは Studio に接続しません。通常起動でチームを開けます。'),
-    h('h3', '', 'エージェント接続'),
-    h('p', 'muted', info.providerAvailable ? 'Pi を利用できます。送信時に使用するモデルと操作範囲を選択できます。'
-      : 'Pi を使う場合は、OpenRouter キーをプロジェクトの外に保存し、次のコマンドで起動してください。'),
-    !info.providerAvailable ? h('pre', 'raw', 'tactixcore-code ade --key-file PATH') : h('small', 'muted', '認証・残高の確認は送信時です。'),
+    h('h3', '', 'エージェント接続（OpenRouter）'),
+    h('p', 'muted', (info.openRouterAvailable ?? info.providerAvailable) ? 'Pi（OpenRouter）を利用できます。送信時に使用するモデルと操作範囲を選択できます。'
+      : 'OpenRouter を使う場合は、API キーをプロジェクトの外に保存し、次のコマンドで起動してください。'),
+    !(info.openRouterAvailable ?? info.providerAvailable) ? h('pre', 'raw', 'tactixcore-code ade --key-file PATH') : h('small', 'muted', '認証・残高の確認は送信時です。'),
+    h('h3', '', 'Vertex AI（Google Cloud）'),
+    info.vertex?.available
+      ? h('p', 'muted', '利用可能: ' + (info.vertex.project ? info.vertex.project + ' / ' : '') + info.vertex.location
+        + '（' + (info.vertex.method === 'api_key' ? 'API キー' : info.vertex.method === 'service_account' ? 'サービスアカウント' : 'ADC') + '）')
+      : h('div', '',
+        h('p', 'muted', info.vertex?.reason || 'Vertex AI の認証が未設定です。端末でログイン後に「認証状態を再確認」を押してください。'),
+        h('pre', 'raw', 'gcloud auth application-default login\ngcloud config set project <PROJECT_ID>')),
+    button('Vertex AI の認証状態を再確認', 'refresh', async () => {
+      await ctx.refreshVertex();
+      settings();
+    }, 'btn compact'),
     h('h3', '', '保存と権限'),
     state.rootPath ? button(state.rootPath, 'copy', () => copy(state.rootPath), 'choice') : h('p', 'muted', '専用ブランチを確認できません。'),
     h('p', 'muted', info.demo ? 'デモは一時フォルダを使います。サーバー終了時に変更やスレッドは破棄されます。'

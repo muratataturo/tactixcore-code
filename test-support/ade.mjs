@@ -22,7 +22,7 @@ export function setup(t) {
     return file;
   }
   function start(options = {}) {
-    const host = createHost({ root, profile, env: {}, ...options });
+    const host = createHost({ root, profile, env: { CLOUDSDK_CONFIG: join(base, 'no-gcloud') }, ...options });
     hosts.add(host);
     return client(host);
   }

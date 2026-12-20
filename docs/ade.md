@@ -197,6 +197,7 @@ Git は HEAD と作業ファイルを比較し、表示対象の先頭150件ま�
 | 混在テキスト表示（RTL/LTR/CJK） | チーム名・スレッドタイトル・検索結果の `.truncate` / `.sn-label b` に `unicode-bidi: plaintext` を適用し、混在文字列の語順崩れを防ぎます。 |
 | 端末 / チェック出力の `file:line` リンク | 端末・バックグラウンド出力・チャット内チェックカードに現れる安全なワークスペース相対パス（スペース入り引用パス `"my dir/a.mjs":42` や `codespell` 出力を含む）をクリックして対象ファイルの該当行へジャンプします。タブ幅は 4 で表示し、端末入力欄は `↑` / `↓` で実行履歴を辿れます。 |
 | Pi 推論レベル（`thinkingLevel`） | 入力欄の「推論」チップまたは `⌘/Ctrl+K` から `auto` / `off` / `minimal` / `low` / `medium` / `high` を選択でき、Pi 1.10.0 の `createAgentSession({ thinkingLevel })` 経由で OpenRouter の `reasoning.effort` へ転送されます。 |
+| Vertex AI（Google Cloud）モデル選択 | OpenRouter キーなしでも、端末で `gcloud auth application-default login` と `gcloud config set project <ID>`（または `GOOGLE_CLOUD_PROJECT` / `GOOGLE_APPLICATION_CREDENTIALS` / `GOOGLE_CLOUD_API_KEY`）を設定すれば、モデル選択ダイアログから **Gemini 4 Carbon / Argon / Hydrogen・Gemini 3.8 Flash・Gemini 3.1 Pro Preview・Gemini 3.5 Flash** を利用できます（`--vertex-project` / `--vertex-location` 指定可）。設定画面とモデル選択ダイアログから再確認でき、API キーや認証ファイルパスはブラウザに返しません。 |
 | 統合 / 並列差分切替・文字単位ハイライト | 差分ビュー上部の「統合 / 並列」ボタンまたは `⌘/Ctrl+K` で統一表示と 2 カラム並列表示を切り替えられ、対応する変更行は文字単位でハイライトされます（CJK 対応・巨大差分の省略表示ガード・部分承認・インラインレビューコメント対応、設定はブラウザに保存）。 |
 | SSE リアルタイム同期（`/api/events`） | `Authorization` ヘッダー付きストリーミング `fetch` で `/api/events` を購読し、非対応時・失敗時は `POST /api/watch` に自動フォールバックします（トークンは URL クエリに含めません）。 |
 | スクロール位置の維持 | 過去の回答を閲覧中にサイドバー開閉や新着更新が起きても、表示中のメッセージを基準にスクロール位置を維持します。 |

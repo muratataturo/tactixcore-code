@@ -9,7 +9,7 @@ import { AdeError, ensure } from './errors.mjs';
 
 const usage = [
   'tactixcore-code ade [--workspace DIR] [--playground DIR] [--match FILE]',
-  '                    [--studio dev|off]',
+  '                    [--studio dev|off] [--vertex-project ID] [--vertex-location LOC]',
   '                    [--key-file PATH | --offline] [--allow-tests] [--no-open] [--port PORT]',
   'tactixcore-code ade --demo [--no-open] [--port PORT]',
   '',
@@ -18,6 +18,7 @@ const usage = [
   'The default view is Strategy Navigator dev (read-only), or the pitch with --match.',
   '--studio dev opens the team browser even with --match. --studio off disables Studio.',
   '--offline disables provider calls, Studio and analysis engines.',
+  '--vertex-project / --vertex-location configure Vertex AI ADC models without OpenRouter keys.',
   '--allow-tests lets you confirm node --test, terminal commands and background processes for trusted projects. Commands run with your OS permissions.',
   '--demo uses a temporary workspace with synthetic shots; closing the host discards it.'
 ].join('\n');
@@ -26,11 +27,12 @@ export function parseAde(args) {
   const flag = { type: 'boolean' }, value = { type: 'string' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
     help: flag, demo: flag, offline: flag, 'allow-tests': flag, 'no-open': flag, 'key-file': value,
-    workspace: value, playground: value, port: value, match: value, studio: value
+    workspace: value, playground: value, port: value, match: value, studio: value,
+    'vertex-project': value, 'vertex-location': value
   } });
   ensure(tokens.length === Object.keys(values).length);
-  ensure(!values.demo || !['workspace', 'playground', 'key-file', 'match'].some(name => name in values));
-  ensure(!values.offline || !values['key-file']);
+  ensure(!values.demo || !['workspace', 'playground', 'key-file', 'match', 'vertex-project', 'vertex-location'].some(name => name in values));
+  ensure(!values.offline || !['key-file', 'vertex-project', 'vertex-location'].some(name => name in values));
   ensure([undefined, 'dev', 'off'].includes(values.studio));
   ensure(values.studio !== 'dev' || !(values.demo || values.offline));
   ensure(!values['allow-tests'] || !(values.offline || values.demo));
@@ -73,7 +75,8 @@ export async function runAde(args, { env, out, err, readKey }) {
     }
     instance = await startAde({ root, playground, profile, key, envFile, demo: !!temporary, demoEdit, offline,
       env, port: Number(values.port ?? 0), matchPath: values.match, allowTests: values['allow-tests'],
-      studio: values.studio, openStudioBrowser: launchBrowser });
+      studio: values.studio, vertexProject: values['vertex-project'], vertexLocation: values['vertex-location'],
+      openStudioBrowser: launchBrowser });
     out('TactixCore Code ADE  ' + instance.url);
     out('この起動用リンクは共有しないでください。終了は Ctrl+C。' +
       (temporary ? ' デモの変更は終了時に破棄されます。' : ''));
