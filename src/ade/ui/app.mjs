@@ -1,6 +1,6 @@
 import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy, storageGet, storageSet, storageRemove } from './render.mjs';
 import { icon } from './icons.mjs';
-import { normalizeSearchText, rankFuzzyMatch } from './text.mjs';
+import { normalizeSearchText, rankFuzzyMatch, parseSseChunks } from './text.mjs';
 import { timeline, activeRun } from './timeline.mjs';
 import { composer } from './composer.mjs';
 import { inspector } from './inspector.mjs';
@@ -133,28 +133,77 @@ async function refresh(id, git = false, end = false) {
   render(end);
 }
 
+async function handleCursor(nextCursor) {
+  if (!Number.isInteger(nextCursor) || nextCursor === state.cursor) return;
+  if (switching || pending) await new Promise(resolve => setTimeout(resolve, 100));
+  else {
+    await refresh(thread().id);
+    await new Promise(resolve => setTimeout(resolve, 85));
+  }
+}
+
+async function listenSse() {
+  const response = await fetch('/api/events', {
+    method: 'GET',
+    headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' }
+  });
+  if (response.status === 403) {
+    throw Object.assign(new Error('forbidden'), { status: 403 });
+  }
+  if (!response.ok || !response.body) {
+    throw Object.assign(new Error('sse_unavailable'), { status: response.status });
+  }
+  if (!online) {
+    online = true;
+    renderStatus();
+    notify('接続が戻りました');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const parsed = parseSseChunks(buf);
+      buf = parsed.rest;
+      for (const evt of parsed.events) {
+        await handleCursor(evt?.cursor);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
 async function listen() {
+  let useSse = typeof TextDecoder === 'function';
   while (true) {
     try {
+      if (useSse) {
+        await listenSse();
+        continue;
+      }
       const response = await api('watch', { cursor: state.cursor });
       if (!online) {
         online = true;
         renderStatus();
         notify('接続が戻りました');
       }
-      if (response.cursor !== state.cursor) {
-        if (switching || pending) await new Promise(resolve => setTimeout(resolve, 100));
-        else {
-          await refresh(thread().id);
-          await new Promise(resolve => setTimeout(resolve, 85));
-        }
-      }
+      await handleCursor(response.cursor);
     } catch (error) {
-      if (online) { online = false; renderStatus(); }
       if (error.status === 403) {
+        if (online) { online = false; renderStatus(); }
         notify('ADE を再起動した場合は新しいリンクから開いてください。', true);
         return;
       }
+      if (useSse && (error.message === 'sse_unavailable' || error.status === 404)) {
+        // Fall back to POST /api/watch if SSE endpoint is unavailable.
+        useSse = false;
+        continue;
+      }
+      if (online) { online = false; renderStatus(); }
       await new Promise(resolve => setTimeout(resolve, 2200));
     }
   }
