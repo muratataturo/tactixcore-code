@@ -110,7 +110,7 @@ test('Git fork takes the confirmed HEAD, keeps original edits separate, and fail
   const { git, thread } = await dispatch('init');
   const { head } = await dispatch('main');
   assert.equal(head, f.git('rev-parse', 'HEAD'));
-  assert.deepEqual(git.files, [{ code: 'M', path: 'notes.md' }]);
+  assert.deepEqual(git.files, [{ code: 'M', path: 'notes.md', staged: false, unstaged: true }]);
   const main = { id: thread.id, path: 'notes.md' };
   assert.deepEqual((await dispatch('gitDiff', main)).parts, changes('A\n', 'B\n'));
   await assert.rejects(dispatch('create', { isolated: true, head: '0'.repeat(40) }), { code: 'HEAD_CHANGED' });
