@@ -37,7 +37,12 @@ export function resumeCommand(session, settings) {
   }
   if (!settings.parallel) args.push('--no-parallel');
   // All values are validated before entering the session. Quote for the shell independently.
-  return args.map(arg => /^[a-zA-Z0-9_./:+-]+$/.test(arg) ? arg : "'" + arg.replaceAll("'", "'\\''") + "'").join(' ');
+  let cmd = '';
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    cmd += (i ? ' ' : '') + (/^[a-zA-Z0-9_./:+-]+$/.test(arg) ? arg : "'" + arg.replaceAll("'", "'\\''") + "'");
+  }
+  return cmd;
 }
 
 export function readSessionDiagnostics(profile, id) {

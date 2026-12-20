@@ -18,7 +18,9 @@ function fileTools({ workspace, mode, signal, progress, propose, seen, consumeSt
     const notes = consumeSteers?.() ?? [];
     if (!notes.length) return result(text);
     progress('途中修正を反映', notes.length + '件');
-    return result(text + '\n\n[User steering update during turn — adjust without restarting]:\n' + notes.map(n => '- ' + n).join('\n'));
+    let list = '';
+    for (let i = 0; i < notes.length; i++) list += (i ? '\n' : '') + '- ' + notes[i];
+    return result(text + '\n\n[User steering update during turn — adjust without restarting]:\n' + list);
   };
   const tools = [{
     name: 'workspace_list', label: 'ファイル一覧',

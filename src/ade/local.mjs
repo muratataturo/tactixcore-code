@@ -43,14 +43,25 @@ export function localReply(prompt, { match, workspace, analysis, progress }) {
   if (command === '/git' || command === '/status') {
     const git = workspace.status();
     progress('Git の状態を確認');
+    let body = '';
+    if (git) {
+      for (let i = 0; i < git.files.length; i++) {
+        const file = git.files[i];
+        body += (i ? '\n' : '') + '- ' + file.code + (file.staged ? ' [staged]' : '') + '　' + file.path;
+      }
+    }
     return { text: !git ? 'このフォルダは Git リポジトリのルートではありません。'
       : '**' + git.branch + '**　' + (git.head?.slice(0, 8) ?? '初回コミット前') + '\n\n' +
-      (git.files.map(file => '- ' + file.code + (file.staged ? ' [staged]' : '') + '　' + file.path).join('\n') || '表示対象の変更はありません。'), kind: 'git' };
+      (body || '表示対象の変更はありません。'), kind: 'git' };
   }
   if (command === '/files') {
     const entries = workspace.list(args.join(' '));
     progress('フォルダを確認', args.join(' ') || '.');
-    return { kind: 'files', text: entries.map(e => '- ' + e.path + (e.directory ? '/' : '')).join('\n') || 'ファイルがありません。' };
+    let body = '';
+    for (let i = 0; i < entries.length; i++) {
+      body += (i ? '\n' : '') + '- ' + entries[i].path + (entries[i].directory ? '/' : '');
+    }
+    return { kind: 'files', text: body || 'ファイルがありません。' };
   }
   if (command === '/match' || (match && !command.startsWith('/') && /xg|シュート|得点|前半|後半|チャンス/i.test(prompt))) {
     const half = command === '/match' ? Number(args[0] ?? 0) :

@@ -452,8 +452,12 @@ async function removeWorktreeDialog() {
     h('p', '', 'ブランチ: ', h('code', '', infoWt.branch)),
     dirtyTotal > 0 && h('div', 'callout',
       h('b', '', '未コミットの変更が ' + dirtyTotal + ' 件あります：'),
-      h('pre', 'raw', infoWt.dirty.slice(0, 10).map(d => d.code + ' ' + d.path).join('\n')
-        + (dirtyTotal > 10 ? '\n…ほか ' + (dirtyTotal - 10) + ' 件' : ''))),
+      h('pre', 'raw', (() => {
+        let out = '';
+        const cap = Math.min(10, infoWt.dirty.length);
+        for (let i = 0; i < cap; i++) out += (i ? '\n' : '') + infoWt.dirty[i].code + ' ' + infoWt.dirty[i].path;
+        return out + (dirtyTotal > 10 ? '\n…ほか ' + (dirtyTotal - 10) + ' 件' : '');
+      })())),
     ignoredTotal > 0 && h('div', 'callout',
       h('b', '', 'Git 管理外のローカルファイル（.env 等）が ' + ignoredTotal + ' 件削除されます：'),
       h('pre', 'raw', infoWt.ignored.slice(0, 10).join('\n')

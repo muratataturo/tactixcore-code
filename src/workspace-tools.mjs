@@ -12,7 +12,13 @@ export function workspaceTools(directory, envFile, privateDirectories = []) {
     ...tool, name,
     async execute(id, params, signal, update, context) {
       const path = check(params.path, { create: name === 'workspace_write' });
-      const content = params.content ?? params.edits?.map(edit => edit.newText).join('\n') ?? '';
+      let content = params.content;
+      if (content === undefined) {
+        if (params.edits?.length) {
+          content = '';
+          for (let i = 0; i < params.edits.length; i++) content += (i ? '\n' : '') + params.edits[i].newText;
+        } else content = '';
+      }
       if (Buffer.byteLength(content) > maxFileSize || credential.test(content)) {
         throw new Error('Content is too large or contains protected credentials.');
       }

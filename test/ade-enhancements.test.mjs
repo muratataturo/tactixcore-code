@@ -1032,3 +1032,15 @@ test('v0.110: Batch G-H regressions (codespell spaced link, tab-size 4, paused s
   assert.ok(composerSrc.includes('!ctx.online()'));
   assert.ok(timelineSrc.includes("'data-run-id'"));
 });
+
+test('v0.111: Batch I regressions (single-pass /files & formatCitationsBlock dedupe)', async t => {
+  const f = setup(t);
+  writeFileSync(join(f.root, 'one.txt'), '1');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  const filesReply = await c.send('/files', {}, thread.id);
+  assert.match(filesReply.text, /- one\.txt/);
+  const { readFileSync } = await import('node:fs');
+  const composerSrc = readFileSync(new URL('../src/ade/ui/composer.mjs', import.meta.url), 'utf8');
+  assert.ok(composerSrc.includes('function formatCitationsBlock('));
+});

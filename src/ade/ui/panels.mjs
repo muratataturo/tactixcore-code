@@ -564,7 +564,12 @@ export async function changesPanel(ctx, s, draw) {
           initial: 'feat: ' + thread.title.slice(0, 56),
           detail: [
             h('p', '', 'ブランチ: ', h('code', '', git.branch), '（対象 ' + targetFiles.length + ' 件）'),
-            h('pre', 'raw', targetFiles.slice(0, 12).map(f => f.code + ' ' + f.path).join('\n'))
+            h('pre', 'raw', (() => {
+              let out = '';
+              const cap = Math.min(12, targetFiles.length);
+              for (let i = 0; i < cap; i++) out += (i ? '\n' : '') + targetFiles[i].code + ' ' + targetFiles[i].path;
+              return out;
+            })())
           ],
           submit: 'コミットを作成'
         });
@@ -719,7 +724,11 @@ export async function analysisPanel(ctx, s, draw) {
         await ctx.action('plan', { spec });
         ctx.chat();
       } },
-      r.missing.length > 0 && h('div', 'callout', '不足している項目　' + r.missing.map(key => missing[key] || key).join('、')),
+      r.missing.length > 0 && h('div', 'callout', (() => {
+        let out = '不足している項目　';
+        for (let i = 0; i < r.missing.length; i++) out += (i ? '、' : '') + (missing[r.missing[i]] || r.missing[i]);
+        return out;
+      })()),
       inputs, h('button', { type: 'submit', class: 'btn primary', disabled: !!ctx.thread().running || ctx.thread().archived },
         icon('shield'), '実行計画を確認')));
     }),
