@@ -4,6 +4,22 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.108.0
+
+- **50周改善バッチ完了 & ドキュメント・ロックファイル同期**: `docs/ade.md` に `⌘/Ctrl+G` 指定行ジャンプ・ファイルタブ中クリック閉じる・`ja-JP` 数値表記を追記し、`package-lock.json` を `0.108.0` に同期しました。
+
+## 0.107.0
+
+- **Batch C（R21〜R30）**: `clampLineNumber()`、`⌘/Ctrl+G` 指定行ジャンプ（ダイアログ・`⌘K`）、`file-info` の `L<行>` バッジ、`render.mjs` `h()` 単一パス `appendChildren()`、端末履歴ドラフト解除、統合/並列差分スクロール比維持、Batch A〜C 回帰テストを追加しました。
+
+## 0.106.0
+
+- **Batch B（R11〜R20）**: `panels.mjs` / `composer.mjs` / `timeline.mjs` / `annotate.mjs` / `app.mjs` / `pr.mjs` / `match.mjs` / `local.mjs` / `workspace.mjs` の `filter().map()` や O(N×M) 走査を単一パス・`Set` 索引化しました。
+
+## 0.105.0
+
+- **Batch A（R1〜R10）**: ファイルタブ中クリック閉じる（`orca#74697`）・`data-path` 付与とアクティブタブ可視化（`hermes-agent#173320`）・`toLocaleString('ja-JP')` 明示（`t3code#60708`/`#60709`）・`⌘K` アーカイブ/復元（`pi#13394`）・`diffInlineLines` 高速パス・`src/analysis.mjs` 単一パス化を実装しました。
+
 ## 0.104.0
 
 - **ドキュメント整合・ロックファイル同期**: `docs/ade.md` に文字単位インライン差分ハイライト・Git 一括ステージ/解除・変更破棄・`/thinking` コマンド・`/git [staged]` を追記し、`package-lock.json` を `0.104.0` に同期しました。
