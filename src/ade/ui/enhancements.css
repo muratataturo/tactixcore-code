@@ -473,3 +473,23 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   border-top: 1px dashed var(--line);
   opacity: 0.9;
 }
+
+/* Clickable file:line links inside terminal/check output (t3code #60590) */
+.term-link {
+  display: inline;
+  padding: 0 2px;
+  margin: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.term-link:hover, .term-link:focus-visible {
+  background: var(--wash);
+  text-decoration-style: solid;
+}

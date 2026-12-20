@@ -202,3 +202,43 @@ export function countLines(text) {
   for (let idx = text.indexOf('\n'); idx !== -1; idx = text.indexOf('\n', idx + 1)) count++;
   return count + (text.charCodeAt(text.length - 1) === 10 ? 0 : 1);
 }
+
+// Parse safe workspace-relative file:line(:col) references in terminal/check output
+// for clickable jump-to-source links (t3code #60590/#60587/#60556/#60548).
+const TERMINAL_FILE_LINK_RE = /(^|[\s(['"`])((?:\.\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.[A-Za-z0-9]{1,10}):(\d{1,6})(?::(\d{1,5}))?(?=$|[\s)'"`,;:\]])/g;
+const SENSITIVE_LINK_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.ssh(?:\/|$)|id_rsa|id_ed25519|credentials(?:\.|$))|\.(?:pem|key|p12|pfx)$/i;
+const MAX_LINKIFY_BYTES = 128 * 1024;
+const MAX_FILE_LINKS = 200;
+
+export function parseTerminalFileLinks(text) {
+  if (typeof text !== 'string' || !text.length) return [];
+  if (!text.includes(':') || !text.includes('.')) return [{ type: 'text', text }];
+  const scanLimit = text.length > MAX_LINKIFY_BYTES ? MAX_LINKIFY_BYTES : text.length;
+  const hay = scanLimit === text.length ? text : text.slice(0, scanLimit);
+  const segments = [];
+  let lastIndex = 0;
+  let links = 0;
+  TERMINAL_FILE_LINK_RE.lastIndex = 0;
+  for (let m = TERMINAL_FILE_LINK_RE.exec(hay); m !== null && links < MAX_FILE_LINKS; m = TERMINAL_FILE_LINK_RE.exec(hay)) {
+    const prefix = m[1];
+    const rawPath = m[2];
+    const lineNum = Number(m[3]);
+    const colNum = m[4] ? Number(m[4]) : null;
+    if (!Number.isInteger(lineNum) || lineNum < 1) continue;
+    // Skip URLs (http://, https://, file://) and absolute/traversal/sensitive paths.
+    const start = m.index + prefix.length;
+    if (start >= 2 && hay[start - 1] === '/' && hay[start - 2] === '/') continue;
+    if (start >= 3 && hay.slice(Math.max(0, start - 8), start).includes('://')) continue;
+    const normalized = rawPath.startsWith('./') ? rawPath.slice(2) : rawPath;
+    if (!normalized || normalized.startsWith('/') || normalized.includes('..') || normalized.includes('\\')) continue;
+    if (SENSITIVE_LINK_RE.test(normalized)) continue;
+    if (start > lastIndex) segments.push({ type: 'text', text: text.slice(lastIndex, start) });
+    const token = rawPath + ':' + m[3] + (m[4] ? ':' + m[4] : '');
+    segments.push({ type: 'link', text: token, path: normalized, line: lineNum, col: colNum });
+    lastIndex = start + token.length;
+    links++;
+  }
+  if (!links) return [{ type: 'text', text }];
+  if (lastIndex < text.length) segments.push({ type: 'text', text: text.slice(lastIndex) });
+  return segments;
+}

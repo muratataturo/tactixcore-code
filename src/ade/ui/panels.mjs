@@ -32,6 +32,7 @@ export async function filesPanel(ctx, s, draw) {
       })) return;
       s.draft = undefined;
       s.file = await ctx.query('file', { path });
+      s.line = undefined;
       s.preview = true;
       draw();
     }
@@ -45,11 +46,13 @@ export async function filesPanel(ctx, s, draw) {
         s.draft = undefined;
         if (s.openFiles.length) {
           s.file = await ctx.query('file', { path: s.openFiles.at(-1) });
+          s.line = undefined;
           s.preview = true;
           draw();
           return;
         }
         s.file = null;
+        s.line = undefined;
         draw();
       } else draw(true);
     }
@@ -70,6 +73,7 @@ export async function filesPanel(ctx, s, draw) {
       })) return;
       s.draft = undefined;
       s.file = null;
+      s.line = undefined;
       draw();
     }
     const editable = s.draft !== undefined;
@@ -83,7 +87,7 @@ export async function filesPanel(ctx, s, draw) {
         !editable && button('編集', 'edit', () => { s.draft = file.text; draw(); }, 'btn compact', { disabled: !canChange })),
       h('div', 'file-info', file.path, h('span', 'push'), file.sha?.slice(0, 8) ?? '新規'),
       editable ? editor(s.draft, text => { s.draft = text; }, submit)
-        : canPreview && s.preview ? h('div', 'doc-scroll', markdown(file.text)) : source(file),
+        : canPreview && s.preview ? h('div', 'doc-scroll', markdown(file.text)) : source(file, s.line),
       h('div', 'bottom-bar',
         editable ? [button('キャンセル', null, async () => {
           if (s.draft !== file.text && !await ask({ title: '編集を取り消しますか？', detail: file.path, submit: '破棄する' })) return;
