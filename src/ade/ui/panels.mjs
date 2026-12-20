@@ -324,7 +324,11 @@ export async function changesPanel(ctx, s, draw) {
       const snippet = `${diff.path}:L${line} (${kind === 'add' ? '追加' : '削除'})\n${text.trim().slice(0, 600)}\nレビューコメント: ${comment}`;
       ctx.cite({ messageId: null, label: base(diff.path) + ':L' + line, text: snippet });
     } : null;
-    const changeIndices = diff.parts.map((p, idx) => (p.kind === 'add' || p.kind === 'remove' ? idx : -1)).filter(idx => idx >= 0);
+    const changeIndices = [];
+    for (let idx = 0; idx < diff.parts.length; idx++) {
+      const k = diff.parts[idx].kind;
+      if (k === 'add' || k === 'remove') changeIndices.push(idx);
+    }
     const canPartial = diff.status === 'pending' && changeIndices.length > 1;
     const selectedSet = canPartial ? new Set(changeIndices) : null;
     let partialBtn;
@@ -360,9 +364,8 @@ export async function changesPanel(ctx, s, draw) {
         tool('パスをコピー', 'copy', () => copy(diff.path))),
       h('div', 'file-info', h('span', 'truncate', diff.path), h('span', 'push'), controls,
         s.change ? terms[diff.status] : 'HEAD → 作業ファイル'), lines,
-      h('div', 'bottom-bar', button('差分を引用', 'thread', () => ctx.quote(diff.path + '\n' + diff.parts
-        .filter(part => part.kind !== 'same').map(part => part.text.replace(/^/gm, part.kind === 'add' ? '+ ' : '- ')).join('\n'),
-      'この差分の影響と、追加すべきテストを検討してください。'), 'text-btn', { disabled: thread.archived }),
+      h('div', 'bottom-bar', button('差分を引用', 'thread', () => { const excerpt = []; for (let i = 0; i < diff.parts.length; i++) { const part = diff.parts[i]; if (part.kind !== 'same') excerpt.push(part.text.replace(/^/gm, part.kind === 'add' ? '+ ' : '- ')); } return ctx.quote(diff.path + '\n' + excerpt.join('\n'),
+      'この差分の影響と、追加すべきテストを検討してください。'); }, 'text-btn', { disabled: thread.archived }),
         h('span', 'push'),
         diff.status === 'pending' && [button('却下', 'close', () => decide('reject'), 'btn', { disabled }), partialBtn],
         diff.status === 'applied' && !diff.created && button('反映を戻す', 'restore', () => decide('undo'), 'btn', { disabled })));
