@@ -75,7 +75,18 @@ def render_official_player_html(
     audits = data.get("clip_audits") or []
     audit_by = {a.get("clip_id"): a for a in audits if isinstance(a, dict)}
 
-    # Build CLIPS array (exact reference_builder.py schema)
+    # Build CLIPS array (exact reference_builder.py schema incl. data-cf filter keys!)
+    def _classify_player_clip(audit_row: dict[str, Any]) -> tuple[str, str, str]:
+        pol = audit_row.get("polarity")
+        txt = f"{audit_row.get('phase','')} {audit_row.get('title','')} {audit_row.get('observation','')}"
+        if pol != "strength":
+            return ("decision", "改善優先", "bad")
+        if any(k in txt for k in ("守備", "奪取", "プレス", "インターセプト", "ブロック", "1対1対応", "並走", "寄せ")):
+            return ("defense", "1v1守備", "good")
+        if any(k in txt for k in ("連動", "展開", "サポート", "パス", "ワンツー", "スイッチ", "経由")):
+            return ("linkage", "連動", "good")
+        return ("attack", "攻撃・前進", "good")
+
     clips_js: list[dict[str, Any]] = []
     label_map: dict[str, str] = {}
     for c in clips:
@@ -84,7 +95,7 @@ def render_official_player_html(
         mmss = c.get("mmss") or "00:00"
         title = _jp_clip_label(cid, mmss, a.get("title") or a.get("phase") or c.get("label") or "")
         label_map[cid] = title
-        is_str = a.get("polarity") == "strength"
+        cat_key, tag_lbl, tone_key = _classify_player_clip(a)
         proof_rel = f"proofs/{cid}_proof.jpg"
         has_proof = bool(run_dir and (run_dir / proof_rel).is_file())
         clips_js.append({
@@ -92,9 +103,9 @@ def render_official_player_html(
             "short": title[:26],
             "clock": mmss,
             "half": a.get("phase") or "試合プレー",
-            "cat": "strength" if is_str else "issue",
-            "tag": "強み" if is_str else "改善優先",
-            "tone": "good" if is_str else "bad",
+            "cat": cat_key,
+            "tag": tag_lbl,
+            "tone": tone_key,
             "screen_pos": f"{player_name}（{a.get('phase') or '確認場面'}）",
             "touch_sec": f"{float(c.get('touch_offset') or 4.5):.0f}秒",
             "touch_offset": float(c.get("touch_offset") or 4.5),
@@ -244,6 +255,7 @@ def render_official_coach_html(
     initial_annotations: list[dict[str, Any]] | None = None,
     has_base_3d: bool = False,
     cost_info: dict[str, Any] | None = None,
+    run_dir: Path | None = None,
 ) -> str:
     """Populate the live 8-tab coach-training-review template with 100% Vertex AI JSON."""
     tpl_path = playground_root / ".agents" / "skills" / "coach-training-review" / "scripts" / "build_training_report.py"
@@ -347,11 +359,32 @@ def render_official_coach_html(
             "issue": blk.get("criteria") or "", "window": f"w{i+1}",
         })
 
-    scenes_3d_js = [{
-        "id": c["id"], "clock": c["clock"], "players": c["players"],
-        "phase": "attacking", "title": c["title"],
-        "note": (c["events"][0]["coaching_note"] if c["events"] else ""),
-    } for c in clips_js[:6]]
+    # STRICT 3D INTEGRITY: only include SCENES_3D IDs that actually have training_3d/data/<id>.json on disk!
+    clips_by_id = {c["id"]: c for c in clips_js}
+    scenes_3d_js: list[dict[str, Any]] = []
+    t3d_data_dir = (run_dir / "training_3d" / "data") if run_dir else None
+    if t3d_data_dir and t3d_data_dir.is_dir():
+        for jf in sorted(t3d_data_dir.glob("*.json")):
+            sid = jf.stem
+            try:
+                sdoc = json.loads(jf.read_text(encoding="utf-8"))
+            except Exception:
+                sdoc = {}
+            mc = clips_by_id.get(sid)
+            scenes_3d_js.append({
+                "id": sid,
+                "clock": sdoc.get("clock") or (mc["clock"] if mc else "00:00"),
+                "players": sdoc.get("players") or (mc["players"] if mc else []),
+                "phase": sdoc.get("phase") or "attacking",
+                "title": sdoc.get("title") or (mc["title"] if mc else f"トレーニング3D場面 ({sid})"),
+                "note": sdoc.get("note") or (mc["events"][0]["coaching_note"] if (mc and mc["events"]) else ""),
+            })
+    elif not run_dir:
+        scenes_3d_js = [{
+            "id": c["id"], "clock": c["clock"], "players": c["players"],
+            "phase": "attacking", "title": c["title"],
+            "note": (c["events"][0]["coaching_note"] if c["events"] else ""),
+        } for c in clips_js[:6]]
 
     annos = initial_annotations or []
     out = tpl
@@ -364,6 +397,8 @@ def render_official_coach_html(
     out = out.replace(">10名<", f">{len(players_js)}名<")
     out = out.replace("（89本）", f"（{len(clips_js)}本）")
     out = out.replace("89本", f"{len(clips_js)}本")
+    if 'rel="icon"' not in out:
+        out = out.replace("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<link rel=\"icon\" href=\"data:,\">", 1)
     out = out.replace("__PLAYERS__", json.dumps(players_js, ensure_ascii=False))
     out = out.replace("__CLIPS__", json.dumps(clips_js, ensure_ascii=False))
     out = out.replace("__CLIP_COUNT__", str(len(clips_js)))

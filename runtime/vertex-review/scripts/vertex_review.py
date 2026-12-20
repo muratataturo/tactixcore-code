@@ -1402,7 +1402,7 @@ def main() -> int:
             html_out = render_player_html(parsed, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
     else:
         if (playground_root / ".agents/skills/coach-training-review/scripts/build_training_report.py").is_file():
-            html_out = render_official_coach_html(playground_root, parsed, clips, meta, roster_players=roster_players, initial_annotations=seeded_annos, has_base_3d=has_base_3d, cost_info=cost_info)
+            html_out = render_official_coach_html(playground_root, parsed, clips, meta, roster_players=roster_players, initial_annotations=seeded_annos, has_base_3d=has_base_3d, cost_info=cost_info, run_dir=run_dir)
         else:
             html_out = render_coach_html(parsed, clips, meta, spatial_links=spatial_links, roster_players=roster_players, cost_info=cost_info)
     index_path = run_dir / "index.html"
