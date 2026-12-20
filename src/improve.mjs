@@ -125,7 +125,9 @@ export function runImproveCommand(args, { env, out, err }) {
     const parsed = parseArgs({ args, allowPositionals: true, tokens: true,
       options: { playground: { type: 'string' }, observations: { type: 'string' }, candidate: { type: 'string' } } });
     ({ values, positionals } = parsed);
-    if (parsed.tokens.filter(token => token.kind === 'option').length !== Object.keys(values).length) throw new Error();
+    let optCount = 0;
+    for (let i = 0; i < parsed.tokens.length; i++) if (parsed.tokens[i].kind === 'option') optCount++;
+    if (optCount !== Object.keys(values).length) throw new Error();
   } catch { err(usage); return 2; }
   const [action] = positionals;
   if (positionals.length !== 1 || !['status', 'scan', 'export'].includes(action)
