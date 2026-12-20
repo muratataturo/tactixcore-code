@@ -912,3 +912,24 @@ test('v0.98: permanent refusal in queued turn posts visible failure message inst
   assert.ok(done.messages.some(m => m.failed && m.text.includes('キュー内の指示を実行できませんでした')));
   assert.equal(done.queue.length, 0);
 });
+
+test('v0.101: diffInlineLines highlights changed spans in EN/CJK and skips mismatched/oversized chunks', async () => {
+  const { diffInlineLines } = await import('../src/ade/ui/text.mjs');
+  const en = diffInlineLines('const count = 1;\n', 'const count = 2;\n');
+  assert.ok(en);
+  assert.deepEqual(en.left[0], [
+    { text: 'const count = ', changed: false },
+    { text: '1', changed: true },
+    { text: ';', changed: false }
+  ]);
+  assert.deepEqual(en.right[0], [
+    { text: 'const count = ', changed: false },
+    { text: '2', changed: true },
+    { text: ';', changed: false }
+  ]);
+  const ja = diffInlineLines('シュート数は5本です\n', 'シュート数は7本です\n');
+  assert.equal(ja.left[0].find(s => s.changed).text, '5');
+  assert.equal(ja.right[0].find(s => s.changed).text, '7');
+  assert.equal(diffInlineLines('a\n', 'a\nb\n'), null);
+  assert.equal(diffInlineLines('x'.repeat(4001), 'y'.repeat(4001)), null);
+});

@@ -1,7 +1,7 @@
 import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError, storageGet, storageSet } from './render.mjs';
 import { icon } from './icons.mjs';
 import { editor, source, selection } from './source.mjs';
-import { countLines, buildDiffRows } from './text.mjs';
+import { countLines, buildDiffRows, diffInlineLines } from './text.mjs';
 
 const base = path => path.split('/').at(-1);
 const parent = path => path.split('/').slice(0, -1).join('/');
@@ -126,6 +126,7 @@ export async function filesPanel(ctx, s, draw) {
         if (file.directory) return navigate(file.path);
         const result = await ctx.query('file', { path: file.path });
         s.file = result;
+        s.line = undefined;
         s.preview = true;
         draw();
       } }, icon(file.directory ? 'folder' : /\.(mjs|jsx?|tsx?|py|css|html|json)$/i.test(file.path) ? 'code' : 'file'),
@@ -184,6 +185,20 @@ function lineNumbers(start, count) {
   return out;
 }
 
+function renderDiffBody(text, lineSegs, trailingNewline, markClass) {
+  if (!lineSegs) return text;
+  const out = [];
+  for (let i = 0; i < lineSegs.length; i++) {
+    const segs = lineSegs[i];
+    for (let j = 0; j < segs.length; j++) {
+      const seg = segs[j];
+      out.push(seg.changed ? h('mark', markClass, seg.text) : seg.text);
+    }
+    if (i < lineSegs.length - 1 || trailingNewline) out.push('\n');
+  }
+  return out;
+}
+
 function diffView(parts, onReview, hunkSelection, layout = 'unified') {
   const split = layout === 'split';
   const lines = h('div', split ? 'diff-scroll diff-split' : 'diff-scroll');
@@ -206,14 +221,15 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
   if (split) {
     const rows = buildDiffRows(parts);
     let prevWasSame = true;
-    const renderSide = (side, kind) => {
+    const renderSide = (side, kind, inlineSegs, trailingNewline) => {
       if (!side) return h('div', 'split-cell empty-cell');
       const isSame = kind === 'same';
       const prefix = kind === 'add' ? '+' : kind === 'remove' ? '−' : ' ';
+      const markClass = kind === 'add' ? 'diff-word-add' : 'diff-word-del';
       return h('div', 'split-cell ' + kind,
         h('pre', 'numbers', lineNumbers(side.line, side.count)),
         h('pre', 'signs', (prefix + '\n').repeat(side.count)),
-        h('pre', 'split-text', side.text),
+        h('pre', 'split-text', renderDiffBody(side.text, inlineSegs, trailingNewline, markClass)),
         !isSame && makeCheckbox(side.partIndex, kind, side.line),
         !isSame && makeReviewBtn(kind, side.line, side.text),
         !side.text.endsWith('\n') && h('small', '', '末尾に改行なし'));
@@ -225,9 +241,10 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
       const isSame = row.kind === 'same';
       const leftKind = isSame ? 'same' : 'remove';
       const rightKind = isSame ? 'same' : 'add';
+      const inline = row.kind === 'change' ? diffInlineLines(row.left.text, row.right.text) : null;
       const rowEl = h('div', 'split-row ' + row.kind,
-        renderSide(row.left, leftKind),
-        renderSide(row.right, rightKind));
+        renderSide(row.left, leftKind, inline?.left ?? null, inline?.trailingNewlineOld ?? false),
+        renderSide(row.right, rightKind, inline?.right ?? null, inline?.trailingNewlineNew ?? false));
       lines.append(rowEl);
       if (!isSame && prevWasSame) edits.push(rowEl);
       prevWasSame = isSame;
@@ -235,6 +252,17 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
   } else {
     let old = 1, next = 1;
     let prevWasSame = true;
+    const inlineByPart = new Map();
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (parts[i].kind === 'remove' && parts[i + 1].kind === 'add') {
+        const inline = diffInlineLines(parts[i].text, parts[i + 1].text);
+        if (inline) {
+          inlineByPart.set(i, { segs: inline.left, nl: inline.trailingNewlineOld, cls: 'diff-word-del' });
+          inlineByPart.set(i + 1, { segs: inline.right, nl: inline.trailingNewlineNew, cls: 'diff-word-add' });
+        }
+        i++;
+      }
+    }
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const n = countLines(part.text);
@@ -244,9 +272,11 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
       if (add) added += n;
       if (remove) removed += n;
       const prefix = add ? '+' : remove ? '−' : ' ';
+      const inline = inlineByPart.get(i);
       const chunkEl = h('div', 'chunk ' + part.kind,
         h('pre', 'numbers', add ? '' : lineNumbers(old, n)), h('pre', 'numbers', remove ? '' : lineNumbers(next, n)),
-        h('pre', 'signs', (prefix + '\n').repeat(n)), h('pre', '', part.text),
+        h('pre', 'signs', (prefix + '\n').repeat(n)),
+        h('pre', '', inline ? renderDiffBody(part.text, inline.segs, inline.nl, inline.cls) : part.text),
         !isSame && makeCheckbox(i, part.kind, startLine),
         !isSame && makeReviewBtn(part.kind, startLine, part.text),
         !part.text.endsWith('\n') && h('small', '', '末尾に改行なし'));

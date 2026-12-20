@@ -528,3 +528,14 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 .git-file-row { display: flex; align-items: center; gap: 4px; }
 .git-file-row .file-item { flex: 1 1 auto; min-width: 0; }
 .git-stage-btn { flex-shrink: 0; white-space: nowrap; }
+
+/* Inline character-level highlights on paired diff lines */
+.diff-word-add, .diff-word-del {
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.diff-word-add { background: rgba(20, 140, 96, 0.24); }
+.diff-word-del { background: rgba(205, 58, 58, 0.22); }
+:root[data-theme="dark"] .diff-word-add { background: rgba(74, 222, 160, 0.26); }
+:root[data-theme="dark"] .diff-word-del { background: rgba(255, 110, 110, 0.28); }
