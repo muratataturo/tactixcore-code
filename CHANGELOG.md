@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.116.0
+
+- **最新 Vertex AI チャットモデル 12 種を ADE / CLI `/model` に全公開**: `@earendil-works/pi-ai` 1.10.0 カタログに含まれていた `gemini-4-neon`・`gemini-3.7-flash`・`gemini-3.6-flash`・`gemini-3.5-flash-lite`・`gemini-3.1-flash-lite` と、カタログ未収録の新モデル `gemini-helium`（`EXTRA_VERTEX_MODELS`、料金未検証のため `cost: 0`）を追加しました。
+
 ## 0.115.0
 
 - **CLI 対話モード（`tactixcore-code`）の `/model` で Vertex AI モデルを選択可能に**: `src/interactive.mjs` と `src/cli.mjs` が `registerVertexProvider()` で 6 つの Vertex AI モデル（`gemini-4-carbon` / `gemini-4-argon` / `gemini-4-hydrogen` / `gemini-3.8-flash` / `gemini-3.1-pro-preview` / `gemini-3.5-flash`）を Pi の `ModelRuntime` に登録するようにしました。OpenRouter キーなしでも ADC 認証（`quota_project_id` 優先）だけで起動でき、`/model` スラッシュコマンドで切替・`--model` / `--vertex-project` / `--vertex-location` 指定が可能です。

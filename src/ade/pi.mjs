@@ -65,11 +65,25 @@ function fileTools({ workspace, mode, signal, progress, propose, seen, consumeSt
   return tools;
 }
 
+// Models newer than @earendil-works/pi-ai 1.10.0's generated google-vertex.json catalog.
+const EXTRA_VERTEX_MODELS = {
+  'gemini-helium': {
+    ...GOOGLE_VERTEX_MODELS['gemini-4-hydrogen'],
+    id: 'gemini-helium',
+    name: 'Gemini Helium',
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  }
+};
+
+export function resolveVertexModel(id) {
+  return GOOGLE_VERTEX_MODELS[id] ?? EXTRA_VERTEX_MODELS[id] ?? null;
+}
+
 export function registerVertexProvider(modelRuntime, stream, maxTokens = 8192, modelIds = VERTEX_MODEL_IDS) {
   const registered = [];
   for (let i = 0; i < modelIds.length; i++) {
     const id = modelIds[i];
-    const base = GOOGLE_VERTEX_MODELS[id];
+    const base = resolveVertexModel(id);
     if (base) registered.push({ ...base, maxTokens: Math.min(base.maxTokens ?? maxTokens, maxTokens) });
   }
   ensure(registered.length > 0, 'BAD_MODEL', '選択した Vertex AI モデルを利用できません。');
@@ -82,7 +96,7 @@ export function registerVertexProvider(modelRuntime, stream, maxTokens = 8192, m
 }
 
 export async function createVertexRuntime(modelId, stream, maxTokens = 8192) {
-  const base = GOOGLE_VERTEX_MODELS[modelId];
+  const base = resolveVertexModel(modelId);
   ensure(base, 'BAD_MODEL', '選択した Vertex AI モデルを利用できません。');
   const modelRuntime = await ModelRuntime.create({
     credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
