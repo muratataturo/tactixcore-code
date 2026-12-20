@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.120.1
+
+- **3D 再構成なしレポート表示時の `TypeError` 修正**: `runtime/own-team-match-review/templates/comprehensive_reference.html` で `REP3D_SCENES` が空配列（Vertex AI 単体実行など）のときに `REP3D_SCENES[0].id` を直接参照してスクリプト全体が停止していた問題を修正。空配列時は安全にスキップして案内を表示します。
+
 ## 0.120.0
 
 - **失敗した分析カードからの再試行・`--rerender-from` 途中再開に対応**:

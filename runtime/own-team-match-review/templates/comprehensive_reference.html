@@ -2930,11 +2930,12 @@ const rep3dActiveMeta = document.getElementById('rep3d-active-meta');
 const rep3dGuideText = document.getElementById('rep3d-guide-text');
 const nav3dFull = document.getElementById('nav-3d-full');
 const navLabFull = document.getElementById('nav-lab-full');
-let activeRep3dId = REP3D_SCENES[0].id;
+let activeRep3dId = REP3D_SCENES[0]?.id ?? '';
 let activeRepMode = '3d';
 
 function selectRep3dScene(sceneId, shouldScroll = false, forceMode = null) {
   const s = REP3D_SCENES.find(x => x.id === sceneId) || REP3D_SCENES[0];
+  if (!s) return;
   activeRep3dId = s.id;
   if (forceMode) activeRepMode = forceMode;
   const viewerUrl = `./blender_3d/reconstruction/viewer/index.html?clip=${encodeURIComponent(s.id)}`;
@@ -2960,7 +2961,7 @@ function selectRep3dScene(sceneId, shouldScroll = false, forceMode = null) {
   if (shouldScroll) document.getElementById('representative-3d')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-document.querySelectorAll('.rep3d-mode-btn').forEach(b => b.addEventListener('click', () => selectRep3dScene(activeRep3dId, false, b.dataset.repMode)));
+document.querySelectorAll('.rep3d-mode-btn').forEach(b => b.addEventListener('click', () => { if (activeRep3dId) selectRep3dScene(activeRep3dId, false, b.dataset.repMode); }));
 REP3D_SCENES.forEach(s => {
   const tab = document.createElement('button');
   tab.type = 'button'; tab.className = `rep3d-tab ${s.isDef ? 'is-def' : ''}`; tab.dataset.scene = s.id; tab.textContent = s.shortLabel;
@@ -2983,7 +2984,12 @@ REP3D_SCENES.forEach(s => {
 });
 rep3dCardsEl.addEventListener('click', e => { const t = e.target.closest('[data-open-scene]'); if (t) selectRep3dScene(t.dataset.openScene, true, t.dataset.openMode); });
 document.querySelectorAll('[data-rep3d-scene]').forEach(b => b.addEventListener('click', () => { switchReportTab('3d'); selectRep3dScene(b.dataset.rep3dScene, false, '3d'); }));
-selectRep3dScene(REP3D_SCENES[0].id, false, '3d');
+if (REP3D_SCENES.length) {
+  selectRep3dScene(REP3D_SCENES[0].id, false, '3d');
+} else {
+  if (rep3dActiveMeta) rep3dActiveMeta.textContent = '3D再構成データはありません（動画・戦術分析・ショットマップ等はそのまま閲覧できます）。';
+  if (rep3dCardsEl) rep3dCardsEl.innerHTML = '<p class="empty-note">3D再構成データはこの実行に含まれていません。</p>';
+}
 
 /* 2D Shot Map & Audit Log */
 (function initShotMap() {
