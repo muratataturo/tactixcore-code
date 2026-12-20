@@ -813,3 +813,23 @@ test('v0.91: parseTerminalFileLinks extracts safe workspace file:line links only
   assert.equal(segs.map(s => s.text).join(''), out);
   assert.deepEqual(parseTerminalFileLinks('plain text without colons'), [{ type: 'text', text: 'plain text without colons' }]);
 });
+
+test('v0.93: buildDiffRows pairs adjacent remove+add chunks for side-by-side diff', async () => {
+  const { buildDiffRows } = await import('../src/ade/ui/text.mjs');
+  const rows = buildDiffRows([
+    { kind: 'same', text: 'a\n' },
+    { kind: 'remove', text: 'old\n' },
+    { kind: 'add', text: 'new1\nnew2\n' },
+    { kind: 'same', text: 'z\n' }
+  ]);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].kind, 'same');
+  assert.equal(rows[1].kind, 'change');
+  assert.equal(rows[1].left.line, 2);
+  assert.equal(rows[1].left.partIndex, 1);
+  assert.equal(rows[1].right.line, 2);
+  assert.equal(rows[1].right.partIndex, 2);
+  assert.equal(rows[2].kind, 'same');
+  assert.equal(rows[2].left.line, 3);
+  assert.equal(rows[2].right.line, 4);
+});

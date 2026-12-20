@@ -1,7 +1,7 @@
-import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError } from './render.mjs';
+import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError, storageGet, storageSet } from './render.mjs';
 import { icon } from './icons.mjs';
 import { editor, source, selection } from './source.mjs';
-import { countLines } from './text.mjs';
+import { countLines, buildDiffRows } from './text.mjs';
 
 const base = path => path.split('/').at(-1);
 const parent = path => path.split('/').slice(0, -1).join('/');
@@ -184,45 +184,79 @@ function lineNumbers(start, count) {
   return out;
 }
 
-function diffView(parts, onReview, hunkSelection) {
-  let old = 1, next = 1;
-  const lines = h('div', 'diff-scroll');
+function diffView(parts, onReview, hunkSelection, layout = 'unified') {
+  const split = layout === 'split';
+  const lines = h('div', split ? 'diff-scroll diff-split' : 'diff-scroll');
   const edits = [];
-  let prevWasSame = true;
   let added = 0, removed = 0;
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    const n = countLines(part.text);
-    const add = part.kind === 'add', remove = part.kind === 'remove';
-    const isSame = !add && !remove;
-    const startLine = add ? next : old;
-    if (add) added += n;
-    if (remove) removed += n;
-    const prefix = add ? '+' : remove ? '−' : ' ';
-    const checkbox = hunkSelection && !isSame && h('input', {
-      type: 'checkbox',
-      class: 'chunk-check',
-      checked: hunkSelection.selected.has(i),
-      'aria-label': (add ? '追加' : '削除') + '箇所（L' + startLine + '）を含める',
-      onchange: e => {
-        if (e.target.checked) hunkSelection.selected.add(i);
-        else hunkSelection.selected.delete(i);
-        hunkSelection.onChange();
-      }
-    });
-    const reviewBtn = onReview && !isSame && tool('この箇所にレビューコメントを添えて引用', 'quote',
-      () => onReview({ line: startLine, kind: part.kind, text: part.text }), 'tool chunk-review');
-    const chunkEl = h('div', 'chunk ' + part.kind,
-      h('pre', 'numbers', add ? '' : lineNumbers(old, n)), h('pre', 'numbers', remove ? '' : lineNumbers(next, n)),
-      h('pre', 'signs', (prefix + '\n').repeat(n)), h('pre', '', part.text),
-      checkbox, reviewBtn,
-      !part.text.endsWith('\n') && h('small', '', '末尾に改行なし'));
-    lines.append(chunkEl);
-    // Collect hunk anchors during build instead of rescanning DOM children (orca #74019).
-    if (!isSame && prevWasSame) edits.push(chunkEl);
-    prevWasSame = isSame;
-    if (!add) old += n;
-    if (!remove) next += n;
+  const makeCheckbox = (partIndex, kind, startLine) => hunkSelection && h('input', {
+    type: 'checkbox',
+    class: 'chunk-check',
+    checked: hunkSelection.selected.has(partIndex),
+    'aria-label': (kind === 'add' ? '追加' : '削除') + '箇所（L' + startLine + '）を含める',
+    onchange: e => {
+      if (e.target.checked) hunkSelection.selected.add(partIndex);
+      else hunkSelection.selected.delete(partIndex);
+      hunkSelection.onChange();
+    }
+  });
+  const makeReviewBtn = (kind, startLine, text) => onReview && tool('この箇所にレビューコメントを添えて引用', 'quote',
+    () => onReview({ line: startLine, kind, text }), 'tool chunk-review');
+
+  if (split) {
+    const rows = buildDiffRows(parts);
+    let prevWasSame = true;
+    const renderSide = (side, kind) => {
+      if (!side) return h('div', 'split-cell empty-cell');
+      const isSame = kind === 'same';
+      const prefix = kind === 'add' ? '+' : kind === 'remove' ? '−' : ' ';
+      return h('div', 'split-cell ' + kind,
+        h('pre', 'numbers', lineNumbers(side.line, side.count)),
+        h('pre', 'signs', (prefix + '\n').repeat(side.count)),
+        h('pre', 'split-text', side.text),
+        !isSame && makeCheckbox(side.partIndex, kind, side.line),
+        !isSame && makeReviewBtn(kind, side.line, side.text),
+        !side.text.endsWith('\n') && h('small', '', '末尾に改行なし'));
+    };
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.left && row.kind !== 'same') removed += row.left.count;
+      if (row.right && row.kind !== 'same') added += row.right.count;
+      const isSame = row.kind === 'same';
+      const leftKind = isSame ? 'same' : 'remove';
+      const rightKind = isSame ? 'same' : 'add';
+      const rowEl = h('div', 'split-row ' + row.kind,
+        renderSide(row.left, leftKind),
+        renderSide(row.right, rightKind));
+      lines.append(rowEl);
+      if (!isSame && prevWasSame) edits.push(rowEl);
+      prevWasSame = isSame;
+    }
+  } else {
+    let old = 1, next = 1;
+    let prevWasSame = true;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const n = countLines(part.text);
+      const add = part.kind === 'add', remove = part.kind === 'remove';
+      const isSame = !add && !remove;
+      const startLine = add ? next : old;
+      if (add) added += n;
+      if (remove) removed += n;
+      const prefix = add ? '+' : remove ? '−' : ' ';
+      const chunkEl = h('div', 'chunk ' + part.kind,
+        h('pre', 'numbers', add ? '' : lineNumbers(old, n)), h('pre', 'numbers', remove ? '' : lineNumbers(next, n)),
+        h('pre', 'signs', (prefix + '\n').repeat(n)), h('pre', '', part.text),
+        !isSame && makeCheckbox(i, part.kind, startLine),
+        !isSame && makeReviewBtn(part.kind, startLine, part.text),
+        !part.text.endsWith('\n') && h('small', '', '末尾に改行なし'));
+      lines.append(chunkEl);
+      // Collect hunk anchors during build instead of rescanning DOM children (orca #74019).
+      if (!isSame && prevWasSame) edits.push(chunkEl);
+      prevWasSame = isSame;
+      if (!add) old += n;
+      if (!remove) next += n;
+    }
   }
   let pos = 0;
   const counter = h('span', 'num');
@@ -342,8 +376,9 @@ export async function changesPanel(ctx, s, draw) {
       partialBtn.textContent = all ? '反映する' : '選択箇所を反映 (' + selectedSet.size + '/' + changeIndices.length + ')';
       partialBtn.disabled = disabled || selectedSet.size === 0;
     };
+    const diffLayout = storageGet('localStorage', 'ade.diffLayout') === 'split' ? 'split' : 'unified';
     const { lines, added, removed, controls } = diffView(diff.parts, onReview,
-      canPartial ? { selected: selectedSet, onChange: syncPartialBtn } : null);
+      canPartial ? { selected: selectedSet, onChange: syncPartialBtn } : null, diffLayout);
     async function decide(op) {
       if (op === 'approve' && selectedSet && selectedSet.size < changeIndices.length) {
         await ctx.action('approveHunks', { change: diff.id, indices: [...selectedSet] });
@@ -360,6 +395,10 @@ export async function changesPanel(ctx, s, draw) {
       h('div', 'subnav', tool('変更一覧に戻る', 'back', () => { s.change = s.gitPath = null; draw(); }),
         h('b', { title: diff.path }, base(diff.path)), h('span', 'push'), h('span', 'positive', '+' + added),
         h('span', 'negative', '−' + removed),
+        button(diffLayout === 'split' ? '並列' : '統合', 'split', () => {
+          storageSet('localStorage', 'ade.diffLayout', diffLayout === 'split' ? 'unified' : 'split');
+          draw(true);
+        }, 'btn compact', { title: '統合差分 / 並列差分を切り替え', 'aria-pressed': diffLayout === 'split' }),
         diff.status === 'pending' && syntaxButton(ctx, diff.path, { change: diff.id }, disabled),
         tool('ファイルを開く', 'file', async () => {
           const loaded = await ctx.query('file', { path: diff.path });

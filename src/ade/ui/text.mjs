@@ -242,3 +242,51 @@ export function parseTerminalFileLinks(text) {
   if (lastIndex < text.length) segments.push({ type: 'text', text: text.slice(lastIndex) });
   return segments;
 }
+
+// Pair adjacent remove+add chunks into side-by-side rows while preserving partIndex
+// for partial hunk approval and inline review comments.
+export function buildDiffRows(parts) {
+  const rows = [];
+  let old = 1, next = 1;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    const n = countLines(part.text);
+    if (part.kind === 'same') {
+      rows.push({
+        kind: 'same',
+        left: { line: old, count: n, text: part.text, partIndex: i },
+        right: { line: next, count: n, text: part.text, partIndex: i }
+      });
+      old += n;
+      next += n;
+    } else if (part.kind === 'remove') {
+      const nextPart = parts[i + 1];
+      if (nextPart && nextPart.kind === 'add') {
+        const rn = countLines(nextPart.text);
+        rows.push({
+          kind: 'change',
+          left: { line: old, count: n, text: part.text, partIndex: i },
+          right: { line: next, count: rn, text: nextPart.text, partIndex: i + 1 }
+        });
+        old += n;
+        next += rn;
+        i++;
+      } else {
+        rows.push({
+          kind: 'remove',
+          left: { line: old, count: n, text: part.text, partIndex: i },
+          right: null
+        });
+        old += n;
+      }
+    } else {
+      rows.push({
+        kind: 'add',
+        left: null,
+        right: { line: next, count: n, text: part.text, partIndex: i }
+      });
+      next += n;
+    }
+  }
+  return rows;
+}
