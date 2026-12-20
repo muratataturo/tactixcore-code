@@ -349,6 +349,16 @@ export function diffInlineLines(oldText, newText) {
   return anyChanged ? { left, right, trailingNewlineOld: oldText.endsWith('\n'), trailingNewlineNew: newText.endsWith('\n') } : null;
 }
 
+// Parse and clamp a 1-indexed line number for Go-to-Line jumps.
+export function clampLineNumber(raw, maxLines = Infinity) {
+  const num = typeof raw === 'number' ? raw : Number(String(raw ?? '').trim());
+  if (!Number.isFinite(num)) return null;
+  const int = Math.floor(num);
+  if (int < 1) return 1;
+  if (Number.isFinite(maxLines) && maxLines >= 1 && int > maxLines) return maxLines;
+  return int;
+}
+
 // Pair adjacent remove+add chunks into side-by-side rows while preserving partIndex
 // for partial hunk approval and inline review comments.
 export function buildDiffRows(parts) {

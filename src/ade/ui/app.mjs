@@ -1,6 +1,6 @@
 import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy, storageGet, storageSet, storageRemove } from './render.mjs';
 import { icon } from './icons.mjs';
-import { normalizeSearchText, rankFuzzyMatch, parseSseChunks, parseFileJumpQuery, disambiguateFilePaths, formatBytesJa } from './text.mjs';
+import { normalizeSearchText, rankFuzzyMatch, parseSseChunks, parseFileJumpQuery, disambiguateFilePaths, formatBytesJa, clampLineNumber } from './text.mjs';
 import { timeline, activeRun } from './timeline.mjs';
 import { composer } from './composer.mjs';
 import { inspector } from './inspector.mjs';
@@ -662,11 +662,31 @@ function quickOpenFile() {
   void load().catch(showError);
 }
 
+async function goToLineDialog() {
+  const s = panel.current();
+  if (s.tab !== 'files' || !s.file) {
+    return notify('ファイルを開いた状態で指定行へ移動できます。', true);
+  }
+  const maxLines = s.file.text.split('\n').length;
+  const raw = await ask({
+    title: '指定行へ移動',
+    placeholder: '1 〜 ' + maxLines.toLocaleString('ja-JP'),
+    initial: s.line ? String(s.line) : '',
+    detail: h('code', '', s.file.path + '（全 ' + maxLines.toLocaleString('ja-JP') + ' 行）'),
+    submit: '移動'
+  });
+  if (raw == null) return;
+  const line = clampLineNumber(raw, maxLines);
+  if (!line) return notify('有効な行番号を入力してください。', true);
+  panel.open('files', { file: s.file, preview: false, draft: undefined, line });
+}
+
 function shortcutsDialog() {
   const mod = apple ? '⌘' : 'Ctrl';
   const rows = [
     [mod + ' + K', 'クイックアクセス（スレッド・操作を検索）'],
     [mod + ' + P', 'ファイルを開く（Quick Open / 兄弟リポジトリ含む）'],
+    [mod + ' + G', '指定行へ移動（Go to Line）'],
     [mod + ' + Shift + C', '表示中の作業パネルのパス / URL をコピー'],
     [apple ? '⌥ + N' : 'Alt + N', '新しいスレッドを作成'],
     [mod + ' + Shift + F', 'スレッド内のメッセージを検索'],
@@ -735,6 +755,7 @@ function palette() {
     ['新しいスレッド', 'plus', newDialog, 'new thread', 1],
     ['ファイルを開く', 'folder', () => panel.open('files'), 'files open browse', 0],
     ['ファイルを素早く開く（Quick Open）', 'search', quickOpenFile, 'quick open file', 1],
+    ['指定行へ移動（Go to Line）', 'right', goToLineDialog, 'go to line jump 行 移動', 0],
     ['変更を確認', 'diff', () => panel.open('changes'), 'changes diff git pr', 1],
     ['差分表示を切替（統合 / 並列）', 'split', () => {
       const next = storageGet('localStorage', 'ade.diffLayout') === 'split' ? 'unified' : 'split';
@@ -1158,6 +1179,7 @@ function setup() {
     if (e.isComposing || switching || $('dialog').open) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); quickOpenFile(); }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); void goToLineDialog(); }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) { e.preventDefault(); copyActiveSurface(); }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFindBar(); }
     if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); shortcutsDialog(); }
