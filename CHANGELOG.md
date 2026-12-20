@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.118.0
+
+- **動画ファイル（MP4 / MOV / WebM）アップロード UI & Studio 引き継ぎ改善**:
+  - `src/ade/server.mjs` に認証・拡張子検証・パストラバーサル除去・2 GiB 上限・中断時クリーンアップ・SHA-256 計算付きのストリーミングアップロード（`POST /api/upload` → `<playground>/uploads/`）を追加。
+  - ADE「分析」パネルにドラッグ＆ドロップ対応のアップロード枠（進捗バー付き）を追加し、Veo / YouTube リンク入力と両立。
+  - Studio 詳細画面の「分析条件に反映」から `own-team-match-review` / `opponent-scouting-gameplan`（Vertex 認証済みなら `runner: 'vertex'` / `gemini-4-neon` を既定選択）へ引き継ぐようにしました。
+
 ## 0.117.1
 
 - **`gemini-helium` の HTTP 400（`Thinking budget is not supported`）を修正**: `@earendil-works/pi-ai` 1.10.0 が `gemini-helium` を `thinkingLevel` 対応モデルとして判定せず `thinkingBudget: 0` を送っていたため、`normalizeVertexPayload()`（`onPayload`）で `thinkingLevel` へ変換するようにしました。あわせて `MODEL_FAILED` のエラー文言で出力上限・タイムアウト・コンテキスト超過を切り分け表示するようにしました。

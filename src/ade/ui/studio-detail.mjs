@@ -232,9 +232,14 @@ export function detailView(ctx, s, nav, back, refresh) {
     const yes = !Object.keys(s.plan).length || await ask({ title: '分析条件を入れ替えますか？',
       submit: '入れ替える', detail: '入力中の条件を消去して、選んだ試合の ID を設定します。' });
     if (!yes || !fresh()) return;
-    return ctx.open('analysis', { plan: { skill: row.game.kind === 'enemy' ? 'soccer-opponent'
-      : row.game.kind === 'individual' ? 'soccer-player' : 'soccer-ownteam', team: team.id, game: row.game.id },
-      studioPlan: true });
+    const isEnemy = row.game.kind === 'enemy';
+    const isPlayer = row.game.kind === 'individual';
+    const skill = isEnemy ? 'opponent-scouting-gameplan' : isPlayer ? 'soccer-player' : 'own-team-match-review';
+    const runner = !isPlayer && ctx.info().vertex?.available ? 'vertex' : undefined;
+    return ctx.open('analysis', {
+      plan: { skill, team: team.id, game: row.game.id, ...(runner ? { runner, model: 'gemini-4-neon', thinkingLevel: 'low' } : {}) },
+      studioPlan: true
+    });
   }
   function choose(index) {
     if (index !== detail.index) Object.assign(detail, { index, section: '注釈', video: '', phase: '' });

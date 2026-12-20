@@ -195,7 +195,9 @@ async function connected() {
   await click(dialog, '閉じる');
   await click(panel, '分析条件に反映');
   assert.equal(await panel.getByLabel('チーム ID', { exact: true }).inputValue(), 'north');
-  assert.equal(await panel.getByLabel('試合 ID', { exact: true }).inputValue(), 'game0');
+  await see(panel, /Veo \/ YouTube リンクを貼り付けるか/);
+  await panel.getByLabel('映像 URL または MP4', { exact: true }).waitFor({ state: 'visible' });
+  await see(panel, 'MP4 / 動画ファイルを選択');
   await click(page.locator('#tabs'), 'チーム');
   await click(panel, '試合一覧');
   slow = true;

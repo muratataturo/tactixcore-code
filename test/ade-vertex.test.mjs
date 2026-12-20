@@ -189,3 +189,41 @@ test('v0.117.1: normalizeVertexPayload replaces thinkingBudget with thinkingLeve
   const untouched = normalizeVertexPayload('gemini-4-carbon', raw, 'low');
   assert.strictEqual(untouched, raw);
 });
+
+test('v0.118: POST /api/upload validates auth/extension, strips traversal, streams MP4, and computes sha256', async t => {
+  const { startAde } = await import('../src/ade/server.mjs');
+  const { existsSync, readFileSync } = await import('node:fs');
+  const f = setup(t);
+  const server = await startAde({ root: f.root, playground: f.root, profile: f.profile, env: { CLOUDSDK_CONFIG: join(f.base, 'no-gcloud') }, port: 0 });
+  t.after(() => server.close());
+  const parsed = new URL(server.url);
+  const origin = parsed.origin;
+  const tok = parsed.hash.slice(1);
+
+  // Unauthenticated upload rejected
+  const unauth = await fetch(origin + '/api/upload', { method: 'POST', body: 'abc' });
+  assert.equal(unauth.status, 403);
+
+  // Unsupported extension rejected
+  const badExt = await fetch(origin + '/api/upload', {
+    method: 'POST',
+    headers: { Origin: origin, Authorization: 'Bearer ' + tok, 'X-Filename': 'evil.html' },
+    body: '<script>alert(1)</script>'
+  });
+  assert.equal(badExt.status, 415);
+
+  // Valid MP4 with traversal filename is sanitized and stored in uploads/
+  const payload = Buffer.from('fake-mp4-binary-payload');
+  const ok = await fetch(origin + '/api/upload', {
+    method: 'POST',
+    headers: { Origin: origin, Authorization: 'Bearer ' + tok, 'X-Filename': encodeURIComponent('../nested/my match.mp4') },
+    body: payload
+  });
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.match(body.path, /^uploads\/[0-9a-f]{8}-my_match\.mp4$/);
+  assert.equal(body.bytes, payload.length);
+  assert.match(body.sha256, /^[0-9a-f]{64}$/);
+  assert.ok(existsSync(join(f.root, body.path)));
+  assert.deepEqual(readFileSync(join(f.root, body.path)), payload);
+});

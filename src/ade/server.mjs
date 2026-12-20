@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createWriteStream, lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { extname, join } from 'node:path';
 import { once } from 'node:events';
 import { createHost } from './host.mjs';
 import { AdeError, ensure, messageFor } from './errors.mjs';
@@ -38,6 +39,57 @@ function authorized(header, token) {
   if (!header) return false;
   const supplied = Buffer.from(header);
   return supplied.length === token.length && timingSafeEqual(supplied, token);
+}
+
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+const ALLOWED_VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm', '.m4v']);
+
+async function handleVideoUpload(host, req) {
+  let rawName = 'match.mp4';
+  if (typeof req.headers['x-filename'] === 'string' && req.headers['x-filename'].trim()) {
+    try { rawName = decodeURIComponent(req.headers['x-filename']); } catch { ensure(false, 'BAD_FILENAME', 'ファイル名を確認してください。'); }
+  }
+  const baseName = rawName.replace(/^.*[/\\]/, '').replace(/[\u0000-\u001f\u007f]/g, '').trim() || 'match.mp4';
+  const ext = extname(baseName).toLowerCase();
+  ensure(ALLOWED_VIDEO_EXTS.has(ext), 'BAD_FILE_TYPE', '動画ファイル（.mp4 / .mov / .webm / .m4v）を選択してください。', 415);
+  const stem = baseName.slice(0, baseName.length - ext.length).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 64) || 'video';
+  const root = host.uploadRoot();
+  const dir = join(root, 'uploads');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  ensure(!lstatSync(dir).isSymbolicLink(), 'UNSAFE_PATH', 'アップロード先が安全ではありません。', 400);
+  const safeName = `${randomUUID().slice(0, 8)}-${stem}${ext}`;
+  const target = join(dir, safeName);
+  req.setTimeout(0);
+  const ws = createWriteStream(target, { flags: 'wx', mode: 0o600 });
+  const hash = createHash('sha256');
+  let bytes = 0;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    ws.destroy();
+    try { unlinkSync(target); } catch { /* ignore missing partial */ }
+  };
+  try {
+    for await (const chunk of req) {
+      bytes += chunk.length;
+      if (bytes > MAX_UPLOAD_BYTES) {
+        cleanup();
+        ensure(false, 'PAYLOAD_LIMIT', '動画ファイルは 2 GiB 以下にしてください。', 413);
+      }
+      hash.update(chunk);
+      if (!ws.write(chunk)) await once(ws, 'drain');
+    }
+    ensure(bytes > 0, 'EMPTY_FILE', '空のファイルはアップロードできません。', 400);
+    await new Promise((resolve, reject) => {
+      ws.once('error', reject);
+      ws.end(resolve);
+    });
+    return { path: `uploads/${safeName}`, name: baseName, bytes, sha256: hash.digest('hex') };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 }
 
 async function body(req) {
@@ -171,6 +223,12 @@ export async function startAde(options) {
           && authorized(fields.authorization, auth),
         'DENIED', '起動時のリンクから開き直してください。', 403);
         return streamEvents(host, req, res, activeStreams);
+      }
+      if (req.method === 'POST' && req.url === '/api/upload') {
+        ensure(req.headers.origin === 'http://' + address && authorized(req.headers.authorization, auth),
+          'DENIED', '起動時のリンクから開き直してください。', 403);
+        const data = await handleVideoUpload(host, req);
+        return reply(200, data);
       }
       ensure(req.method === 'POST' && /^\/api\/[a-zA-Z]+$/.test(req.url), 'NOT_FOUND', '見つかりません。', 404);
       ensure(req.headers.origin === 'http://' + address && authorized(req.headers.authorization, auth),

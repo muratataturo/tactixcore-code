@@ -678,7 +678,56 @@ export async function analysisPanel(ctx, s, draw) {
       h('option', { value: 'default', selected: !isVertex ? '' : null }, '既定（Antigravity / 既存バンドル）'),
       h('option', { value: 'vertex', selected: isVertex ? '' : null }, 'Vertex AI（動画から直接生成）'));
       inputs.push(h('label', 'control', '実行エンジン', engineSelect));
-      control('video', multiple ? '映像 URL または MP4（1行に1件、最大3件）' : '映像 URL または MP4', '試合映像の URL またはパス', false, multiple);
+      control('video', multiple ? '映像 URL または MP4（1行に1件、最大3件）' : '映像 URL または MP4', 'Veo / YouTube URL、または下の枠で MP4 をアップロード', false, multiple);
+      if (ctx.uploadVideo && !ctx.info().offline) {
+        const statusEl = h('small', { class: 'muted upload-status', role: 'status' },
+          form.video ? '' : 'または .mp4 / .mov / .webm をここにドラッグ＆ドロップ（最大 2 GiB）');
+        const prog = h('progress', { class: 'upload-progress', max: 100, value: 0, hidden: true });
+        const fileInput = h('input', {
+          type: 'file', accept: '.mp4,.mov,.webm,.m4v,video/mp4,video/quicktime,video/webm',
+          'aria-label': '動画ファイルをアップロード',
+          onchange: async e => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) await runUpload(file);
+          }
+        });
+        async function runUpload(file) {
+          prog.hidden = false;
+          prog.value = 0;
+          statusEl.textContent = file.name + ' をアップロード中…';
+          try {
+            const res = await ctx.uploadVideo(file, pct => {
+              prog.value = pct;
+              statusEl.textContent = file.name + ' をアップロード中… ' + pct + '%';
+            });
+            prog.value = 100;
+            form.video = multiple
+              ? [form.video?.trim(), res.path].filter(Boolean).slice(0, 3).join('\n')
+              : res.path;
+            const sizeMiB = (res.bytes / (1024 * 1024)).toLocaleString('ja-JP', { maximumFractionDigits: 1 });
+            statusEl.textContent = 'アップロード済み: ' + res.name + '（' + sizeMiB + ' MiB）';
+            notify('動画ファイルをアップロードしました: ' + res.name);
+            draw(true);
+          } catch (error) {
+            prog.hidden = true;
+            statusEl.textContent = error.display || 'アップロードに失敗しました。';
+            showError(error);
+          }
+        }
+        const zone = h('div', {
+          class: 'upload-zone',
+          ondragover: e => { e.preventDefault(); zone.classList.add('drag'); },
+          ondragleave: () => zone.classList.remove('drag'),
+          ondrop: async e => {
+            e.preventDefault();
+            zone.classList.remove('drag');
+            const file = e.dataTransfer?.files?.[0];
+            if (file) await runUpload(file);
+          }
+        }, h('label', 'btn compact', icon('plus', 14), 'MP4 / 動画ファイルを選択', fileInput), statusEl, prog);
+        inputs.push(zone);
+      }
       if (isVertex) {
         const modelSel = h('select', {
           'aria-label': 'Vertex AI モデル',
@@ -736,7 +785,7 @@ export async function analysisPanel(ctx, s, draw) {
           idx < p.steps.length - 1 && icon('right', 11)
         ]))))
     ],
-    s.studioPlan && h('div', 'callout', 'dev のチーム・試合 ID を入力しました。ローカルの台帳や監査済み素材は別途指定し、実行前に対象を確認してください。'),
+    s.studioPlan && h('div', 'callout', 'dev のチーム・試合 ID を入力しました。この試合の Veo / YouTube リンクを貼り付けるか、下の枠から MP4 動画をアップロードしてください。'),
     ctx.info().offline && h('div', 'callout', 'オフラインでは環境と計画を確認できます。分析エンジンは起動しません。'),
     diagnosis.skills.map(r => {
       const active = r === choice;
