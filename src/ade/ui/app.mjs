@@ -534,18 +534,23 @@ function quickOpenFile() {
   const filter = h('input', { placeholder: 'ファイル名を入力して素早く開く…', 'aria-label': 'ファイル検索', autofocus: '', type: 'search' });
   const close = modal('ファイルを開く（Quick Open）', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
   let timer, seq = 0;
+  $('dialog').addEventListener('close', () => { clearTimeout(timer); seq++; }, { once: true });
   async function load() {
     const reqId = ++seq;
     const q = filter.value.trim();
     const { items } = await query('mention', { query: q });
     if (reqId !== seq || !filter.isConnected) return;
-    const ranked = q
-      ? items
-        .map(item => ({ item, score: rankFuzzyMatch(q, item.label || item.path) }))
-        .filter(x => x.score !== null)
-        .sort((a, b) => b.score - a.score)
-        .map(x => x.item)
-      : items;
+    let ranked = items;
+    if (q) {
+      const scored = [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const score = rankFuzzyMatch(q, item.label || item.path);
+        if (score !== null) scored.push({ item, score });
+      }
+      scored.sort((a, b) => b.score - a.score);
+      ranked = scored.map(x => x.item);
+    }
     list.replaceChildren(...(ranked.length ? ranked.slice(0, 15).map(item => h('button', {
       type: 'button',
       class: 'choice',
