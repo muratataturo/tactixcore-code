@@ -1,6 +1,6 @@
 import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy, storageGet, storageSet, storageRemove } from './render.mjs';
 import { icon } from './icons.mjs';
-import { normalizeSearchText, rankFuzzyMatch, parseSseChunks } from './text.mjs';
+import { normalizeSearchText, rankFuzzyMatch, parseSseChunks, parseFileJumpQuery, disambiguateFilePaths, formatBytesJa } from './text.mjs';
 import { timeline, activeRun } from './timeline.mjs';
 import { composer } from './composer.mjs';
 import { inspector } from './inspector.mjs';
@@ -580,7 +580,7 @@ function copyActiveSurface() {
 
 function quickOpenFile() {
   const list = h('div', 'palette-list');
-  const filter = h('input', { placeholder: 'ファイル名を入力して素早く開く…', 'aria-label': 'ファイル検索', autofocus: '', type: 'search' });
+  const filter = h('input', { placeholder: 'ファイル名または path:line を入力…', 'aria-label': 'ファイル検索', autofocus: '', type: 'search' });
   const close = modal('ファイルを開く（Quick Open）', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
   let timer, seq = 0;
   const onDialogClose = () => {
@@ -592,7 +592,7 @@ function quickOpenFile() {
   $('dialog').addEventListener('close', onDialogClose);
   async function load() {
     const reqId = ++seq;
-    const q = filter.value.trim();
+    const { pathQuery: q, line: jumpLine } = parseFileJumpQuery(filter.value);
     const { items } = await query('mention', { query: q });
     if (reqId !== seq || !filter.isConnected) return;
     let ranked = items;
@@ -606,7 +606,8 @@ function quickOpenFile() {
       scored.sort((a, b) => b.score - a.score);
       ranked = scored.map(x => x.item);
     }
-    list.replaceChildren(...(ranked.length ? ranked.slice(0, 15).map(item => h('button', {
+    const display = disambiguateFilePaths(ranked.slice(0, 15));
+    list.replaceChildren(...(display.length ? display.map(item => h('button', {
       type: 'button',
       class: 'choice',
       onclick: async () => {
@@ -616,9 +617,13 @@ function quickOpenFile() {
           await switchTo(created.id);
         }
         const loaded = await query('file', { path: item.path });
-        panel.open('files', { file: loaded, preview: /\.mdx?$/i.test(item.path), draft: undefined });
+        panel.open('files', { file: loaded, preview: jumpLine ? false : /\.mdx?$/i.test(item.path), draft: undefined, line: jumpLine });
       }
-    }, icon('file', 16), h('div', '', h('b', 'truncate', item.path), item.repo && h('small', '', item.repo)), h('span', 'push'), icon('right', 13)))
+    }, icon('file', 16),
+    h('div', '',
+      h('b', 'truncate', item.duplicate ? item.name + (jumpLine ? ':' + jumpLine : '') : item.path + (jumpLine ? ':' + jumpLine : '')),
+      item.detail && h('small', 'truncate', item.detail)),
+    h('span', 'push'), icon('right', 13)))
       : [h('p', 'muted', '一致するファイルが見つかりません。')]));
   }
   filter.oninput = () => { clearTimeout(timer); timer = setTimeout(() => load().catch(showError), 100); };
@@ -1025,9 +1030,10 @@ function renderStatus() {
     ...(t.storage?.pct >= 50 ? [button('容量 ' + t.storage.pct + '%', 'layers',
       () => ctx.sendLocal('/compact'),
       'footer-item ' + (t.storage.pct >= 80 ? 'storage-warn' : ''),
-      { title: 'クリックすると古い履歴を要約圧縮（/compact）します', disabled: !!t.running || t.archived })] : []),
+      { title: formatBytesJa(t.storage.bytes) + ' / ' + formatBytesJa(t.storage.limit) + '（クリックで /compact 圧縮）',
+        disabled: !!t.running || t.archived })] : []),
     h('span', 'push'),
-    ...(tps > 0 ? [h('span', 'num', tps + ' tok/s')] : []),
+    ...(tps > 0 ? [h('span', 'num', tps.toLocaleString('ja-JP') + ' tok/s')] : []),
     ...(usageCount ? [button((totalInput + totalOutput).toLocaleString()
       + (inputMissing || outputMissing ? '+ tokens' : ' tokens'), null, usageDialog, 'footer-item num'),
       h('span', 'num status-cost', costMissing ? '費用未確定' : totalUsd > 0 && totalUsd < 0.0001

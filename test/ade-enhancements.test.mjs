@@ -865,3 +865,33 @@ test('v0.95: per-file Git stage, unstage, stagedOnly commit and path traversal g
   git = await c.dispatch('git', { id: thread.id });
   assert.deepEqual(git.files.map(x => x.path), ['b.txt']);
 });
+
+test('v0.97: spaced terminal links, Quick Open file:line jump, duplicate disambiguation & localized bytes', async () => {
+  const { parseTerminalFileLinks, parseFileJumpQuery, disambiguateFilePaths, formatBytesJa } = await import('../src/ade/ui/text.mjs');
+  const spaced = 'see "src/my file.mjs":42 and \'docs/my notes.md:7:2\' and src/sub dir/app.js:9';
+  const links = parseTerminalFileLinks(spaced).filter(s => s.type === 'link');
+  assert.deepEqual(links.map(l => ({ path: l.path, line: l.line, col: l.col })), [
+    { path: 'src/my file.mjs', line: 42, col: null },
+    { path: 'docs/my notes.md', line: 7, col: 2 },
+    { path: 'src/sub dir/app.js', line: 9, col: null }
+  ]);
+  assert.equal(parseTerminalFileLinks(spaced).map(s => s.text).join(''), spaced);
+  assert.deepEqual(parseTerminalFileLinks('"../secret file.js":1 ".env":2'), [{ type: 'text', text: '"../secret file.js":1 ".env":2' }]);
+
+  assert.deepEqual(parseFileJumpQuery('src/ade/host.mjs:42:5'), { pathQuery: 'src/ade/host.mjs', line: 42, col: 5 });
+  assert.deepEqual(parseFileJumpQuery('README.md'), { pathQuery: 'README.md', line: undefined, col: undefined });
+
+  const disamb = disambiguateFilePaths([
+    { path: 'src/index.mjs', repo: '' },
+    { path: 'test/index.mjs', repo: 'router' },
+    { path: 'src/unique.mjs', repo: '' }
+  ]);
+  assert.equal(disamb[0].duplicate, true);
+  assert.equal(disamb[0].detail, 'src');
+  assert.equal(disamb[1].duplicate, true);
+  assert.equal(disamb[1].detail, 'router · test');
+  assert.equal(disamb[2].duplicate, false);
+
+  assert.equal(formatBytesJa(512), '512 B');
+  assert.equal(formatBytesJa(2048), '2 KiB');
+});

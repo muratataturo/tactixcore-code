@@ -203,9 +203,9 @@ export function countLines(text) {
   return count + (text.charCodeAt(text.length - 1) === 10 ? 0 : 1);
 }
 
-// Parse safe workspace-relative file:line(:col) references in terminal/check output
-// for clickable jump-to-source links (t3code #60590/#60587/#60556/#60548).
-const TERMINAL_FILE_LINK_RE = /(^|[\s(['"`])((?:\.\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.[A-Za-z0-9]{1,10}):(\d{1,6})(?::(\d{1,5}))?(?=$|[\s)'"`,;:\]])/g;
+// Parse safe workspace-relative file:line(:col) references in terminal/check output,
+// including quoted/spaced paths (t3code #60590/#60587/#60556/#60548/#60695/#60686).
+const TERMINAL_FILE_LINK_RE = /(^|[\s(['"`])(?:(["'])((?:\.\/)?[A-Za-z0-9._ -]+(?:\/[A-Za-z0-9._ -]+)*\.[A-Za-z0-9]{1,10}):(\d{1,6})(?::(\d{1,5}))?\2|(["'])((?:\.\/)?[A-Za-z0-9._ -]+(?:\/[A-Za-z0-9._ -]+)*\.[A-Za-z0-9]{1,10})\6:(\d{1,6})(?::(\d{1,5}))?|((?:\.\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._ -]+)*\.[A-Za-z0-9]{1,10}):(\d{1,6})(?::(\d{1,5}))?)(?=$|[\s)'"`,;:\]])/g;
 const SENSITIVE_LINK_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.ssh(?:\/|$)|id_rsa|id_ed25519|credentials(?:\.|$))|\.(?:pem|key|p12|pfx)$/i;
 const MAX_LINKIFY_BYTES = 128 * 1024;
 const MAX_FILE_LINKS = 200;
@@ -221,19 +221,31 @@ export function parseTerminalFileLinks(text) {
   TERMINAL_FILE_LINK_RE.lastIndex = 0;
   for (let m = TERMINAL_FILE_LINK_RE.exec(hay); m !== null && links < MAX_FILE_LINKS; m = TERMINAL_FILE_LINK_RE.exec(hay)) {
     const prefix = m[1];
-    const rawPath = m[2];
-    const lineNum = Number(m[3]);
-    const colNum = m[4] ? Number(m[4]) : null;
+    let rawPath, lineStr, colStr, token;
+    if (m[3] !== undefined) {
+      rawPath = m[3]; lineStr = m[4]; colStr = m[5];
+      token = rawPath + ':' + lineStr + (colStr ? ':' + colStr : '');
+    } else if (m[7] !== undefined) {
+      rawPath = m[7]; lineStr = m[8]; colStr = m[9];
+      token = m[6] + rawPath + m[6] + ':' + lineStr + (colStr ? ':' + colStr : '');
+    } else {
+      rawPath = m[10]; lineStr = m[11]; colStr = m[12];
+      token = rawPath + ':' + lineStr + (colStr ? ':' + colStr : '');
+      // Require quotes for spaces unless the path clearly includes a slash and no prose prefix.
+      if (rawPath.includes(' ') && !rawPath.includes('/')) continue;
+    }
+    const lineNum = Number(lineStr);
+    const colNum = colStr ? Number(colStr) : null;
     if (!Number.isInteger(lineNum) || lineNum < 1) continue;
-    // Skip URLs (http://, https://, file://) and absolute/traversal/sensitive paths.
-    const start = m.index + prefix.length;
+    const quoteOffset = m[3] !== undefined ? 1 : 0;
+    const start = m.index + prefix.length + quoteOffset;
     if (start >= 2 && hay[start - 1] === '/' && hay[start - 2] === '/') continue;
     if (start >= 3 && hay.slice(Math.max(0, start - 8), start).includes('://')) continue;
-    const normalized = rawPath.startsWith('./') ? rawPath.slice(2) : rawPath;
+    const normalized = (rawPath.startsWith('./') ? rawPath.slice(2) : rawPath).trim();
     if (!normalized || normalized.startsWith('/') || normalized.includes('..') || normalized.includes('\\')) continue;
     if (SENSITIVE_LINK_RE.test(normalized)) continue;
+    if (rawPath.includes(' ') && m[3] === undefined && m[7] === undefined && /\s{2,}|(?:^|\/)\s|\s(?:\/|$)/.test(rawPath)) continue;
     if (start > lastIndex) segments.push({ type: 'text', text: text.slice(lastIndex, start) });
-    const token = rawPath + ':' + m[3] + (m[4] ? ':' + m[4] : '');
     segments.push({ type: 'link', text: token, path: normalized, line: lineNum, col: colNum });
     lastIndex = start + token.length;
     links++;
@@ -241,6 +253,51 @@ export function parseTerminalFileLinks(text) {
   if (!links) return [{ type: 'text', text }];
   if (lastIndex < text.length) segments.push({ type: 'text', text: text.slice(lastIndex) });
   return segments;
+}
+
+// Parse optional :line(:col) suffix in Quick Open queries (e.g. `host.mjs:42:5`).
+export function parseFileJumpQuery(raw) {
+  if (typeof raw !== 'string') return { pathQuery: '', line: undefined, col: undefined };
+  const trimmed = raw.trim();
+  const match = /^(.+?):(\d{1,6})(?::(\d{1,5}))?$/.exec(trimmed);
+  if (!match) return { pathQuery: trimmed, line: undefined, col: undefined };
+  const line = Number(match[2]);
+  const col = match[3] ? Number(match[3]) : undefined;
+  return {
+    pathQuery: match[1].trim(),
+    line: Number.isInteger(line) && line > 0 ? line : undefined,
+    col: col !== undefined && Number.isInteger(col) && col > 0 ? col : undefined
+  };
+}
+
+// Distinguish duplicate file search hits sharing the same basename by surfacing
+// the shortest disambiguating directory context (t3code #60690).
+export function disambiguateFilePaths(items) {
+  if (!Array.isArray(items) || !items.length) return [];
+  const counts = new Map();
+  for (let i = 0; i < items.length; i++) {
+    const p = items[i].path || '';
+    const slash = p.lastIndexOf('/');
+    const base = slash >= 0 ? p.slice(slash + 1) : p;
+    counts.set(base, (counts.get(base) ?? 0) + 1);
+  }
+  return items.map(item => {
+    const p = item.path || '';
+    const slash = p.lastIndexOf('/');
+    const base = slash >= 0 ? p.slice(slash + 1) : p;
+    const dir = slash >= 0 ? p.slice(0, slash) : '';
+    const duplicate = (counts.get(base) ?? 0) > 1;
+    const detail = [item.repo, duplicate ? (dir || '.') : dir].filter(Boolean).join(' · ');
+    return { ...item, name: base, dir, detail, duplicate };
+  });
+}
+
+// Localized byte formatter for storage/compaction readouts (t3code #60708/#60709).
+export function formatBytesJa(n) {
+  if (!Number.isFinite(n) || n < 0) return '0 B';
+  if (n < 1024) return Math.round(n).toLocaleString('ja-JP') + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toLocaleString('ja-JP', { maximumFractionDigits: 1 }) + ' KiB';
+  return (n / (1024 * 1024)).toLocaleString('ja-JP', { maximumFractionDigits: 2 }) + ' MiB';
 }
 
 // Pair adjacent remove+add chunks into side-by-side rows while preserving partIndex
