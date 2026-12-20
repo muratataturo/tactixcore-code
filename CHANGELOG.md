@@ -4,6 +4,22 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.112.0
+
+- **第2回 50周改善バッチ（R51〜R100）完了 & ドキュメント・ロックファイル同期**: `docs/ade.md` に `codespell` スペース入りリンク・タブ幅 4 表示を追記し、`package-lock.json` を `0.112.0` に同期しました。
+
+## 0.111.0
+
+- **Batch I（R71〜R80）**: `composer.mjs` の引用ブロック整形を `formatCitationsBlock()` に統合し、`composer` / `app` / `panels` / `local` / `pi` / `sessions` / `workspace-tools` の残存 `.map().join()` 割当を単一パス化しました。
+
+## 0.110.0
+
+- **Batch H（R61〜R70）**: `scripts/ade-enhancements-browser.mjs` を拡張し、Quick Open `path:line`（`L2`）・`⌘/Ctrl+G`（`L3`）・中クリックタブ閉じる・統合/並列差分トグル＆文字単位ハイライト・`⌘K` 差分切替/アーカイブ・`/thinking` 検証を実ブラウザで網羅検証しました。
+
+## 0.109.0
+
+- **Batch G（R51〜R60）**: 端末/チェック出力の `tab-size: 4`（`t3code#60726`）・`/compact` の `ja-JP` バイト表示（`t3code#60723`）・再接続中の送信保留案内（`hermes-agent#173330`）・`activeRun` `#timer` 再利用（`orca#74707`）・非表示タブのフォーカス同期スキップ（`t3code#60716`）・`studio-view`/`studio-mcp` 単一パス化を実装しました。
+
 ## 0.108.0
 
 - **50周改善バッチ完了 & ドキュメント・ロックファイル同期**: `docs/ade.md` に `⌘/Ctrl+G` 指定行ジャンプ・ファイルタブ中クリック閉じる・`ja-JP` 数値表記を追記し、`package-lock.json` を `0.108.0` に同期しました。
