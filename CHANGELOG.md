@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.114.1
+
+- **Vertex AI ADC プロジェクト優先順修正**: `detectVertexAuth()` が `gcloud` の `config_default`（別組織の古いプロジェクトを指す場合がある）より、ADC ファイル自身の `quota_project_id` を優先して解決するようにしました（`--vertex-project` / `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` は引き続き最優先）。
+
 ## 0.114.0
 
 - **Vertex AI（Google Cloud）認証 & モデル選択対応**: ADE / Pi 1.10.0 ネイティブ `google-vertex` プロバイダー経由で、OpenRouter キーなしでも ADC（`gcloud auth application-default login` + `gcloud config set project`）・サービスアカウント・API キー認証により **Gemini 4 Carbon / Argon / Hydrogen・Gemini 3.8 Flash・Gemini 3.1 Pro Preview・Gemini 3.5 Flash** を選択できるようにしました。モデル選択ダイアログと設定画面で認証状態の表示・再確認ができ、送信先確認ダイアログとフッター案内も OpenRouter / Vertex AI で分離しています。`--vertex-project` / `--vertex-location` オプションも追加しました。

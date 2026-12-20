@@ -30,6 +30,16 @@ test('detectVertexAuth handles offline, ADC, service account, api key, and hides
   assert.equal(adc.project, 'demo-vertex-proj');
   assert.equal(adc.location, 'global');
 
+  // ADC quota_project_id takes precedence over a stale gcloud config_default project.
+  const quotaGcloud = makeGcloudDir(t, { project: 'stale-other-proj', adc: false });
+  writeFileSync(join(quotaGcloud, 'application_default_credentials.json'),
+    JSON.stringify({ type: 'authorized_user', quota_project_id: 'adc-owned-proj-123' }));
+  const quotaAuth = detectVertexAuth({ CLOUDSDK_CONFIG: quotaGcloud });
+  assert.equal(quotaAuth.available, true);
+  assert.equal(quotaAuth.method, 'adc');
+  assert.equal(quotaAuth.project, 'adc-owned-proj-123');
+  assert.equal(detectVertexAuth({ CLOUDSDK_CONFIG: quotaGcloud, GOOGLE_CLOUD_PROJECT: 'explicit-proj-456' }).project, 'explicit-proj-456');
+
   const noProject = makeGcloudDir(t, { project: null, adc: true });
   const missingProj = detectVertexAuth({ CLOUDSDK_CONFIG: noProject });
   assert.equal(missingProj.available, false);
