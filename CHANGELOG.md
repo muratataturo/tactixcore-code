@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.89.0
+
+- **懐疑的検証（Deceptive Validation）に伴うドキュメント整合修正**: `docs/ade.md` に `unicode-bidi: plaintext` 混在テキスト表示保護と `./install-tactixcore-code-main.sh` による最新 `main` 一括更新を追記しました。
+
 ## 0.88.0
 
 - **第6改善バッチ完了 & グローバル最新 `main` 導入対応**: `tactixcore-code v0.81.0〜v0.88.0`・`soccer-harnessrouter v0.2.7`・`tactixcore-harness v0.1.10` の総合検証（CSP/Storage/Public Tree・Code 全 121 件テスト・Playwright E2E 3 本・Router 全 15 件テスト・3 製品連携 2 本）を完了し、グローバル CLI および全ランチャーを最新 `main` へ更新しました。

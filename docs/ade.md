@@ -192,6 +192,8 @@ Git は HEAD と作業ファイルを比較し、表示対象の先頭150件ま�
 | 音声入力（マイク） | 対応ブラウザで日本語の音声ディクテーションを使って入力欄に吹き込めます。 |
 | マルチリポジトリ切替 | サイドバーのプロジェクト欄から `tactixcore-code` / `tactixcore-harness` / `soccer-harnessrouter` をスレッド単位で切り替えられます。 |
 | 視覚効果の低減 | OS の `prefers-reduced-motion: reduce` 設定時はスピナー・引用フラッシュのアニメーションを無効化し、引用ジャンプも即時スクロールします。 |
+| 混在テキスト表示（RTL/LTR/CJK） | チーム名・スレッドタイトル・検索結果の `.truncate` / `.sn-label b` に `unicode-bidi: plaintext` を適用し、混在文字列の語順崩れを防ぎます。 |
+| 最新 `main` の更新 | ワークスペースルートの `./install-tactixcore-code-main.sh` でグローバル CLI・`Open-ADE.command`・`Open-ADE-Dev.command` を最新 `main` へ一括更新できます。 |
 | Git コミット・PR 下書き | 「変更」パネルから承認済み変更を直接コミット（`-diff` 含む未解決コンフリクトマーカー拒否）し、パス重複を排除した PR 本文や `gh pr create` コマンドを生成できます。 |
 | スレッド JSON エクスポート | スレッドメニューから `tactixcore-ade-thread/v1` 形式で会話をコピーできます（注釈画像本体は含めずフラグのみ保持）。 |
 | 数字キー `1`〜`9` | 選択ダイアログで入力欄以外にいるとき、数字キーで項目を即選択できます。 |
