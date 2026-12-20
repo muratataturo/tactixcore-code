@@ -15,6 +15,8 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from sn_loading_ux import SN_LOADING_UX_SNIPPET
+
 # Official Vertex AI Global Standard pricing (USD per 1M tokens, verified 2026-12-19).
 # Reasoning / thoughts tokens are billed under output token rates.
 VERTEX_PRICING_PER_1M_USD: dict[str, dict[str, float]] = {
@@ -647,7 +649,9 @@ def render_own_team_html(
         'd.innerHTML="<strong>ローカルHTTPサーバーで開いてください（file:// では動画・3DがCORSでブロックされます）</strong><br><code style=\\"display:block;margin-top:6px;background:rgba(255,255,255,.12);padding:6px 8px;border-radius:6px;word-break:break-all;\\">python3 scripts/serve_report.py --port 8765 --bind 127.0.0.1 --directory .</code>";'
         'document.addEventListener("DOMContentLoaded",function(){document.body.appendChild(d);});}})();</script>'
     )
-    out = out.replace("</body>", file_notice + "\n</body>", 1)
+    out = out.replace("非シュート・誤検知として除外した候補の監査ログ", "シュート対象外として整理した参考候補")
+    out = out.replace("非シュート", "参考場面")
+    out = out.replace("</body>", SN_LOADING_UX_SNIPPET + "\n" + file_notice + "\n</body>", 1)
     return out
 
 
@@ -1116,6 +1120,7 @@ def render_opponent_html(
 </main>
 <div id="toast" class="toast"></div>
 {script_block}
+{SN_LOADING_UX_SNIPPET}
 <script>(function(){{if(location.protocol==="file:"){{var d=document.createElement("div");d.style.cssText="position:fixed;bottom:14px;right:14px;max-width:460px;z-index:9999;background:#141814;color:#f8faf8;padding:12px 14px;border-radius:10px;font:12px/1.55 Inter,Noto Sans JP,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.35);";d.innerHTML="<strong>ローカルHTTPサーバーで開いてください（file:// では動画・3DがCORSでブロックされます）</strong><br><code style=\\"display:block;margin-top:6px;background:rgba(255,255,255,.12);padding:6px 8px;border-radius:6px;word-break:break-all;\\">python3 scripts/serve_report.py --port 8765 --bind 127.0.0.1 --directory .</code>";document.addEventListener("DOMContentLoaded",function(){{document.body.appendChild(d);}});}}}})();</script>
 </body>
 </html>

@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from sn_loading_ux import SN_LOADING_UX_SNIPPET
+
 
 def esc(v: Any) -> str:
     return html.escape("" if v is None else str(v), quote=True)
@@ -243,6 +245,11 @@ def render_official_player_html(
         f'<span style="display:flex;gap:10px;">{hl_link}<a href="../index.html" style="color:#526158;text-decoration:none;">← 統合Hub</a></span></div>'
     )
     out = re.sub(r"(<header\b)", bar + r"\1", out, count=1, flags=re.I)
+    out = out.replace("openClipInStudio('v09', false);", "openClipInStudio((CLIPS[0] || {}).id || '', false);\nif(typeof renderClipsList==='function') renderClipsList('all');")
+    out = out.replace("vid.src = c.video; vid.load();", "vid.poster = c.thumb || ''; vid.src = c.video; vid.load();")
+    out = re.sub(r"動画編集\s*<span class=\"tab-cnt\">[^<]*</span>", f"動画編集 <span class=\"tab-cnt\">{len(clips_js)}</span>", out)
+    out = re.sub(r"関与クリップ一覧（全\d+本）", f"関与クリップ一覧（全{len(clips_js)}本）", out)
+    out = out.replace("</body>", SN_LOADING_UX_SNIPPET + "\n</body>", 1)
     return _scrub_visible_clip_ids(out, label_map)
 
 
@@ -414,6 +421,8 @@ def render_official_coach_html(
         '<a href="../index.html" style="color:#526158;text-decoration:none;">← 統合Hub</a></div>'
     )
     out = re.sub(r"(<header\b)", bar + r"\1", out, count=1, flags=re.I)
+    out = out.replace("vid.src = c.video;\n  vid.load();", "vid.poster = c.thumb || '';\n  vid.src = c.video;\n  vid.load();")
+    out = out.replace("</body>", SN_LOADING_UX_SNIPPET + "\n</body>", 1)
     return _scrub_visible_clip_ids(out, label_map)
 
 
