@@ -128,9 +128,17 @@ export async function main(args, {
       }
     });
     values = parsed.values;
-    const names = parsed.tokens.filter(t => t.kind === 'option').map(t => t.name === 'env-file' ? 'key-file' : t.name);
-    if (names.filter(name => name === 'key-file').length > 1 || (command === 'doctor' && new Set(names).size !== names.length)) {
-      throw new Error('Repeated options');
+    const seenOpts = command === 'doctor' ? new Set() : null;
+    let keyFileCount = 0;
+    for (let i = 0; i < parsed.tokens.length; i++) {
+      const tok = parsed.tokens[i];
+      if (tok.kind !== 'option') continue;
+      const optName = tok.name === 'env-file' ? 'key-file' : tok.name;
+      if (optName === 'key-file' && ++keyFileCount > 1) throw new Error('Repeated options');
+      if (seenOpts) {
+        if (seenOpts.has(optName)) throw new Error('Repeated options');
+        seenOpts.add(optName);
+      }
     }
   } catch {
     err(help);
