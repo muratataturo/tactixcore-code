@@ -703,3 +703,40 @@ test('v0.53: Batch 3 regressions (match metrics, telemetry cap, session diagnost
   truncateSync(bigFile, 8 * 1024 * 1024 + 1);
   assert.deepEqual(readSessionDiagnostics(f.root, bigId), []);
 });
+
+test('v0.60: Batch 4 regressions (single-pass PR checks, usage guards, pre-aborted check)', async t => {
+  const f = setup(t);
+
+  // evaluatePrChecks single-pass counts and STALE superseding
+  const rollup = evaluatePrChecks([
+    { name: 'ci', status: 'COMPLETED', conclusion: 'STALE', completedAt: '2026-01-01T00:00:00Z' },
+    { name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS', completedAt: '2026-01-01T00:01:00Z' },
+    { name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE', completedAt: '2026-01-01T00:01:00Z' },
+    { name: 'e2e', status: 'IN_PROGRESS', conclusion: '', startedAt: '2026-01-01T00:02:00Z' },
+    { name: 'note', status: 'COMPLETED', conclusion: 'NEUTRAL', completedAt: '2026-01-01T00:01:00Z' }
+  ]);
+  assert.equal(rollup.state, 'failing');
+  assert.equal(rollup.passed, 1);
+  assert.equal(rollup.failed, 1);
+  assert.equal(rollup.pending, 1);
+  assert.equal(rollup.checks.length, 4);
+
+  // formatCount / formatUsd guard non-finite and negative inputs
+  const { formatCount, formatUsd } = await import('../src/usage.mjs');
+  assert.equal(formatCount(NaN), '—');
+  assert.equal(formatCount(-1), '—');
+  assert.equal(formatCount(Infinity), '—');
+  assert.equal(formatCount(1234, 0, 1), '1,234');
+  assert.equal(formatUsd(NaN, 0, 1), '—');
+  assert.equal(formatUsd(-0.5, 0, 1), '—');
+  assert.equal(formatUsd(0.000000001, 0, 1), '<$0.00000001');
+
+  // checkFile rejects cleanly when signal is already aborted
+  const { checkFile } = await import('../src/ade/checks.mjs');
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    checkFile({ path: 'ok.mjs', text: 'export const x = 1;\n' }, { root: f.root, signal: ac.signal, progress: () => {} }),
+    err => err?.name === 'AbortError'
+  );
+});
