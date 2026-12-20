@@ -1,5 +1,10 @@
 import { h, showError } from './render.mjs';
-import { countLines } from './text.mjs';
+
+function countSplitLines(text) {
+  let n = 1;
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) n++;
+  return n;
+}
 
 const TOKEN_RE = /\/\/[^\n]*|#[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:\d+(?:\.\d+)?|[a-zA-Z_$][\w$]*)\b/g;
 
@@ -29,7 +34,7 @@ function tokens(file) {
 }
 
 function gutter(text) {
-  const length = countLines(text);
+  const length = countSplitLines(text);
   return length > 8000 ? '' : Array.from({ length }, (_, i) => i + 1).join('\n');
 }
 
@@ -47,9 +52,9 @@ export function selection(file) {
   const prefix = range.cloneRange();
   prefix.selectNodeContents(root);
   prefix.setEnd(range.startContainer, range.startOffset);
-  const start = countLines(prefix.toString());
+  const start = countSplitLines(prefix.toString());
   const excerpt = range.toString().replace(/\n$/, '');
-  const end = start + Math.max(0, countLines(excerpt) - 1);
+  const end = start + countSplitLines(excerpt) - 1;
   return file.path + '#L' + start + (end !== start ? '-L' + end : '') + '\n' + excerpt;
 }
 

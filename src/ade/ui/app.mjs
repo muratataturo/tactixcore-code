@@ -534,7 +534,13 @@ function quickOpenFile() {
   const filter = h('input', { placeholder: 'ファイル名を入力して素早く開く…', 'aria-label': 'ファイル検索', autofocus: '', type: 'search' });
   const close = modal('ファイルを開く（Quick Open）', h('div', 'dialog-body', h('label', 'filter', icon('search'), filter), list), 'palette');
   let timer, seq = 0;
-  $('dialog').addEventListener('close', () => { clearTimeout(timer); seq++; }, { once: true });
+  const onDialogClose = () => {
+    if ($('dialog').open) return;
+    $('dialog').removeEventListener('close', onDialogClose);
+    clearTimeout(timer);
+    seq++;
+  };
+  $('dialog').addEventListener('close', onDialogClose);
   async function load() {
     const reqId = ++seq;
     const q = filter.value.trim();

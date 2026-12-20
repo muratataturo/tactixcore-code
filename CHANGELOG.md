@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.80.0
+
+- **第5改善バッチ（3リポジトリ計30周）完了**: `tactixcore-code v0.61.0〜v0.80.0`・`soccer-harnessrouter v0.2.3〜v0.2.6`・`tactixcore-harness v0.1.4〜v0.1.9` の総合検証（CSP/Storage/Public Tree・Code 全 120 件テスト・Playwright E2E 3 本・Router 全 15 件テスト・3 製品連携 2 本）とローカル dev 更新を完了しました。あわせて `source.mjs` の行番号計算で末尾改行ありの選択範囲が 1 行ずれる不具合を `countSplitLines()` で修正し、Quick Open の `close` イベントリスナーで直前ダイアログの遅延 `close` イベントを無視するよう修正しました。
+
 ## 0.79.0
 
 - **第5改善バッチ（30周）回帰テスト追加**: `local.mjs` 単一パス集計・`text.mjs` / `ui/text.mjs` O(N) CJK URL 分割・`studio-view.mjs` 単一パス `gameList()` 重複拒否・`terminal.mjs` 事前中断の回帰テストを追加しました。
