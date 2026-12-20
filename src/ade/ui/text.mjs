@@ -290,3 +290,24 @@ export function buildDiffRows(parts) {
   }
   return rows;
 }
+
+// Parse complete SSE frames from a streaming text buffer while keeping any
+// trailing incomplete frame for the next chunk (ignores comment keepalives).
+export function parseSseChunks(buffer) {
+  const events = [];
+  let start = 0;
+  for (let sep = buffer.indexOf('\n\n', start); sep !== -1; sep = buffer.indexOf('\n\n', start)) {
+    const block = buffer.slice(start, sep);
+    start = sep + 2;
+    let data = '';
+    for (const line of block.split('\n')) {
+      if (line.startsWith('data:')) {
+        const value = line.slice(5).trimStart();
+        data += data ? '\n' + value : value;
+      }
+    }
+    if (!data) continue;
+    try { events.push(JSON.parse(data)); } catch { /* ignore malformed frame */ }
+  }
+  return { events, rest: buffer.slice(start) };
+}

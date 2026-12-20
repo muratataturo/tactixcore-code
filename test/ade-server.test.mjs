@@ -92,6 +92,57 @@ test('loopback host serves a fixed asset set and only accepts same-origin authen
   await instance.close();
 });
 
+test('v0.94: GET /api/events streams cursor updates with auth guard and cleans up on abort', async t => {
+  const { parseSseChunks } = await import('../src/ade/ui/text.mjs');
+  const firstChunk = parseSseChunks(': ping\n\ndata: {"cursor":1}\n\ndata: {"cur');
+  assert.deepEqual(firstChunk.events, [{ cursor: 1 }]);
+  assert.equal(firstChunk.rest, 'data: {"cur');
+  const secondChunk = parseSseChunks(firstChunk.rest + 'sor":2}\n\n');
+  assert.deepEqual(secondChunk.events, [{ cursor: 2 }]);
+  assert.equal(secondChunk.rest, '');
+
+  const { root, profile } = setup(t);
+  const instance = await startAde({ root, profile, env: {}, key: fixtureKey });
+  t.after(() => instance.close());
+  const { api, origin } = connection(instance.url);
+  const token = new URL(instance.url).hash.slice(1);
+  assert.equal((await fetch(origin + '/api/events')).status, 403);
+  assert.equal((await fetch(origin + '/api/events', {
+    headers: { Authorization: 'Bearer ' + token, Origin: 'https://elsewhere.invalid' }
+  })).status, 403);
+
+  const ac = new AbortController();
+  const sseRes = await fetch(origin + '/api/events', {
+    headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+    signal: ac.signal
+  });
+  assert.equal(sseRes.status, 200);
+  assert.match(sseRes.headers.get('content-type'), /text\/event-stream/);
+  const reader = sseRes.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  const readEvent = async () => {
+    while (true) {
+      const parsed = parseSseChunks(buf);
+      buf = parsed.rest;
+      if (parsed.events.length) return parsed.events[0];
+      const { value, done } = await reader.read();
+      if (done) throw new Error('SSE ended early');
+      buf += decoder.decode(value, { stream: true });
+    }
+  };
+  const initial = await readEvent();
+  const init = await api('init');
+  assert.ok(initial.cursor >= 0);
+  await api('rename', { id: init.data.thread.id, revision: init.data.thread.revision, title: 'SSE Rename' });
+  let next = await readEvent();
+  while (next.cursor <= init.data.cursor) next = await readEvent();
+  assert.ok(next.cursor > init.data.cursor);
+  ac.abort();
+  await reader.cancel().catch(() => {});
+  await instance.close();
+});
+
 test('ADE option combinations and help do not inspect the environment or expose a supplied key', async () => {
   const run = async (...args) => {
     const output = [];

@@ -70,6 +70,49 @@ async function watch(host, res, since) {
   return { cursor: host.cursor };
 }
 
+function streamEvents(host, req, res, activeStreams) {
+  req.setTimeout(0);
+  res.setTimeout(0);
+  res.writeHead(200, {
+    ...headers,
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-store',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  let lastCursor = -1;
+  let closed = false;
+  const sendCursor = () => {
+    if (closed || res.destroyed || res.writableEnded) return;
+    const cursor = host.cursor;
+    if (cursor === lastCursor) return;
+    lastCursor = cursor;
+    res.write('data: ' + JSON.stringify({ cursor }) + '\n\n');
+  };
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(keepalive);
+    unsubscribe();
+    activeStreams.delete(closeNow);
+    res.off('close', cleanup);
+    req.off('aborted', cleanup);
+  };
+  const closeNow = () => {
+    cleanup();
+    if (!res.destroyed && !res.writableEnded) res.end();
+  };
+  const unsubscribe = host.onChange(sendCursor);
+  const keepalive = setInterval(() => {
+    if (!closed && !res.destroyed && !res.writableEnded) res.write(': ping\n\n');
+  }, 15_000);
+  keepalive.unref?.();
+  activeStreams.add(closeNow);
+  res.once('close', cleanup);
+  req.once('aborted', cleanup);
+  sendCursor();
+}
+
 export async function startAde(options) {
   const pages = loadAssets();
   const host = createHost(options);
@@ -81,6 +124,7 @@ export async function startAde(options) {
   const cookie = handle => 'adeVideo=' + createHmac('sha256', mediaKey).update(handle).digest('base64url');
   let address;
   let closing;
+  const activeStreams = new Set();
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
     function reply(status, value, type = 'application/json') {
       if (res.destroyed) return;
@@ -111,6 +155,14 @@ export async function startAde(options) {
           'Content-Type': 'video/mp4', 'Content-Length': bytes?.length ?? 0, 'Accept-Ranges': 'bytes',
           'Content-Range': 'bytes ' + (bytes ? start + '-' + end : '*') + '/' + size });
         return res.end(bytes);
+      }
+      if (req.method === 'GET' && req.url === '/api/events') {
+        const fields = req.headers;
+        ensure((!fields.origin || fields.origin === 'http://' + address)
+          && (!fields['sec-fetch-site'] || fields['sec-fetch-site'] === 'same-origin')
+          && authorized(fields.authorization, auth),
+        'DENIED', '起動時のリンクから開き直してください。', 403);
+        return streamEvents(host, req, res, activeStreams);
       }
       ensure(req.method === 'POST' && /^\/api\/[a-zA-Z]+$/.test(req.url), 'NOT_FOUND', '見つかりません。', 404);
       ensure(req.headers.origin === 'http://' + address && authorized(req.headers.authorization, auth),
@@ -144,6 +196,7 @@ export async function startAde(options) {
     url: 'http://' + address + '/#' + token,
     close() {
       return closing ??= (async () => {
+        for (const closeStream of [...activeStreams]) closeStream();
         const stopped = new Promise(resolve => server.close(resolve));
         server.closeAllConnections();
         await Promise.all([stopped, host.close()]);
