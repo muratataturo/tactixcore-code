@@ -435,6 +435,8 @@ function planVertexReview(skill, options) {
   if (options.rosterJson) args.push('--roster-json', inside(root, options.rosterJson, 'file'));
   if (options.highlightUrl) args.push('--highlight-url', label(options.highlightUrl, 240));
   if (options.spatialLinksJson) args.push('--spatial-links-json', inside(root, options.spatialLinksJson, 'file'));
+  if (options.noAutoSpaceAnnos === true) args.push('--no-auto-space-annos');
+  if (options.spaceMaxClips !== undefined) args.push('--space-max-clips', String(Math.max(1, Number(options.spaceMaxClips))));
   if (options.clipsDir) args.push('--clips-dir', inside(root, options.clipsDir, 'dir'));
   if (options.clipsSpec) args.push('--clips-spec', inside(root, options.clipsSpec, 'file'));
   if (options.baseBundle) args.push('--base-bundle', inside(root, options.baseBundle, 'dir'));
