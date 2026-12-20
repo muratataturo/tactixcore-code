@@ -1,12 +1,56 @@
 import { randomBytes } from 'node:crypto';
 import { digest } from '../analysis-plan.mjs';
-import { ensure } from './errors.mjs';
+import { AdeError, ensure } from './errors.mjs';
 import { verifyTarget } from './studio-view.mjs';
 
 const limit = 2 * 1024 * 1024;
 const idle = 10 * 60000;
+const errorBodyLimit = 4096;
 const check = ok => ensure(ok, 'STUDIO_MEDIA', 'dev の映像情報を照合できません。試合を再読み込みしてください。', 502);
 const positive = n => Number.isSafeInteger(n) && n > 0;
+const MEDIA_ERRORS = new Map([
+  ['monthly_cost_quote_expired', ['STUDIO_MEDIA_EXPIRED', 'dev の月次コスト見積もりの有効期限が切れています（monthly_cost_quote_expired）。管理者へ連絡してください。', 503]],
+  ['monthly_cost_limit', ['STUDIO_MEDIA_LIMIT', 'dev の月次コスト上限に達しました（monthly_cost_limit）。管理者へ連絡してください。', 429]],
+  ['monthly_batch_ledger_changed', ['STUDIO_MEDIA_CONFIG', 'dev の月次コスト設定が API とジョブで一致していません。管理者へ連絡してください。', 409]],
+  ['monthly_execution_not_funded', ['STUDIO_MEDIA_CONFIG', 'dev の実行予算確認に通らなかったため映像を取得できませんでした。', 409]],
+  ['monthly_state_capacity', ['STUDIO_MEDIA_LIMIT', 'dev の月次コスト台帳が容量上限に達しています。管理者へ連絡してください。', 429]]
+]);
+const MEDIA_STATUS_ERRORS = new Map([
+  [401, ['STUDIO_LOGIN', 'Strategy Navigator の dev にログインし直してください。', 401]],
+  [403, ['STUDIO_DENIED', 'この映像へのアクセス権を確認してください。', 403]],
+  [429, ['STUDIO_BUSY', 'dev の映像転送が一時的に制限されています。少し待って再試行してください。', 429]],
+  [503, ['STUDIO_UNAVAILABLE', 'dev の映像配信が一時的に利用できません。少し待って再試行してください。', 503]]
+]);
+
+async function readErrorCode(response) {
+  if (!response.body || !/json/i.test(response.headers.get('content-type') ?? '')) return '';
+  const chunks = [];
+  let total = 0;
+  try {
+    for await (const chunk of response.body) {
+      total += chunk.length;
+      if (total > errorBodyLimit) {
+        chunks.length = 0;
+        return '';
+      }
+      chunks.push(chunk);
+    }
+    const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+    const code = parsed?.error;
+    return typeof code === 'string' && /^[a-z0-9_]{1,64}$/.test(code) ? code : '';
+  } catch {
+    chunks.length = 0;
+    return '';
+  }
+}
+
+async function mediaStatusError(response) {
+  const fallback = MEDIA_STATUS_ERRORS.get(response.status);
+  if (!fallback && response.status !== 409) return undefined;
+  const code = await readErrorCode(response);
+  const spec = MEDIA_ERRORS.get(code) ?? fallback;
+  return spec && new AdeError(spec[0], spec[1], spec[2]);
+}
 
 // The browser receives a selection key, never a remote URL, asset ID or digest.
 export function videoSources(team, game, raw, videos) {
@@ -39,8 +83,11 @@ export function studioMedia(read, connected) {
   const grants = new Map();
   let active = 0;
   function stop(handle) {
-    grants.get(handle)?.cancel.abort();
+    const grant = grants.get(handle);
+    const error = grant?.error;
+    grant?.cancel.abort();
     grants.delete(handle);
+    return error;
   }
   function clear() { for (const key of grants.keys()) stop(key); }
   function issue(team, game, source, info, valid) {
@@ -83,8 +130,17 @@ export function studioMedia(read, connected) {
       response = await read(path, { method: 'GET', signal: AbortSignal.any([cancel.signal, signal]),
         headers: { Range: 'bytes=' + start + '-' + end, 'Accept-Encoding': 'identity' } });
       verify();
+      if (response.status !== 206) {
+        const mapped = await mediaStatusError(response);
+        verify();
+        if (mapped) {
+          grant.error = { code: mapped.code, message: mapped.message };
+          throw mapped;
+        }
+        check(false);
+      }
       const h = response.headers;
-      check(response.status === 206 && h.get('content-range') === 'bytes ' + start + '-' + end + '/' + size
+      check(h.get('content-range') === 'bytes ' + start + '-' + end + '/' + size
         && h.get('content-length') === String(length) && h.get('x-content-sha256') === hash
         && h.get('content-type') === 'video/mp4' && !h.has('content-encoding') && response.body);
       const bytes = Buffer.alloc(length);
@@ -96,6 +152,7 @@ export function studioMedia(read, connected) {
       }
       check(offset === length);
       verify();
+      grant.error = undefined;
       grant.until = Date.now() + idle;
       return { bytes, start, end, size };
     } finally {
