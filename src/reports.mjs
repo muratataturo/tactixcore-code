@@ -69,7 +69,7 @@ function checkRecord(run) {
   const { team_id, match_id, game_ids, skill_id, opponent_id, player_id, runner, coverage } = fields;
   const scouting = skill_id === 'opponent-scouting-gameplan';
   const revision = fields.skill_revision;
-  if (scouting || coverage === 'comprehensive-review') {
+  if ((scouting && runner !== 'vertex') || coverage === 'comprehensive-review') {
     requireCheck(revision && Object.keys(revision).length === 5
       && [revision.definition_sha256, revision.template_sha256].every(isDigest)
       && [revision.definition_source, revision.template_source, revision.entrypoint_source]
@@ -90,7 +90,10 @@ function checkRecord(run) {
   // Limit reads to the native filenames for this adapter, even if a local
   // manifest and its checksum have both been rewritten.
   if (scouting || runner === 'antigravity' || runner === 'vertex') {
-    requireCheck(scouting ? runner === 'workspace-skill' && coverage === 'opponent-scouting'
+    requireCheck(scouting
+      ? (runner === 'vertex'
+        ? /^vertex-gemini-[a-z0-9.-]+-(?:minimal|low|medium|high)$/.test(coverage ?? '')
+        : runner === 'workspace-skill' && coverage === 'opponent-scouting')
       : runner === 'vertex' ? ['soccer-ownteam', 'soccer-opponent', 'soccer-player', 'coach-training-review'].includes(skill_id)
         && /^vertex-gemini-[a-z0-9.-]+-(?:minimal|low|medium|high)$/.test(coverage ?? '')
       : skill_id === 'soccer-ownteam' && ['sampled-video', 'comprehensive-review'].includes(coverage));

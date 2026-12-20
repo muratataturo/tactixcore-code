@@ -199,3 +199,55 @@ test('failed Vertex plan card can rerender from report_data.json or rerun, while
   await assert.rejects(c.action('retryExecute', { message: planMsg.id, sha, mode: 'rerun' }, id), { code: 'INVALID_PLAN' });
   await assert.rejects(c.action('execute', { message: planMsg.id, sha }, id), { code: 'INVALID_PLAN' });
 });
+
+test('all 4 video skills (own, opponent, player, coach) connect from Studio chat and direct plan with report verification', async t => {
+  const f = setup(t);
+  const env = makeVertexEnv(f.profile, f.env);
+  const fixture = studioFixture(f.profile, { media: Buffer.from('0123456789abcdef') });
+  let piCalls = 0;
+  const fakeStart = async (plan) => {
+    mkdirSync(dirname(plan.artifact), { recursive: true });
+    writeFileSync(plan.artifact, '<!doctype html><title>' + plan.skill + '</title>');
+    writeFileSync(plan.evidence, JSON.stringify({ ok: true, skill: plan.skill }));
+    return 0;
+  };
+  const c = f.start({
+    env, key: fixtureKey, vertexProject: 'demo-vertex-proj',
+    fetchStudio: fixture.fetchStudio,
+    fetchModel: async () => { piCalls++; return reply('unexpected'); },
+    analysisStart: fakeStart
+  });
+  const query = (action, params = {}) => c.dispatch('studio', { action, ...params });
+  const team = (await query('teams')).teams[0].key;
+  const game = (await query('games', { team })).games[0].key;
+  const inspected = await query('inspect', { team, games: [game] });
+  const video = inspected.rows[0].videos[0].playback;
+
+  // Chat auto-routing for all 4 skills (zero Pi calls)
+  const { id: chatId } = await c.dispatch('studioStart', { ticket: inspected.ticket, confirm: true });
+  for (const [prompt, expectedSkill] of [
+    ['この試合の敵チーム分析を動画からお願いします。', 'opponent-scouting-gameplan'],
+    ['選手個人分析を動画から作成して。', 'player-individual-analysis'],
+    ['コーチ練習レビューを動画からお願いします。', 'coach-training-review'],
+    ['自チーム分析を動画からお願いします。', 'own-team-match-review']
+  ]) {
+    await c.send(prompt, { model: 'mini' }, chatId);
+    const msgs = (await c.read(chatId)).messages;
+    assert.equal(msgs.at(-1).plan?.spec?.skill, expectedSkill, prompt);
+  }
+  assert.equal(piCalls, 0);
+
+  // Direct plan + execute + verifyReport() for opponent, player, and coach
+  for (const spec of [
+    { skill: 'opponent-scouting-gameplan', opponent: 'opp-fc', opponentName: '相手FC', opponentKit: '緑' },
+    { skill: 'player-individual-analysis', player: 'p10', playerName: '青10番', playerKit: '青ユニフォーム' },
+    { skill: 'coach-training-review' }
+  ]) {
+    const { id } = await c.dispatch('studioVideoPlan', { team, game, video, confirm: true, ...spec });
+    const planMsg = (await c.read(id)).messages.find(m => m.plan);
+    assert.equal(planMsg.plan.spec.skill, spec.skill);
+    await c.action('execute', { message: planMsg.id, sha: planMsg.plan.fields.plan_sha256 }, id);
+    const after = await c.idle(id);
+    assert.equal(after.messages.at(-1)?.report?.status, 'verified', spec.skill + ': ' + after.messages.at(-1)?.text);
+  }
+});

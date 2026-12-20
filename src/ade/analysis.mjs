@@ -21,19 +21,20 @@ function local(roots, input) {
 }
 
 const manifests = ['soccer-ownteam', 'soccer-opponent', 'soccer-player'];
-const reviews = ['own-team-match-review', 'opponent-scouting-gameplan'];
+const reviews = ['own-team-match-review', 'opponent-scouting-gameplan', 'player-individual-analysis', 'coach-training-review'];
 const vertexModels = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'];
 const vertexThinking = ['low', 'medium', 'high'];
 
 function inputs(form) {
   const { skill, team, game, opponent, player, input, videos, bundle,
     runner, model, thinkingLevel, allowVertexMedia, teamName, ownKit,
-    opponentName, opponentKit, maxClips, clipsSpec, useAnnotations,
+    opponentName, opponentKit, playerName, playerKit, maxClips, clipsSpec, useAnnotations,
     rerenderFrom, seededAnnosJson } = form ?? {};
   ensure([...manifests, ...reviews].includes(skill));
   const spec = { skill, team: line(team, 80) };
   if (skill === 'soccer-opponent' || skill === reviews[1]) spec.opponent = line(opponent, 80);
   if (skill === 'soccer-player') spec.player = line(player, 80);
+  if (skill === reviews[2] && player) spec.player = line(player, 80);
   if (manifests.includes(skill)) {
     spec.game = line(game, 80);
     spec.input = line(input, 1024);
@@ -53,6 +54,8 @@ function inputs(form) {
       if (ownKit) spec.ownKit = line(ownKit, 120);
       if (opponentName) spec.opponentName = line(opponentName, 80);
       if (opponentKit) spec.opponentKit = line(opponentKit, 120);
+      if (playerName) spec.playerName = line(playerName, 80);
+      if (playerKit) spec.playerKit = line(playerKit, 120);
       if (maxClips !== undefined) {
         const n = Math.round(Number(maxClips));
         ensure(Number.isInteger(n) && n >= 4 && n <= 40, 'BAD_MAX_CLIPS', 'クリップ数は 4〜40 の範囲で指定してください。');
@@ -95,6 +98,8 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
           ownKit: spec.ownKit,
           opponentName: spec.opponentName,
           opponentKit: spec.opponentKit,
+          playerName: spec.playerName,
+          playerKit: spec.playerKit,
           maxClips: spec.maxClips,
           clipsSpec: spec.clipsSpec ? local(root, spec.clipsSpec) : undefined,
           rerenderFrom: spec.rerenderFrom ? local(root, spec.rerenderFrom) : undefined,

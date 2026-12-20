@@ -4,6 +4,14 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.122.0
+
+- **全 4 動画分析スキル（自チーム・敵チーム・選手個人・コーチ練習レビュー）を Studio 動画・チャット・検証まで一気通貫で接続**:
+  - `src/reports.mjs` の `checkRecord()` が `opponent-scouting-gameplan` + `runner === 'vertex'` のレポート検証を通すように修正。
+  - `runtime/vertex-review/scripts/render_vertex_report.py` に自己完結の汎用フォールバック `_render_opponent_fallback_html()` を追加し、`.agents/skills/` 不在でも敵チーム分析レポートを完全表示可能に（公開リポジトリ向けに実チーム名・外部テンプレート非依存）。
+  - `src/ade/local.mjs` / `src/ade/analysis.mjs` / `src/ade/pi.mjs` / `src/ade/host.mjs` を拡張し、`own-team-match-review` / `opponent-scouting-gameplan` / `player-individual-analysis` / `coach-training-review` の全 4 スキルを `studioVideoPlan` とチャット自動判定（Pi への生 ID 非送信）でサポート。
+  - `src/ade/ui/studio-detail.mjs` の「動画から分析」ボタンを全試合種別で表示し、モーダル内にスキル選択とスキル別入力欄（選手名・識別特徴等）を追加。
+
 ## 0.121.0
 
 - **Vertex 動画分析の品質改善（暗転除外・`--max-clips`・`dev` 注釈時刻優先・ユニフォーム色/相手名/推論レベル指定）**:

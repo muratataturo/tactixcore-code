@@ -17,11 +17,11 @@ const result = text => ({ content: [{ type: 'text', text }], details: {} });
 const path = Type.String({ minLength: 1, maxLength: 600 });
 const maxContext = 64000;
 
-const VIDEO_REQUEST_RE = /(?:動画|映像|レポート|review|report|own-team|自チーム|スカウティング)/i;
+const VIDEO_REQUEST_RE = /(?:動画|映像|レポート|review|report|own-team|自チーム|敵チーム|相手分析|スカウティング|選手分析|個人分析|コーチ|練習)/i;
 
 function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVideoReview, seen, consumeSteers, skill, prompt }) {
   const wantsVideoTool = Boolean(planVideoReview && (
-    ['own-team-match-review', 'opponent-scouting-gameplan', 'soccer-ownteam'].includes(skill)
+    ['own-team-match-review', 'opponent-scouting-gameplan', 'player-individual-analysis', 'coach-training-review', 'soccer-ownteam'].includes(skill)
     || VIDEO_REQUEST_RE.test(prompt || '')
   ));
   if (mode === 'ask' && !wantsVideoTool) return [];
@@ -73,11 +73,20 @@ function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVid
     name: 'plan_video_review', label: '動画分析計画を作成',
     description: 'Create a verified, pending video match review plan card in the chat timeline for explicit human approval before executing Vertex AI analysis. Never executes or uploads video by itself.',
     parameters: Type.Object({
-      skill: Type.Union([Type.Literal('own-team-match-review'), Type.Literal('opponent-scouting-gameplan')]),
+      skill: Type.Union([
+        Type.Literal('own-team-match-review'),
+        Type.Literal('opponent-scouting-gameplan'),
+        Type.Literal('player-individual-analysis'),
+        Type.Literal('coach-training-review')
+      ]),
       team: Type.String({ minLength: 1, maxLength: 80 }),
       video: Type.String({ minLength: 1, maxLength: 2048 }),
       opponent: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
       ownKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+      opponentName: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+      opponentKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+      playerName: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+      playerKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
       model: Type.Optional(Type.Union([
         Type.Literal('gemini-4-neon'), Type.Literal('gemini-helium'),
         Type.Literal('gemini-4-hydrogen'), Type.Literal('gemini-4-carbon'), Type.Literal('gemini-4-argon')
@@ -92,10 +101,14 @@ function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVid
         videos: [params.video],
         opponent: params.opponent,
         ownKit: params.ownKit,
+        opponentName: params.opponentName,
+        opponentKit: params.opponentKit,
+        playerName: params.playerName,
+        playerKit: params.playerKit,
         runner: 'vertex',
         allowVertexMedia: true,
         model: params.model ?? 'gemini-4-neon',
-        thinkingLevel: params.thinkingLevel ?? 'low'
+        thinkingLevel: params.thinkingLevel ?? 'medium'
       });
       onPlan?.(planned);
       progress('動画分析計画を作成', planned.fields.team_id + ' / ' + planned.fields.coverage);
