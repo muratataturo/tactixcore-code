@@ -4,8 +4,22 @@ export const models = [
   { id: 'fast', name: 'Pi Fast', provider: 'pi', stage: 'triage', model: 'openrouter/auto' },
   { id: 'nano', name: 'GPT-5 nano', provider: 'pi', stage: 'triage', model: 'openai/gpt-5-nano' },
   { id: 'mini', name: 'GPT-5 mini', provider: 'pi', stage: 'synthesis', model: 'openai/gpt-5-mini' },
-  { id: 'synthesis', name: 'GPT-5.4 mini', provider: 'pi', stage: 'synthesis', model: 'openai/gpt-5.4-mini' }
+  { id: 'synthesis', name: 'GPT-5.4 mini', provider: 'pi', stage: 'synthesis', model: 'openai/gpt-5.4-mini' },
+  { id: 'vertex-gemini-4-carbon', name: 'Gemini 4 Carbon', provider: 'vertex', model: 'gemini-4-carbon' },
+  { id: 'vertex-gemini-4-argon', name: 'Gemini 4 Argon', provider: 'vertex', model: 'gemini-4-argon' },
+  { id: 'vertex-gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', provider: 'vertex', model: 'gemini-4-hydrogen' },
+  { id: 'vertex-gemini-3.8-flash', name: 'Gemini 3.8 Flash', provider: 'vertex', model: 'gemini-3.8-flash' },
+  { id: 'vertex-gemini-3.1-pro', name: 'Gemini 3.1 Pro Preview', provider: 'vertex', model: 'gemini-3.1-pro-preview' },
+  { id: 'vertex-gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'vertex', model: 'gemini-3.5-flash' }
 ];
+
+export const isVertexModel = model => model?.provider === 'vertex';
+
+export function defaultAiModelId({ openRouterAvailable, vertex } = {}) {
+  if (openRouterAvailable) return 'auto';
+  if (vertex?.available) return 'vertex-gemini-4-carbon';
+  return 'local';
+}
 
 // Supported reasoning levels forwarded to Pi 1.10.0 createAgentSession({ thinkingLevel }).
 export const thinkingLevels = [

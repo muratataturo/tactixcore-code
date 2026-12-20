@@ -184,7 +184,7 @@ function welcome(ctx) {
       ctx.thread().match ? choice('シュートを集計する', 'ピッチ上で決定機を確認', 'pitch', () => ctx.sendLocal('/match'))
         : !ctx.info().studio.enabled && choice('サンプル試合を開く', '架空の試合でピッチと差分を試す', 'pitch', ctx.sample),
       ready ? choice('Pi と作業する', 'モデルと操作範囲を選択', 'spark', ctx.models)
-        : choice('エージェントを設定する', 'Pi と OpenRouter の接続手順', 'settings', ctx.settings)));
+        : choice('エージェントを設定する', 'Pi（OpenRouter / Vertex AI）の接続手順', 'settings', ctx.settings)));
 }
 
 export function activeRun(r) {

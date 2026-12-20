@@ -103,13 +103,30 @@ export function composer(ctx) {
       notify('音声入力を開始できませんでした。マイク権限を確認してください。', true);
     }
   }
+  const isModelReady = model => {
+    const info = ctx.info();
+    if (!model || model.id === 'local') return true;
+    if (model.provider === 'vertex') return Boolean(info.vertex?.available);
+    return info.openRouterAvailable !== undefined ? Boolean(info.openRouterAvailable) : Boolean(info.providerAvailable);
+  };
+  const firstReadyModel = () => {
+    const info = ctx.info();
+    if (info.openRouterAvailable ?? info.providerAvailable) return 'auto';
+    if (info.vertex?.available) return 'vertex-gemini-4-carbon';
+    return 'local';
+  };
   function draft() {
     const t = ctx.thread();
     const fresh = ctx.info().studio.landing && !t.messages.length;
     const savedThinking = storageGet('localStorage', 'ade.thinkingLevel');
     const defaultThinking = t.thinkingLevel ?? (savedThinking || 'auto');
-    if (!drafts.has(t.id)) drafts.set(t.id, { prompt: '', model: ctx.info().providerAvailable ? (fresh ? 'auto' : t.model) : 'local',
-      mode: t.mode, thinkingLevel: defaultThinking, attachments: [], citations: [], skill: '', includeStudio: !!t.studio && ctx.info().studio.enabled });
+    if (!drafts.has(t.id)) {
+      const candidate = fresh ? firstReadyModel() : (t.model || firstReadyModel());
+      const modelObj = ctx.info().models.find(m => m.id === candidate);
+      const initialModel = isModelReady(modelObj) ? candidate : firstReadyModel();
+      drafts.set(t.id, { prompt: '', model: initialModel,
+        mode: t.mode, thinkingLevel: defaultThinking, attachments: [], citations: [], skill: '', includeStudio: !!t.studio && ctx.info().studio.enabled });
+    }
     return drafts.get(t.id);
   }
   function autoresize() {
@@ -255,13 +272,19 @@ export function composer(ctx) {
   }
   const useModEnter = () => storageGet('localStorage', 'ade.sendKey') === 'mod-enter';
   function hint(local) {
-    const canAsk = ctx.info().providerAvailable;
+    const info = ctx.info();
+    const canAsk = info.providerAvailable;
+    const selectedModel = info.models.find(m => m.id === draft().model);
+    const isVertex = selectedModel?.provider === 'vertex';
     const search = teamSearch(prompt.value.trim()) !== undefined;
     const modHint = useModEnter() ? (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ + Enter で送信' : 'Ctrl + Enter で送信') : 'Shift + Enter で改行';
+    const destHint = isVertex
+      ? 'Vertex AI (' + (info.vertex?.project || 'Google Cloud') + ' / ' + (info.vertex?.location || 'global') + ') に送信 ・ 利用料が発生します'
+      : 'OpenRouter に送信 ・ 利用料が発生します';
     $('hint').replaceChildren(search ? h('span', '', 'dev のチームを端末で検索 ・ Pi への送信なし') : local
-      ? h('span', '', ctx.info().demo ? 'オフラインデモ ・ Pi への送信なし' : canAsk
-        ? 'ローカル操作 ・ AI に質問するには Pi を選択' : 'Pi 未接続 ・ ローカル操作のみ')
-      : h('span', '', 'OpenRouter に送信 ・ 利用料が発生します'),
+      ? h('span', '', info.demo ? 'オフラインデモ ・ Pi への送信なし' : canAsk
+        ? 'ローカル操作 ・ AI に質問するには Pi / Vertex AI を選択' : 'Pi 未接続 ・ ローカル操作のみ')
+      : h('span', '', destHint),
     h('span', 'push'), h('span', 'keyboard-hint', modHint));
   }
   function clearMentionPopup() {
@@ -394,27 +417,48 @@ export function composer(ctx) {
     const limited = Array.from(text.trim());
     const clipped = limited.slice(0, 3200).join('') + (limited.length > 3200 ? '\n（以降省略）' : '');
     const ready = ctx.info().providerAvailable;
-    if (ready && d.model === 'local') d.model = 'auto';
+    if (ready && d.model === 'local') d.model = firstReadyModel();
     const start = d.prompt.trim() || (ready ? intent : '/note ' + intent);
     fill(start + '\n\n' + clipped.replace(/^/gm, '> '));
     notify(ready ? '入力欄に引用しました。まだ送信していません。' : 'ローカルメモの下書きに引用しました');
   }
   function modelDialog() {
     const d = draft();
-    const ready = ctx.info().providerAvailable;
+    const info = ctx.info();
+    const orReady = info.openRouterAvailable !== undefined ? Boolean(info.openRouterAvailable) : Boolean(info.providerAvailable);
+    const vertex = info.vertex ?? { available: false, location: 'global' };
     const box = h('div', 'dialog-body');
     const close = modal('エージェントを選択', box);
-    for (const model of ctx.info().models) {
+    let shownVertexHeader = false;
+    for (const model of info.models) {
       const local = model.id === 'local';
+      const isVertex = model.provider === 'vertex';
+      const enabled = local || (isVertex ? Boolean(vertex.available) : orReady);
       if (model.id === 'auto') {
         box.append(h('p', 'caption', 'PI　/　OPENROUTER'));
-        if (!ready) box.append(h('div', 'callout', '現在は未接続です。', button('設定方法', 'settings', () => {
+        if (!orReady) box.append(h('div', 'callout', 'OpenRouter は未接続です。', button('設定方法', 'settings', () => {
           close(); ctx.settings();
         }, 'text-btn')));
       }
+      if (isVertex && !shownVertexHeader) {
+        shownVertexHeader = true;
+        box.append(h('p', 'caption', 'PI　/　VERTEX AI（GOOGLE CLOUD）'));
+        if (vertex.available) {
+          const authLabel = vertex.method === 'api_key' ? 'API キー' : vertex.method === 'service_account' ? 'サービスアカウント' : 'ADC';
+          box.append(h('small', 'muted', '認証済み: ' + (vertex.project ? vertex.project + ' / ' : '') + vertex.location + '（' + authLabel + '）'));
+        } else {
+          box.append(h('div', 'callout', vertex.reason || 'Vertex AI は未認証です。',
+            button('再確認', 'refresh', async () => {
+              await ctx.refreshVertex?.();
+              close();
+              modelDialog();
+            }, 'text-btn'),
+            button('設定方法', 'settings', () => { close(); ctx.settings(); }, 'text-btn')));
+        }
+      }
       const desc = local ? '外部送信なし。集計、診断、メモなどの操作' : model.id === 'auto' ? '分析・実装向けの自動選択'
         : model.id === 'fast' ? '軽い相談向けの自動選択' : model.model;
-      box.append(h('button', { class: 'choice', disabled: !local && !ready, onclick: () => {
+      box.append(h('button', { class: 'choice', disabled: !enabled, onclick: () => {
         d.model = model.id;
         if (local) { d.attachments = []; d.skill = ''; }
         close();
@@ -424,12 +468,12 @@ export function composer(ctx) {
       } }, icon(local ? 'terminal' : 'spark'), h('div', '', h('b', '', model.name), h('small', '', desc)),
       h('span', 'push'), d.model === model.id && icon('check')));
     }
-    if (ready) {
+    if (info.providerAvailable) {
       box.append(h('p', 'caption', 'PI の操作範囲'));
       for (const [mode, title, desc] of modes) {
         box.append(h('button', { class: 'choice', onclick: () => {
           d.mode = mode;
-          if (d.model === 'local') d.model = 'auto';
+          if (d.model === 'local') d.model = firstReadyModel();
           close();
           controls();
           suggestions();
@@ -448,7 +492,7 @@ export function composer(ctx) {
         onclick: () => {
           d.thinkingLevel = level.id;
           storageSet('localStorage', 'ade.thinkingLevel', level.id);
-          if (d.model === 'local' && ctx.info().providerAvailable) d.model = 'auto';
+          if (d.model === 'local' && ctx.info().providerAvailable) d.model = firstReadyModel();
           close();
           controls();
           prompt.focus();
@@ -473,7 +517,7 @@ export function composer(ctx) {
     if (d.attachments.length >= 4) return notify('添付は4ファイルまでです。', true);
     if (!ctx.info().providerAvailable) return ctx.settings();
     if (!d.attachments.some(a => a.path === file.path)) d.attachments.push({ path: file.path, sha: file.sha });
-    if (d.model === 'local') d.model = 'auto';
+    if (d.model === 'local') d.model = firstReadyModel();
     ctx.chat();
     controls();
     suggestions();
@@ -522,7 +566,7 @@ export function composer(ctx) {
       }
       d.thinkingLevel = match.id;
       storageSet('localStorage', 'ade.thinkingLevel', match.id);
-      if (d.model === 'local' && ctx.info().providerAvailable) d.model = 'auto';
+      if (d.model === 'local' && ctx.info().providerAvailable) d.model = firstReadyModel();
       render();
       return notify('推論レベルを ' + match.name + ' に変更しました');
     }
@@ -532,13 +576,16 @@ export function composer(ctx) {
     const action = { ...rest, prompt: text + citedBlock };
     const studio = passesToPi && includeStudio && ctx.thread().studio;
     if (studio) action.studioConsent = studio.sha;
-    const scope = id + '/' + d.mode;
+    const selectedModel = ctx.info().models.find(m => m.id === d.model);
+    const isVertex = selectedModel?.provider === 'vertex';
+    const destLabel = isVertex ? 'Vertex AI（Google Cloud）' : 'OpenRouter';
+    const scope = id + '/' + d.mode + '/' + (isVertex ? 'vertex' : 'openrouter');
     if (passesToPi && (studio || !consented.has(scope))) {
-      const yes = await ask({ title: 'Pi へ送信しますか？', submit: '送信する', detail: [
+      const yes = await ask({ title: (isVertex ? 'Vertex AI' : 'Pi') + ' へ送信しますか？', submit: '送信する', detail: [
         h('p', '', modes.find(([mode]) => mode === d.mode)[2]),
         studio && h('div', '', h('b', '', '今回送信する dev の集計'), h('pre', 'raw', studio.summary),
           h('p', '', '集計にはチーム名、試合名、ID、選手名、動画、メモは含まれません。')),
-        h('p', '', 'この依頼と直近の Pi 会話、添付、参照したファイルの内容を OpenRouter に送ります。利用料が発生します。'),
+        h('p', '', 'この依頼と直近の Pi 会話、添付、参照したファイルの内容を ' + destLabel + ' に送ります。利用料が発生します。'),
         h('p', '', '秘密情報や共有できない試合データを含めないでください。ファイルへの反映には承認が必要です。')
       ] });
       if (!yes || current !== id) return;

@@ -39,7 +39,7 @@ async function fit(page, width, height = 880) {
   assert.doesNotMatch(await page.locator('#panel').innerText(), /\b(false|undefined|null)\b/);
 }
 async function open(options, width = 1440) {
-  const host = await startAde({ env: {}, ...options });
+  const host = await startAde({ env: { CLOUDSDK_CONFIG: join(options.profile, 'no-gcloud') }, ...options });
   after(() => host.close());
   const origin = new URL(host.url).origin;
   const page = await chrome.newPage({ viewport: { width, height: 900 }, locale: 'ja-JP' });

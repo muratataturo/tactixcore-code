@@ -1,6 +1,10 @@
 import { Type } from 'typebox';
-import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
+import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
+import { InMemoryCredentialStore, InMemoryModelsStore } from '@earendil-works/pi-ai';
+import { GOOGLE_VERTEX_MODELS } from '@earendil-works/pi-ai/providers/google-vertex.models';
+import { streamSimple as vertexStreamSimple } from '@earendil-works/pi-ai/api/google-vertex';
 import { createOpenRouterRuntime, openRouterStream, resolveRoute, responseOutcome } from '../pi.mjs';
+import { buildVertexRuntimeEnv } from './vertex-auth.mjs';
 import { Trace } from '../telemetry.mjs';
 import { createUsageLedger } from '../usage.mjs';
 import { digest } from '../analysis-plan.mjs';
@@ -60,16 +64,86 @@ function fileTools({ workspace, mode, signal, progress, propose, seen, consumeSt
   return tools;
 }
 
+export async function createVertexRuntime(modelId, stream, maxTokens = 8192) {
+  const base = GOOGLE_VERTEX_MODELS[modelId];
+  ensure(base, 'BAD_MODEL', '選択した Vertex AI モデルを利用できません。');
+  const modelRuntime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
+    modelsPath: null, refreshOnCreate: false
+  });
+  modelRuntime.registerProvider('google-vertex', {
+    baseUrl: base.baseUrl, api: 'google-vertex', apiKey: 'gcp-vertex-credentials',
+    streamSimple: stream,
+    models: [{ ...base, maxTokens: Math.min(base.maxTokens ?? maxTokens, maxTokens) }]
+  });
+  return { modelRuntime, model: modelRuntime.getModel('google-vertex', modelId) };
+}
+
+function createVertexStream({ trace, parent, modelId, auth, env, maxRequests, maxTokens, recordUsage, fetchModel }) {
+  let requests = 0;
+  const scopedEnv = buildVertexRuntimeEnv(auth, env);
+  const apiKey = auth.method === 'api_key' && typeof env?.GOOGLE_CLOUD_API_KEY === 'string'
+    ? env.GOOGLE_CLOUD_API_KEY.trim() : undefined;
+  return (model, context, options) => {
+    const turn = ++requests;
+    if (turn > maxRequests) throw new Error('Pi request limit reached');
+    const span = trace.start(`chat ${modelId}`, {
+      parent, kind: 3, fields: {
+        'gen_ai.operation.name': 'chat',
+        'gen_ai.provider.name': 'google-vertex',
+        'gen_ai.request.model': modelId,
+        'tactixcore.vertex.location': auth.location
+      }
+    });
+    const started = performance.now();
+    const tokenLimit = Math.min(maxTokens, options?.maxTokens ?? maxTokens);
+    const stream = vertexStreamSimple(model, context, {
+      ...options,
+      ...(apiKey ? { apiKey } : { project: auth.project, location: auth.location, env: scopedEnv }),
+      maxTokens: tokenLimit,
+      ...(fetchModel ? { fetch: fetchModel } : {})
+    });
+    void stream.result().then(message => {
+      const outcome = responseOutcome(message);
+      recordUsage?.({
+        model: message.model || modelId,
+        usage: {
+          prompt_tokens: message.usage?.input,
+          completion_tokens: message.usage?.output,
+          prompt_tokens_details: { cached_tokens: message.usage?.cacheRead },
+          completion_tokens_details: { reasoning_tokens: message.usage?.reasoning },
+          cost: message.usage?.cost?.total
+        },
+        outcome, tokenLimit, elapsedMs: Math.round(performance.now() - started), traceId: trace.traceId
+      });
+      span.end({
+        'gen_ai.response.model': message.model || modelId,
+        'gen_ai.usage.input_tokens': message.usage?.input,
+        'gen_ai.usage.output_tokens': message.usage?.output,
+        'tactixcore.response.outcome': outcome
+      }, ['error', 'aborted'].includes(message.stopReason) ? message.stopReason : undefined);
+    }, () => {
+      span.end({}, 'stream_error');
+    });
+    return stream;
+  };
+}
+
 // Each turn has a fresh, in-memory Pi session. Only successful Pi exchanges
 // travel to the next turn. Local notes, tool transcripts and report bodies
 // are never implicitly replayed as chat history.
 export async function runPiTurn(options) {
-  const { key, model, stage, skill, prompt, history, threadId, signal, workspace, attachments, agentDir,
-    onText, thinkingLevel, fetchModel = globalThis.fetch } = options;
+  const { key, model, providerKind = 'pi', vertexAuth, env = process.env, stage, skill, prompt, history,
+    threadId, signal, workspace, attachments, agentDir, onText, thinkingLevel, fetchModel } = options;
   const activeThinking = thinkingLevel && thinkingLevel !== 'auto' ? thinkingLevel : undefined;
   const enableReasoning = Boolean(activeThinking && activeThinking !== 'off');
-  ensure(key, 'NO_KEY', 'OpenRouter のキーを設定してから再起動してください。');
-  const route = resolveRoute(model, stage);
+  const isVertex = providerKind === 'vertex';
+  if (isVertex) {
+    ensure(vertexAuth?.available, 'NO_VERTEX_AUTH', 'Vertex AI の認証を設定してください（gcloud auth application-default login）。');
+  } else {
+    ensure(key, 'NO_KEY', 'OpenRouter のキーを設定してから再起動してください。');
+  }
+  const route = isVertex ? { id: model } : resolveRoute(model, stage);
   const trace = new Trace();
   const parent = trace.start('invoke_agent tactixcore-ade');
   const ledger = createUsageLedger();
@@ -83,13 +157,19 @@ export async function runPiTurn(options) {
   signal.addEventListener('abort', abort, { once: true });
   try {
     signal.throwIfAborted();
-    const provider = await createOpenRouterRuntime(route, openRouterStream({
-      trace, parent, route, key, maxRequests: tools.length ? 8 : 1, maxTokens: budget,
-      sessionKey: () => digest(threadId), recordUsage: entry => {
-        ledger.record(entry);
-        options.onUsage?.(ledger.snapshot());
-      }, fetchModel
-    }), budget, { reasoning: enableReasoning });
+    const recordUsage = entry => {
+      ledger.record(entry);
+      options.onUsage?.(ledger.snapshot());
+    };
+    const provider = isVertex
+      ? await createVertexRuntime(model, createVertexStream({
+        trace, parent, modelId: model, auth: vertexAuth, env,
+        maxRequests: tools.length ? 8 : 1, maxTokens: budget, recordUsage, fetchModel
+      }), budget)
+      : await createOpenRouterRuntime(route, openRouterStream({
+        trace, parent, route, key, maxRequests: tools.length ? 8 : 1, maxTokens: budget,
+        sessionKey: () => digest(threadId), recordUsage, fetchModel: fetchModel ?? globalThis.fetch
+      }), budget, { reasoning: enableReasoning });
     const resourceLoader = new DefaultResourceLoader({
       cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true,
       noThemes: true, noContextFiles: true,
