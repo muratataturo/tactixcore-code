@@ -21,6 +21,8 @@ from google.oauth2.credentials import Credentials
 
 from render_vertex_report import estimate_vertex_cost, mmss, render_opponent_html, render_own_team_html
 from render_player_and_coach import render_coach_html, render_player_html
+from render_skill_templates import render_official_coach_html, render_official_player_html
+from generate_space_annotations import generate_space_annotations
 
 OWN_TEAM_SCHEMA = {
     "type": "OBJECT",
@@ -993,6 +995,8 @@ def main() -> int:
     ap.add_argument("--highlight-url", default=None)
     ap.add_argument("--spatial-links-json", default=None)
     ap.add_argument("--seeded-annos-json", default=None)
+    ap.add_argument("--auto-space-annos", action="store_true", help="Generate frame-coordinate Space/Arrow initial_annotations.json via Vertex AI")
+    ap.add_argument("--space-max-clips", type=int, default=18)
     ap.add_argument("--game-id", required=True)
     ap.add_argument("--input", required=True)
     ap.add_argument("--model", required=True)
@@ -1304,8 +1308,23 @@ def main() -> int:
         spatial_links = json.loads(Path(args.spatial_links_json).read_text(encoding="utf-8"))
 
     seeded_annos: list[dict[str, Any]] | None = None
+    space_meta: dict[str, Any] | None = None
     if args.seeded_annos_json and Path(args.seeded_annos_json).is_file():
         seeded_annos = json.loads(Path(args.seeded_annos_json).read_text(encoding="utf-8"))
+    elif args.auto_space_annos and not args.rerender_from:
+        seeded_annos, space_meta = generate_space_annotations(
+            clips=clips,
+            mode=args.mode,
+            run_dir=run_dir,
+            project=args.vertex_project,
+            location=args.vertex_location,
+            account=args.vertex_account,
+            model=args.model,
+            thinking_level=args.thinking_level,
+            target_desc=args.player_name or args.team_name,
+            concurrency=args.audit_concurrency,
+            max_clips=args.space_max_clips,
+        )
 
     memory_status = load_personalization_and_memory(playground_root, args.team_id, args.player_name, args.mode)
 
@@ -1319,9 +1338,15 @@ def main() -> int:
     elif args.mode == "opponent":
         html_out = render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, seeded_annos=seeded_annos)
     elif args.mode == "player":
-        html_out = render_player_html(parsed, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
+        if (playground_root / ".agents/skills/player-individual-analysis/templates/reference_builder.py").is_file():
+            html_out = render_official_player_html(playground_root, parsed, clips, meta, initial_annotations=seeded_annos, has_base_3d=has_base_3d, run_dir=run_dir, highlight_url=args.highlight_url, cost_info=cost_info)
+        else:
+            html_out = render_player_html(parsed, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
     else:
-        html_out = render_coach_html(parsed, clips, meta, spatial_links=spatial_links, roster_players=roster_players, cost_info=cost_info)
+        if (playground_root / ".agents/skills/coach-training-review/scripts/build_training_report.py").is_file():
+            html_out = render_official_coach_html(playground_root, parsed, clips, meta, roster_players=roster_players, initial_annotations=seeded_annos, has_base_3d=has_base_3d, cost_info=cost_info)
+        else:
+            html_out = render_coach_html(parsed, clips, meta, spatial_links=spatial_links, roster_players=roster_players, cost_info=cost_info)
     index_path = run_dir / "index.html"
     index_path.write_text(html_out, encoding="utf-8")
 
@@ -1357,6 +1382,7 @@ def main() -> int:
         "has_base_3d": has_base_3d,
         "personalization_status": memory_status,
         "seeded_annos_count": len(seeded_annos) if seeded_annos is not None else None,
+        "space_annos_meta": space_meta,
         "report_data_sha256": audit["report_data_sha256"],
         "index_html_sha256": audit["index_html_sha256"],
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
