@@ -740,3 +740,47 @@ test('v0.60: Batch 4 regressions (single-pass PR checks, usage guards, pre-abort
     err => err?.name === 'AbortError'
   );
 });
+
+test('v0.79: Batch 5 regressions (local single-pass, CJK URL O(N), studio-view unique, terminal pre-abort)', async t => {
+  const f = setup(t);
+
+  // local.mjs matchAnswer() O(N) max xG and single-pass period totals
+  const { example, matchData } = await import('../src/ade/match.mjs');
+  const { matchAnswer } = await import('../src/ade/local.mjs');
+  const parsed = matchData(example);
+  const full = matchAnswer(parsed, 0);
+  assert.equal(full.kind, 'shots');
+  assert.equal(full.focus, parsed.shots.find(s => s.minute === 64).id);
+  assert.match(full.text, /1.29|0.57/);
+
+  // O(N) multi-URL CJK boundary splitting parity across server & UI helpers
+  const multi = '参照 https://example.com/aを確認し、次に https://example.org/bも確認';
+  const uiParts = splitCjkUrlToken(multi);
+  assert.equal(uiParts.length, 3);
+  assert.equal(uiParts[0], '参照 https://example.com/a');
+  const srv = splitCjkUrlBoundaries(multi);
+  assert.equal(srv.split('\u200b').length, 3);
+
+  // studio-view.mjs single-pass gameList() scopes by team and rejects duplicate keys
+  const { gameList } = await import('../src/ade/studio-view.mjs');
+  const team = { key: 'tk', account: 'acc1', id: 'team1' };
+  const scoped = gameList({ count: 2, games: [
+    { account_id: 'acc1', team_id: 'team1', game_id: 'g1', workspace_id: 'w1', name: 'A', kind: 'own', videos_count: 1 },
+    { account_id: 'acc1', team_id: 'other', game_id: 'g2', workspace_id: 'w2', name: 'B', kind: 'own', videos_count: 1 }
+  ] }, team);
+  assert.equal(scoped.length, 1);
+  assert.equal(scoped[0].id, 'g1');
+  assert.throws(() => gameList({ count: 2, games: [
+    { account_id: 'acc1', team_id: 'team1', game_id: 'g1', workspace_id: 'w1', name: 'A', kind: 'own', videos_count: 1 },
+    { account_id: 'acc1', team_id: 'team1', game_id: 'g1', workspace_id: 'w1', name: 'A', kind: 'own', videos_count: 1 }
+  ] }, team));
+
+  // terminal.mjs rejects pre-aborted signal cleanly
+  const { runTerminalCommand } = await import('../src/ade/terminal.mjs');
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    runTerminalCommand(f.root, 'echo hi', { signal: ac.signal, onText: () => {}, progress: () => {} }),
+    err => err?.name === 'AbortError'
+  );
+});
