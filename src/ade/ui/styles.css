@@ -76,7 +76,7 @@ small { display: block; }
 pre { tab-size: 2; }
 pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.75; }
 .push { margin-left: auto; }
-.truncate { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.truncate { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
 .muted { color: var(--muted); line-height: 1.75; }
 .positive { color: var(--accent); }
 .negative, .failure { color: var(--negative); }
