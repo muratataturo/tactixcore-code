@@ -830,6 +830,23 @@ export function createHost(options) {
       save(t);
       return { git };
     }
+    if (op === 'gitStageAll') {
+      const git = workspace(t).stageAll();
+      save(t);
+      return { git };
+    }
+    if (op === 'gitUnstageAll') {
+      const git = workspace(t).unstageAll();
+      save(t);
+      return { git };
+    }
+    if (op === 'gitDiscard') {
+      ensure(input.confirm === true, 'DISCARD_CONFIRM', '破棄する変更を確認してください。');
+      const git = workspace(t).discard(input.path);
+      t.messages.push(message('system', '作業ファイルの変更を破棄しました: ' + input.path));
+      save(t);
+      return { git };
+    }
     if (op === 'gitCommit') {
       ensure(input.confirm === true, 'COMMIT_CONFIRM', 'コミット内容を確認してください。');
       const result = workspace(t).commit(input.message, input.paths, { stagedOnly: input.stagedOnly === true });
