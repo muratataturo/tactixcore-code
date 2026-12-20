@@ -31,7 +31,7 @@ async function nodeProcess(args, { root, input, signal, onText, timeout }) {
     return await new Promise((resolve, reject) => {
       const proc = spawn(process.execPath, args, { env, shell: false, windowsHide: true, detached: grouped,
         cwd: input === undefined ? root : temp, stdio: ['pipe', 'pipe', 'pipe'] });
-      let output = '', truncated = false, timedOut = false, update, last = 0;
+      let output = '', truncated = false, timedOut = false, settled = false, update, last = 0;
       const stop = () => {
         if (!proc.pid) return;
         try {
@@ -40,7 +40,12 @@ async function nodeProcess(args, { root, input, signal, onText, timeout }) {
         } catch { /* already exited */ }
       };
       const timer = setTimeout(() => { timedOut = true; stop(); }, timeout);
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+      };
       signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
       const append = chunk => {
         output += chunk;
         if (output.length > maxLog) {
@@ -56,13 +61,15 @@ async function nodeProcess(args, { root, input, signal, onText, timeout }) {
       for (const stream of [proc.stdout, proc.stderr]) stream.setEncoding('utf8').on('data', append);
       proc.stdin.on('error', () => {}); // a cancelled command can close stdin early
       proc.on('error', () => {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', stop);
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(new AdeError('CHECK_START', 'Node.js を起動できません。'));
       });
       proc.once('close', code => {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', stop);
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve({ code, passed: code === 0 && !timedOut, output:
           (timedOut ? '制限時間を超えたため停止しました。\n' : '') + (truncated ? '…先頭の出力を省略…\n' : '') + clean(output, root).trim() });
       });
