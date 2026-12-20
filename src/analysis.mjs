@@ -487,8 +487,9 @@ function startEngine(plan, env, traceparent, signal) {
         if (process.stderr?.isTTY) process.stderr.write('\r\x1b[2K');
       }
     };
-    child.once('error', error => { clear(); fail(error); });
-    child.once('close', code => { clear(); done(code); });
+    let settled = false;
+    child.once('error', error => { if (settled) return; settled = true; clear(); fail(error); });
+    child.once('close', code => { if (settled) return; settled = true; clear(); done(code); });
   });
 }
 
