@@ -1,4 +1,4 @@
-import { $, h, button, tool, ask, modal, select, notify, showError, storageGet } from './render.mjs';
+import { $, h, button, tool, ask, modal, select, notify, showError, storageGet, storageSet } from './render.mjs';
 import { icon } from './icons.mjs';
 import { countSecrets, redactSecrets } from './text.mjs';
 
@@ -96,8 +96,10 @@ export function composer(ctx) {
   function draft() {
     const t = ctx.thread();
     const fresh = ctx.info().studio.landing && !t.messages.length;
+    const savedThinking = storageGet('localStorage', 'ade.thinkingLevel');
+    const defaultThinking = t.thinkingLevel ?? (savedThinking || 'auto');
     if (!drafts.has(t.id)) drafts.set(t.id, { prompt: '', model: ctx.info().providerAvailable ? (fresh ? 'auto' : t.model) : 'local',
-      mode: t.mode, attachments: [], citations: [], skill: '', includeStudio: !!t.studio && ctx.info().studio.enabled });
+      mode: t.mode, thinkingLevel: defaultThinking, attachments: [], citations: [], skill: '', includeStudio: !!t.studio && ctx.info().studio.enabled });
     return drafts.get(t.id);
   }
   function autoresize() {
@@ -123,8 +125,16 @@ export function composer(ctx) {
       'aria-label': 'エージェントを選択　' + model.name }));
     $('choices').lastElementChild.append(icon('down', 12));
     if (local) $('choices').append(button('操作', 'layers', commandDialog, 'chip'));
-    else $('choices').append(select('操作範囲', modes.map(([value, text]) => ({ value, text })), d.mode, value => { d.mode = value; controls(); }),
-      tool('サッカー Skill を選択', 'ball', skillDialog));
+    else {
+      const levels = ctx.info().thinkingLevels ?? [];
+      const curLevel = levels.find(l => l.id === d.thinkingLevel) ?? levels[0];
+      $('choices').append(select('操作範囲', modes.map(([value, text]) => ({ value, text })), d.mode, value => { d.mode = value; controls(); }),
+        curLevel && button('推論: ' + curLevel.name, 'activity', thinkingDialog, 'chip', {
+          'aria-label': '推論レベルを選択　' + curLevel.name,
+          title: 'Pi の推論レベル（⌘K から変更可）'
+        }),
+        tool('サッカー Skill を選択', 'ball', skillDialog));
+    }
     $('context').replaceChildren(...d.attachments.map(file => button(file.path, 'close', () => {
       d.attachments = d.attachments.filter(a => file !== a);
       controls();
@@ -414,6 +424,24 @@ export function composer(ctx) {
       }
     }
   }
+  function thinkingDialog() {
+    const d = draft();
+    const levels = ctx.info().thinkingLevels ?? [];
+    const close = modal('推論レベルを選択', h('div', 'dialog-body',
+      h('p', 'muted', 'Pi の createAgentSession({ thinkingLevel }) に渡す推論レベルを選びます（既定値として保存されます）。'),
+      levels.map(level => h('button', {
+        class: 'choice',
+        onclick: () => {
+          d.thinkingLevel = level.id;
+          storageSet('localStorage', 'ade.thinkingLevel', level.id);
+          if (d.model === 'local' && ctx.info().providerAvailable) d.model = 'auto';
+          close();
+          controls();
+          prompt.focus();
+        }
+      }, icon('activity'), h('div', '', h('b', '', level.name), h('small', '', level.desc)),
+      h('span', 'push'), (d.thinkingLevel ?? 'auto') === level.id && icon('check')))));
+  }
   function commandDialog() {
     const close = modal('ローカル操作', h('div', 'dialog-body', available.map(([cmd, label, symbol]) =>
       button(label + '　' + cmd, symbol, () => { close(); fill(cmd); }, 'choice'))));
@@ -530,5 +558,5 @@ export function composer(ctx) {
       list?.classList.remove('command-list');
     }
   };
-  return { render, renderQueue, fill, attach, quote, cite, modelDialog, dirty: () => [...drafts.values()].some(d => d.prompt.trim()) };
+  return { render, renderQueue, fill, attach, quote, cite, modelDialog, thinkingDialog, dirty: () => [...drafts.values()].some(d => d.prompt.trim()) };
 }
