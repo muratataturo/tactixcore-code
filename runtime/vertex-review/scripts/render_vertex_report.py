@@ -160,6 +160,7 @@ def render_own_team_html(
     has_base_3d: bool = False,
     cost_info: dict[str, Any] | None = None,
     grounded_growth: dict[str, Any] | None = None,
+    seeded_annos: list[dict[str, Any]] | None = None,
 ) -> str:
     copy_assets(run_dir, playground_root, "own")
     tpl_path = playground_root / ".agents/skills/own-team-match-review/templates/comprehensive_reference.html"
@@ -422,17 +423,29 @@ def render_own_team_html(
     findings = data.get("tactical_findings", [])
     strengths = [f for f in findings if f.get("category") == "strength"]
     issues = [f for f in findings if f.get("category") == "issue"]
+    clip_by_id = {c["id"]: c for c in clips}
+    def _jp_lbl(cid: str) -> str:
+        a_ = audit_by_id.get(cid, {})
+        c_ = clip_by_id.get(cid, {})
+        ts_ = a_.get("timestamp_mmss") or c_.get("mmss") or ""
+        ev_ = str(a_.get("event_type") or c_.get("label") or "").replace(cid, "").strip(" ・|")
+        return f"{ts_}・{ev_[:14]}" if (ts_ and ev_) else (ts_ or ev_ or "確認プレー")
+    def _clean_prose(txt: Any) -> str:
+        s = str(txt or "")
+        s = re.sub(r"[（(]\s*clip_\d+(?:\s*[,、・]\s*clip_\d+)*\s*[）)]", "", s)
+        s = re.sub(r"\bclip_(\d+)\b", lambda m: _jp_lbl(f"clip_{m.group(1)}"), s)
+        return s
     findings_html = "".join(
         f'<article class="finding has-media">'
         f'<div class="f-media"><button type="button" class="f-thumb" data-clip-id="{esc((f.get("clip_ids") or [default_clip])[0])}">'
         f'<img src="./thumbs/{esc((f.get("clip_ids") or [default_clip])[0])}.jpg" alt="" loading="lazy"/>'
         f'<span class="f-play">▶</span></button></div>'
         f'<div class="f-body"><div class="pill-row"><span class="pill {"" if f.get("category")=="strength" else "pill-amber"}">'
-        f'{"強み" if f.get("category")=="strength" else "課題"}</span><span class="f-time">{esc(", ".join(f.get("clip_ids",[])))}</span></div>'
-        f'<h3>{esc(f.get("title",""))}</h3>'
-        f'<ul class="f-bullets">{"".join(f"<li>{esc(b)}</li>" for b in f.get("bullets",[]))}</ul>'
-        f'<p class="f-rule"><mark class="hl-t">次の基準：</mark> {esc(f.get("coaching_rule",""))}</p>'
-        f'<div class="f-clips">{"".join(f"<button type=\"button\" class=\"clip-chip\" data-clip-id=\"{esc(cid)}\">▶ {esc(cid)}</button>" for cid in f.get("clip_ids",[]))}</div>'
+        f'{"強み" if f.get("category")=="strength" else "課題"}</span><span class="f-time">{esc(" / ".join(_jp_lbl(cid) for cid in f.get("clip_ids",[])))}</span></div>'
+        f'<h3>{esc(_clean_prose(f.get("title","")))}</h3>'
+        f'<ul class="f-bullets">{"".join(f"<li>{esc(_clean_prose(b))}</li>" for b in f.get("bullets",[]))}</ul>'
+        f'<p class="f-rule"><mark class="hl-t">次の基準：</mark> {esc(_clean_prose(f.get("coaching_rule","")))}</p>'
+        f'<div class="f-clips">{"".join(f"<button type=\"button\" class=\"clip-chip\" data-clip-id=\"{esc(cid)}\">▶ {esc(_jp_lbl(cid))}</button>" for cid in f.get("clip_ids",[]))}</div>'
         f'</div></article>'
         for f in findings
     )
@@ -524,7 +537,7 @@ def render_own_team_html(
         f'<li><strong>練習メニュー：</strong>{esc(a.get("drill_name",""))}</li>'
         f'<li><strong>成功条件：</strong>{esc(a.get("success_criteria",""))}</li>'
         f'</ul>'
-        f'<div class="f-clips">{"".join(f"<button type=\"button\" class=\"clip-chip\" data-clip-id=\"{esc(cid)}\">▶ {esc(cid)}</button>" for cid in a.get("evidence_clip_ids",[]))}</div>'
+        f'<div class="f-clips">{"".join(f"<button type=\"button\" class=\"clip-chip\" data-clip-id=\"{esc(cid)}\">▶ {esc(_jp_lbl(cid))}</button>" for cid in a.get("evidence_clip_ids",[]))}</div>'
         f'</article>'
         for i, a in enumerate(data.get("next_match_actions", []))
     )
@@ -611,6 +624,23 @@ def render_own_team_html(
     out = tpl
     for k, v in replacements.items():
         out = out.replace(k, str(v))
+    if seeded_annos is not None:
+        seeded_json = json.dumps(seeded_annos, ensure_ascii=False)
+        if re.search(r"const DEFAULT_SEEDED_ANNOS = \[.*?\];", out, flags=re.S):
+            out = re.sub(
+                r"const DEFAULT_SEEDED_ANNOS = \[.*?\];",
+                f"const DEFAULT_SEEDED_ANNOS = {seeded_json};",
+                out,
+                count=1,
+                flags=re.S,
+            )
+        else:
+            out = out.replace(
+                "function loadAllSaved() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch (e) { return []; } }",
+                f"const DEFAULT_SEEDED_ANNOS = {seeded_json};\n"
+                "  function loadAllSaved() { try { const v = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return Array.isArray(v) && v.length ? v : DEFAULT_SEEDED_ANNOS.slice(); } catch (e) { return DEFAULT_SEEDED_ANNOS.slice(); } }",
+                1,
+            )
     file_notice = (
         '<script>(function(){if(location.protocol==="file:"){var d=document.createElement("div");'
         'd.style.cssText="position:fixed;bottom:14px;right:14px;max-width:460px;z-index:9999;background:#141814;color:#f8faf8;padding:12px 14px;border-radius:10px;font:12px/1.55 Inter,Noto Sans JP,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,.35);";'
@@ -629,6 +659,7 @@ def render_opponent_html(
     run_dir: Path,
     has_base_3d: bool = False,
     cost_info: dict[str, Any] | None = None,
+    seeded_annos: list[dict[str, Any]] | None = None,
 ) -> str:
     copy_assets(run_dir, playground_root, "opponent")
     ref_path = playground_root / ".agents/skills/opponent-scouting-gameplan/templates/scouting_report_template.html"
@@ -687,48 +718,60 @@ def render_opponent_html(
 
     patterns_js = []
     pat_visuals_js: dict[str, Any] = {}
+    clip_by_id = {c["id"]: c for c in clips}
+    def _opp_jp_lbl(cid: str) -> str:
+        a_ = audit_by_id.get(cid, {})
+        c_ = clip_by_id.get(cid, {})
+        ts_ = a_.get("timestamp_mmss") or c_.get("mmss") or ""
+        ev_ = str(a_.get("event_type") or c_.get("label") or "").replace(cid, "").strip(" ・|")
+        return f"{ts_}・{ev_[:14]}" if (ts_ and ev_) else (ts_ or ev_ or "確認プレー")
+    def _opp_clean(txt: Any) -> str:
+        s = str(txt or "")
+        s = re.sub(r"[（(]\s*clip_\d+(?:\s*[,、・]\s*clip_\d+)*\s*[）)]", "", s)
+        s = re.sub(r"\bclip_(\d+)\b", lambda m: _opp_jp_lbl(f"clip_{m.group(1)}"), s)
+        return s
     pat_clip_meta_js: dict[str, Any] = {}
     for w in data.get("neutralize_weapons", []):
         pid = w.get("id", "O1")
         cids = w.get("clip_ids") or [default_clip]
         patterns_js.append({
             "id": pid, "kind": "attack", "grade": "警戒度 S", "repro": f"{len(cids)}場面確認",
-            "title": w.get("title", ""),
-            "bullets": [esc(b) for b in w.get("bullets", [])],
-            "actions": [esc(w.get("counter_rule", ""))],
+            "title": _opp_clean(w.get("title", "")),
+            "bullets": [esc(_opp_clean(b)) for b in w.get("bullets", [])],
+            "actions": [esc(_opp_clean(w.get("counter_rule", "")))],
             "clips": cids,
         })
         pat_visuals_js[pid] = {
-            "shortOpp": [esc(b[:44]) for b in w.get("bullets", [])[:2]],
-            "shortAct": f"<mark class='hl-t'>{esc(w.get('counter_rule',''))}</mark>",
+            "shortOpp": [esc(_opp_clean(b)[:44]) for b in w.get("bullets", [])[:2]],
+            "shortAct": f"<mark class='hl-t'>{esc(_opp_clean(w.get('counter_rule','')))}</mark>",
             "zones": [{"x": 82, "y": 46, "rx": 11, "ry": 10, "c": "rgba(232,96,76,.28)", "s": "#f07567", "lbl": pid}],
             "oppNodes": [{"x": 52, "y": 54, "l": "起点"}, {"x": 68, "y": 48, "l": "推進"}, {"x": 84, "y": 38, "l": "CF"}],
             "oppArrows": [{"x1": 52, "y1": 54, "x2": 68, "y2": 48, "d": 0}, {"x1": 68, "y1": 48, "x2": 84, "y2": 38, "d": 1}],
             "cntNodes": [{"x": 72, "y": 50, "l": "DF"}, {"x": 80, "y": 34, "l": "CB"}],
             "cntArrows": [{"x1": 72, "y1": 50, "x2": 66, "y2": 42, "d": 1}],
         }
-        pat_clip_meta_js[pid] = [{"cid": cid, "fit": 95 - i * 4, "imp": 92 - i * 3, "impLbl": f"確認 {cid}"} for i, cid in enumerate(cids)]
+        pat_clip_meta_js[pid] = [{"cid": cid, "fit": 95 - i * 4, "imp": 92 - i * 3, "impLbl": _opp_jp_lbl(cid)} for i, cid in enumerate(cids)]
 
     for w in data.get("exploit_weaknesses", []):
         pid = w.get("id", "W1")
         cids = w.get("clip_ids") or [default_clip]
         patterns_js.append({
             "id": pid, "kind": "defense", "grade": "狙い目 A", "repro": f"{len(cids)}場面確認",
-            "title": w.get("title", ""),
-            "bullets": [esc(b) for b in w.get("bullets", [])],
-            "actions": [esc(w.get("attack_rule", ""))],
+            "title": _opp_clean(w.get("title", "")),
+            "bullets": [esc(_opp_clean(b)) for b in w.get("bullets", [])],
+            "actions": [esc(_opp_clean(w.get("attack_rule", "")))],
             "clips": cids,
         })
         pat_visuals_js[pid] = {
-            "shortOpp": [esc(b[:44]) for b in w.get("bullets", [])[:2]],
-            "shortAct": f"<mark class='hl-t'>{esc(w.get('attack_rule',''))}</mark>",
+            "shortOpp": [esc(_opp_clean(b)[:44]) for b in w.get("bullets", [])[:2]],
+            "shortAct": f"<mark class='hl-t'>{esc(_opp_clean(w.get('attack_rule','')))}</mark>",
             "zones": [{"x": 24, "y": 34, "rx": 12, "ry": 12, "c": "rgba(74,222,128,.22)", "s": "#4ade80", "lbl": f"狙い {pid}"}],
             "oppNodes": [{"x": 42, "y": 32, "l": "DFライン"}, {"x": 14, "y": 34, "l": "GK"}],
             "oppArrows": [],
             "cntNodes": [{"x": 58, "y": 34, "l": "出し手"}, {"x": 28, "y": 30, "l": "裏抜け"}],
             "cntArrows": [{"x1": 58, "y1": 34, "x2": 24, "y2": 32, "d": 1}],
         }
-        pat_clip_meta_js[pid] = [{"cid": cid, "fit": 94 - i * 4, "imp": 90 - i * 3, "impLbl": f"確認 {cid}"} for i, cid in enumerate(cids)]
+        pat_clip_meta_js[pid] = [{"cid": cid, "fit": 94 - i * 4, "imp": 90 - i * 3, "impLbl": _opp_jp_lbl(cid)} for i, cid in enumerate(cids)]
 
     formation_zones_js = []
     for i, u in enumerate(data.get("unit_matchups", [])):
@@ -778,16 +821,17 @@ def render_opponent_html(
 
     shots_opp = [a for a in audits if a.get("is_shot") and a.get("shot_team") == "opp"]
     shots_own = [a for a in audits if a.get("is_shot") and a.get("shot_team") == "own"]
-    seeded_annos = []
-    if clips:
-        first_c = clips[0]
-        seeded_annos.append({
-            "id": "seed_vtx_01", "clipId": first_c["id"], "clipTs": first_c.get("mmss", "00:00"),
-            "clipTitle": first_c.get("label", first_c["id"]), "timeSec": 4.0,
-            "note": f"Vertex AI ({meta['model']}) 抽出クリップ：スペースツールや矢印で指導ポイントを追記できます。",
-            "shapes": [{"type": "space", "cx": 0.45, "cy": 0.55, "rx": 0.09, "ry": 0.04, "color": "#bb99ff", "label": "注目スペース", "sizeMode": "std"}],
-            "createdAt": "Vertex AI 自動抽出",
-        })
+    if seeded_annos is None:
+        seeded_annos = []
+        if clips:
+            first_c = clips[0]
+            seeded_annos.append({
+                "id": "seed_vtx_01", "clipId": first_c["id"], "clipTs": first_c.get("mmss", "00:00"),
+                "clipTitle": _opp_jp_lbl(first_c["id"]), "timeSec": 4.0,
+                "note": f"Vertex AI ({meta['model']}) 抽出クリップ：スペースツールや矢印で指導ポイントを追記できます。",
+                "shapes": [{"type": "space", "cx": 0.45, "cy": 0.55, "rx": 0.09, "ry": 0.04, "color": "#bb99ff", "label": "注目スペース", "sizeMode": "std"}],
+                "createdAt": "Vertex AI 自動抽出",
+            })
 
     # Patch template script to replace original hardcoded data globals with Vertex AI JSON
     orig_script = script_m.group(0)[:-len("</body>")].strip()
@@ -810,7 +854,7 @@ def render_opponent_html(
     panel_clips_html = panel_clips_html.replace("松本山雅FC U-18", meta["team_name"]).replace("山雅", meta["team_name"])
     panel_clips_html = re.sub(r"関与クリップ\s*\(\d+\)", f"関与クリップ ({len(clips)})", panel_clips_html)
     if clips:
-        first_lbl = f"1本目 {clips[0].get('mmss','')}・{clips[0].get('id','')}"
+        first_lbl = _opp_jp_lbl(clips[0]["id"])
         panel_clips_html = re.sub(r"1本目\s*05:04[・\s]*中盤の球際", first_lbl, panel_clips_html)
         orig_script = re.sub(r"1本目\s*05:04[・\s]*中盤の球際", first_lbl, orig_script)
 
@@ -832,11 +876,11 @@ def render_opponent_html(
     bp = data.get("blueprint_3pillars", [])
     cost_txt = f" · 推定¥{cost_info['total_jpy']}" if cost_info and cost_info.get("estimated") else ""
     nw_li = "".join(
-        f'<li><strong>{esc(w.get("id"))} {esc(w.get("title"))}</strong><br><span style="color:var(--text-2);font-size:12px;">対策：{esc(w.get("counter_rule"))}</span></li>'
+        f'<li><strong>{esc(w.get("id"))} {esc(_opp_clean(w.get("title")))}</strong><br><span style="color:var(--text-2);font-size:12px;">対策：{esc(_opp_clean(w.get("counter_rule")))}</span></li>'
         for w in data.get("neutralize_weapons", [])
     )
     ew_li = "".join(
-        f'<li><strong>{esc(w.get("id"))} {esc(w.get("title"))}</strong><br><span style="color:var(--text-2);font-size:12px;">狙い：{esc(w.get("attack_rule"))}</span></li>'
+        f'<li><strong>{esc(w.get("id"))} {esc(_opp_clean(w.get("title")))}</strong><br><span style="color:var(--text-2);font-size:12px;">狙い：{esc(_opp_clean(w.get("attack_rule")))}</span></li>'
         for w in data.get("exploit_weaknesses", [])
     )
     sp_cards = "".join(
@@ -847,8 +891,8 @@ def render_opponent_html(
         f'<rect x="66" y="13.8" width="38" height="40.3" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="0.5"/>'
         f'<circle cx="92" cy="24" r="3" fill="#f87171"/><circle cx="88" cy="34" r="3" fill="#f87171"/>'
         f'<circle cx="85" cy="44" r="3" fill="#6ee7b7"/><circle cx="95" cy="34" r="3" fill="#facc15"/>'
-        f'</svg><p style="font-size:12.5px;color:var(--text-2);">{esc(s.get("observation",""))}</p>'
-        f'<p style="font-size:12px;margin-top:6px;"><strong>対策：</strong>{esc(s.get("counter_plan",""))}</p></div>'
+        f'</svg><p style="font-size:12.5px;color:var(--text-2);">{esc(_opp_clean(s.get("observation","")))}</p>'
+        f'<p style="font-size:12px;margin-top:6px;"><strong>対策：</strong>{esc(_opp_clean(s.get("counter_plan","")))}</p></div>'
         for s in (data.get("set_pieces") or [])[:3]
     )
     shot_circles = "".join(
@@ -914,10 +958,10 @@ def render_opponent_html(
   <section class="hero">
     <div class="hero-eyebrow">OPPONENT SCOUTING &amp; GAME PLAN · Vertex AI {esc(meta['model_version'])}（thinking: {esc(meta['thinking_level'])} · {esc(meta['wall_sec'])}s{esc(cost_txt)}）</div>
     <h1>{esc(meta['opponent_name'])} 徹底スカウティング ＆ {esc(meta['team_name'])}の勝利プラン</h1>
-    <p class="hero-sub">{esc((bp[0]['body'] if bp else '提供クリップから抽出した対戦相手の傾向と勝ち筋まとめです。'))}</p>
+    <p class="hero-sub">{esc(_opp_clean(bp[0]['body']) if bp else '提供クリップから抽出した対戦相手の傾向と勝ち筋まとめです。')}</p>
     <div class="hero-strip">
       <span class="score-pill"><span class="dot"></span>{esc(meta['opponent_name'])} · 確認シュート {len(shots_opp)} - {len(shots_own)} {esc(meta['team_name'])}<span class="badge-xg">{len(clips)}本検証</span></span>
-      {''.join(f'<button type="button" class="match-chip" data-play="{esc(c["id"])}">▶ {esc(c["mmss"])} {esc(c["id"])}</button>' for c in clips[:2])}
+      {''.join(f'<button type="button" class="match-chip" data-play="{esc(c["id"])}">▶ {esc(_opp_jp_lbl(c["id"]))}</button>' for c in clips[:2])}
       <button type="button" class="match-chip" data-goto-3d="{esc(scenes_3d[0]['id'])}">3D空間で検証 →</button>
     </div>
   </section>
@@ -927,7 +971,7 @@ def render_opponent_html(
         <div class="card-label">30-SECOND WINNING BLUEPRINT</div>
         <h2>{esc(meta['team_name'])}が{esc(meta['opponent_name'])}に勝ち切る3本の柱</h2>
         <ul class="blist accent" style="margin-bottom:14px;">
-          {''.join(f"<li><strong>{esc(p.get('tag',''))}（{esc(p.get('headline',''))}）：</strong>{esc(p.get('body',''))}</li>" for p in bp)}
+          {''.join(f"<li><strong>{esc(p.get('tag',''))}（{esc(_opp_clean(p.get('headline','')))}）：</strong>{esc(_opp_clean(p.get('body','')))}</li>" for p in bp)}
         </ul>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">
           <button type="button" class="btn btn-primary btn-sm" data-goto="patterns">攻守パターンボードを見る</button>
@@ -964,7 +1008,7 @@ def render_opponent_html(
     </div>
     <details class="card" style="margin-top:14px;">
       <summary style="cursor:pointer;font-weight:600;">スタッツ・モデル条件詳細（{esc(meta['model_version'])} · {esc(meta['wall_sec'])}s{esc(cost_txt)}）</summary>
-      <ul style="margin:10px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-2);">{''.join(f'<li>{esc(x)}</li>' for x in data.get('limitations',[]))}</ul>
+      <ul style="margin:10px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-2);">{''.join(f'<li>{esc(_opp_clean(x))}</li>' for x in data.get('limitations',[]))}</ul>
     </details>
   </section>
 
