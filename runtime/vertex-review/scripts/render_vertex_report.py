@@ -669,6 +669,127 @@ def render_own_team_html(
     return out
 
 
+def _render_opponent_fallback_html(
+    data: dict[str, Any],
+    clips: list[dict[str, Any]],
+    meta: dict[str, Any],
+    cost_info: dict[str, Any] | None = None,
+) -> str:
+    """Self-contained generic opponent scouting HTML report used when external scouting_report_template.html is absent."""
+    own_name = esc(meta.get("team_name") or meta.get("team_id") or "自チーム")
+    opp_name = esc(meta.get("opponent_name") or "対戦相手")
+    opp_kit = esc(meta.get("opponent_kit") or "指定なし")
+    model_lbl = esc(meta.get("model_version") or meta.get("model") or "vertex")
+    think_lbl = esc(meta.get("thinking_level") or "medium")
+    wall_lbl = esc(meta.get("wall_sec") if meta.get("wall_sec") is not None else "—")
+
+    def card_list(items: list[dict[str, Any]], title_key: str, body_key: str, badge_prefix: str = "") -> str:
+        if not items:
+            return '<p class="empty">該当項目なし（クリップから直接確認できた根拠のみ掲載）</p>'
+        out = []
+        for idx, it in enumerate(items, 1):
+            if not isinstance(it, dict):
+                out.append(f'<div class="card"><p>{esc(it)}</p></div>')
+                continue
+            badge = f'<span class="badge">{esc(badge_prefix)}{idx}</span> ' if badge_prefix else ""
+            title = esc(it.get(title_key) or it.get("name") or it.get("title") or it.get("id") or f"項目 {idx}")
+            body = esc(it.get(body_key) or it.get("plan") or it.get("detail") or it.get("description") or "")
+            extra_bullets = "".join(f"<li>{esc(b)}</li>" for b in (it.get("bullets") or it.get("keys") or []) if b)
+            ul = f"<ul>{extra_bullets}</ul>" if extra_bullets else ""
+            out.append(f'<div class="card"><h3>{badge}{title}</h3><p>{body}</p>{ul}</div>')
+        return "".join(out)
+
+    clip_cards = []
+    for c in clips:
+        cid = esc(c.get("id", ""))
+        ts = esc(c.get("mmss") or "00:00")
+        cfile = esc(c.get("file") or f"clips/{c.get('id', '')}.mp4")
+        poster = esc(c.get("poster") or f"thumbs/{c.get('id', '')}.jpg")
+        audit = next((a for a in (data.get("clip_audits") or []) if isinstance(a, dict) and a.get("clip_id") == c.get("id")), {})
+        obs = esc(audit.get("observation") or "")
+        interp = esc(audit.get("interpretation") or "")
+        ev_type = esc(audit.get("event_type") or "")
+        clip_cards.append(
+            f'<article class="clip-card">'
+            f'<video controls preload="metadata" poster="{poster}" src="{cfile}"></video>'
+            f'<div class="clip-meta"><span class="badge">{cid}</span> <strong>{ts}</strong> <span>{ev_type}</span></div>'
+            f'<p>{obs}</p>'
+            f'{f"<p class=muted>{interp}</p>" if interp else ""}'
+            f'</article>'
+        )
+    clips_html = "".join(clip_cards) or '<p class="empty">クリップなし</p>'
+    weapons_html = card_list(data.get("neutralize_weapons") or [], "title", "counter_plan", "O")
+    weaknesses_html = card_list(data.get("exploit_weaknesses") or [], "title", "attack_plan", "W")
+    matchups_html = card_list(data.get("unit_matchups") or [], "unit", "plan")
+    players_html = card_list(data.get("key_players") or [], "role", "note")
+    set_pieces_html = card_list(data.get("set_pieces") or [], "phase", "detail")
+    trainings_html = card_list(data.get("training_menus") or [], "day", "drill")
+    keywords = "".join(f'<span class="kw">{esc(k)}</span>' for k in (data.get("coaching_keywords") or []))
+    limits = "".join(f"<li>{esc(x)}</li>" for x in (data.get("limitations") or []))
+    cost_txt = ""
+    if isinstance(cost_info, dict) and cost_info.get("estimated"):
+        cost_txt = f' · 推定費用 ${esc(cost_info.get("total_usd"))}（約 ¥{esc(cost_info.get("total_jpy"))}）'
+
+    return f"""<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>対戦相手スカウティング · {opp_name}（vs {own_name}）</title>
+<style>
+:root{{--bg:#0d1713;--panel:#15251e;--line:#243d32;--fg:#eef4f1;--muted:#a4b7ae;--accent:#d3ff4d;--green:#205d43}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}}
+header{{padding:22px 24px;border-bottom:1px solid var(--line);background:#101d18}}
+header h1{{margin:0 0 6px;font-size:20px}}header p{{margin:0;color:var(--muted);font-size:12.5px}}
+nav{{display:flex;flex-wrap:wrap;gap:8px;padding:12px 24px;border-bottom:1px solid var(--line);background:#0f1b16}}
+nav button{{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;font-size:12.5px}}
+nav button.active{{background:var(--green);border-color:var(--accent);color:#fff}}
+main{{max-width:1180px;margin:0 auto;padding:20px 24px 48px}}
+section{{display:none}}section.active{{display:block}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}}
+.card,.clip-card{{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}}
+.card h3{{margin:0 0 6px;font-size:15px}}.card p,.clip-card p{{margin:6px 0}}.muted{{color:var(--muted);font-size:12.5px}}
+.badge{{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--green);color:var(--accent);font-weight:700;font-size:11.5px}}
+.kw{{display:inline-block;margin:4px 6px 0 0;padding:4px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:12px}}
+.clip-card video{{width:100%;border-radius:8px;background:#000;aspect-ratio:16/9}}
+.clip-meta{{display:flex;gap:8px;align-items:center;margin-top:8px}}
+.empty{{color:var(--muted)}}
+</style></head><body>
+<header>
+  <h1>対戦相手スカウティング · {opp_name}</h1>
+  <p>自チーム: {own_name} · 相手ユニフォーム: {opp_kit} · モデル: {model_lbl} ({think_lbl}) · 応答 {wall_lbl}s{cost_txt}</p>
+</header>
+<nav role="tablist">
+  <button type="button" class="active" data-tab="plan">攻略プラン</button>
+  <button type="button" data-tab="clips">映像クリップ ({len(clips)})</button>
+  <button type="button" data-tab="matchups">マッチアップ・注目選手</button>
+  <button type="button" data-tab="training">練習メニュー・キーワード</button>
+  <button type="button" data-tab="limits">前提・限界</button>
+</nav>
+<main>
+  <section id="tab-plan" class="active">
+    <h2>消す武器（O）</h2><div class="grid">{weapons_html}</div>
+    <h2>突く弱点（W）</h2><div class="grid">{weaknesses_html}</div>
+    <h2>セットプレー</h2><div class="grid">{set_pieces_html}</div>
+  </section>
+  <section id="tab-clips"><div class="grid">{clips_html}</div></section>
+  <section id="tab-matchups">
+    <h2>ユニットマッチアップ</h2><div class="grid">{matchups_html}</div>
+    <h2>注目選手</h2><div class="grid">{players_html}</div>
+  </section>
+  <section id="tab-training">
+    <h2>練習メニュー（MD-3 / MD-2 / MD-1）</h2><div class="grid">{trainings_html}</div>
+    <h2>コーチングキーワード</h2><div>{keywords or '<p class="empty">なし</p>'}</div>
+  </section>
+  <section id="tab-limits"><h2>前提・限界事項</h2><ul>{limits or '<li>記録なし</li>'}</ul></section>
+</main>
+<script>
+document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('click', () => {{
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + btn.dataset.tab));
+}}));
+</script>
+{SN_LOADING_UX_SNIPPET}
+</body></html>"""
+
+
 def render_opponent_html(
     data: dict[str, Any],
     clips: list[dict[str, Any]],
@@ -680,10 +801,13 @@ def render_opponent_html(
     seeded_annos: list[dict[str, Any]] | None = None,
 ) -> str:
     copy_assets(run_dir, playground_root, "opponent")
-    ref_path = _resolve_template(
+    candidates = (
         playground_root / ".agents/skills/opponent-scouting-gameplan/templates/scouting_report_template.html",
         RUNTIME_ROOT / "opponent-scouting-gameplan/templates/scouting_report_template.html",
     )
+    ref_path = next((c for c in candidates if c.is_file()), None)
+    if ref_path is None:
+        return _render_opponent_fallback_html(data, clips, meta, cost_info=cost_info)
     ref_html = ref_path.read_text(encoding="utf-8")
 
     css_m = re.search(r"<style>.*?</style>", ref_html, re.S)

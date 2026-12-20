@@ -144,6 +144,18 @@ h1 = render_own_team_html(data, [], meta, root, root / 'own')
 assert len(h1) > 1000
 assert 'REP3D_SCENES[0].id' not in h1.split('if (REP3D_SCENES.length)')[0]
 assert 'REP3D_SCENES[0]?.id' in h1
+from render_vertex_report import render_opponent_html
+from render_player_and_coach import render_player_html, render_coach_html
+opp_data = {'clip_audits': [], 'neutralize_weapons': [{'title': 'W1', 'counter_plan': 'P1'}], 'exploit_weaknesses': [], 'unit_matchups': [], 'key_players': [], 'set_pieces': [], 'training_menus': [], 'coaching_keywords': ['Press'], 'limitations': []}
+meta['mode'] = 'opponent'
+h2 = render_opponent_html(opp_data, [{'id': 'clip_01', 'mmss': '01:00', 'file': 'clips/clip_01.mp4', 'poster': 'thumbs/clip_01.jpg'}], meta, root, root / 'opp')
+assert '対戦相手スカウティング' in h2 and 'W1' in h2 and 'sn-loading-ux-js' in h2
+meta['mode'] = 'player'
+h3 = render_player_html({'summary': 'ok', 'clip_audits': [], 'strengths': [], 'issues': [], 'training_actions': [], 'limitations': []}, [], meta, spatial_links=[])
+assert len(h3) > 1000
+meta['mode'] = 'coach'
+h4 = render_coach_html({'summary': 'ok', 'clip_audits': [], 'strengths': [], 'issues': [], 'training_actions': [], 'limitations': []}, [], meta, spatial_links=[])
+assert len(h4) > 1000
 print('TPL_OK')
 `;
     const out = execFileSync('python3', ['-c', pyScript, dir], { encoding: 'utf8' });

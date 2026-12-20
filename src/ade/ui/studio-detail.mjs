@@ -242,25 +242,52 @@ export function detailView(ctx, s, nav, back, refresh) {
   async function startVideoReview(row) {
     const targetVideo = row.videos?.find(v => v.playback);
     if (!targetVideo || !fresh()) return;
+    const defaultSkill = row.game.kind === 'enemy' ? 'opponent-scouting-gameplan'
+      : row.game.kind === 'individual' ? 'player-individual-analysis'
+      : 'own-team-match-review';
+    const skillSel = select([
+      ['own-team-match-review', '自チーム分析（own-team-match-review）'],
+      ['opponent-scouting-gameplan', '敵チーム分析・スカウティング（opponent-scouting-gameplan）'],
+      ['player-individual-analysis', '選手個人分析（player-individual-analysis）'],
+      ['coach-training-review', 'コーチ練習レビュー（coach-training-review）']
+    ], defaultSkill);
     const teamNameIn = h('input', { type: 'text', value: team.name, maxlength: 80, placeholder: '自チーム名' });
     const ownKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 青・水色ユニフォーム（必須推奨）' });
     const oppNameIn = h('input', { type: 'text', value: '', maxlength: 80, placeholder: '例: 対戦相手名（任意）' });
     const oppKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 緑・白ユニフォーム（任意）' });
+    const playerNameIn = h('input', { type: 'text', value: '', maxlength: 80, placeholder: '例: 青10番・選手名' });
+    const playerKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 青ユニフォーム / 背番号10 / スパイク特徴' });
+    const playerNameRow = h('label', '', '対象選手名・背番号', playerNameIn);
+    const playerKitRow = h('label', '', '対象選手のユニフォーム・識別特徴', playerKitIn);
+    const oppNameRow = h('label', '', '相手チーム名', oppNameIn);
+    const oppKitRow = h('label', '', '相手ユニフォーム色', oppKitIn);
+    const syncFields = () => {
+      const sk = skillSel.value;
+      const isPlayer = sk === 'player-individual-analysis';
+      const isCoach = sk === 'coach-training-review';
+      playerNameRow.hidden = !isPlayer;
+      playerKitRow.hidden = !isPlayer;
+      oppNameRow.hidden = isCoach;
+      oppKitRow.hidden = isCoach;
+    };
+    skillSel.addEventListener('change', syncFields);
+    syncFields();
     const thinkSel = select([['medium', 'medium（推奨・標準分析）'], ['high', 'high（深い戦術分析）'], ['low', 'low（高速・低コスト）']], 'medium');
     const clipsSel = select([['18', '18 クリップ（推奨）'], ['12', '12 クリップ（標準）'], ['24', '24 クリップ（広範囲）']], '18');
     const annCount = row.events?.items?.filter(it => it.video === targetVideo.id).length ?? 0;
     const useAnnIn = h('input', { type: 'checkbox', checked: annCount > 0 });
     const form = h('div', 'sn-video-options',
+      h('label', '', '分析スキル', skillSel),
       h('label', '', '自チーム名', teamNameIn),
       h('label', '', '自チームユニフォーム色（推奨）', ownKitIn),
-      h('label', '', '相手チーム名', oppNameIn),
-      h('label', '', '相手ユニフォーム色', oppKitIn),
+      oppNameRow, oppKitRow,
+      playerNameRow, playerKitRow,
       h('label', '', '推論レベル', thinkSel),
       h('label', '', '最大クリップ数（暗転・静止は自動除外）', clipsSel),
       h('label', 'check-row', useAnnIn,
         annCount > 0 ? 'dev 注釈の時刻（' + annCount + ' 件）を優先抽出する' : 'dev 注釈があれば時刻を優先抽出する（現在は 0 件のため均等サンプリング＋暗転除外）'));
     const ok = await ask({
-      title: '自チーム分析の条件を設定',
+      title: '動画から分析計画を作成',
       submit: '承認カードを作成',
       detail: [h('p', '', 'ここでの操作はまだ動画をダウンロード・Vertex AI 送信しません。次の承認カードで実行を確認します。'), form]
     });
@@ -269,11 +296,14 @@ export function detailView(ctx, s, nav, back, refresh) {
       detail: { ...detail }, retry: null };
     try {
       await ctx.startStudioVideo({
+        skill: skillSel.value,
         team: team.key, game: row.game.key, video: targetVideo.playback,
         teamName: teamNameIn.value.trim() || undefined,
         ownKit: ownKitIn.value.trim() || undefined,
         opponentName: oppNameIn.value.trim() || undefined,
         opponentKit: oppKitIn.value.trim() || undefined,
+        playerName: playerNameIn.value.trim() || undefined,
+        playerKit: playerKitIn.value.trim() || undefined,
         thinkingLevel: thinkSel.value,
         maxClips: Number(clipsSel.value),
         useAnnotations: Boolean(useAnnIn.checked)
@@ -311,15 +341,18 @@ export function detailView(ctx, s, nav, back, refresh) {
       area.replaceChildren(sections[section](row, detail, (...args) => reviewVideo(ctx, team, row.game, ...args)));
     }
     show(detail.section || '注釈');
-    const canQuickReview = row.game.kind !== 'enemy' && row.game.kind !== 'individual'
-      && Boolean(row.videos?.some(v => v.playback)) && Boolean(ctx.info().vertex?.available) && !ctx.info().offline;
+    const canQuickReview = Boolean(row.videos?.some(v => v.playback))
+      && Boolean(ctx.info().vertex?.available) && !ctx.info().offline;
+    const quickLabel = row.game.kind === 'enemy' ? '動画から敵チーム分析'
+      : row.game.kind === 'individual' ? '動画から選手個人分析'
+      : '動画から分析';
     body.replaceChildren(h('h3', 'sn-name', row.game.name),
       h('small', 'sn-identity', row.game.id + ' ・ 映像 ' + row.game.videos + ' 本'),
       ...(row.missing.length ? [h('p', 'callout', '一部の項目を取得できませんでした。上部の再読み込みから再試行できます。')] : []),
       phaseBars(row), tabs, area, h('div', 'actions',
-        canQuickReview && button('動画から自チーム分析', 'play', () => startVideoReview(row), 'btn primary compact'),
+        canQuickReview && button(quickLabel, 'play', () => startVideoReview(row), 'btn primary compact'),
         button('分析条件に反映', 'chart', () => plan(row), 'btn compact'),
-        h('small', '', canQuickReview ? '承認カードを作成し、確認後に動画取得と Vertex AI 分析を開始します。' : 'チームと試合の ID を設定します。')));
+        h('small', '', canQuickReview ? '自チーム・敵チーム・選手個人・練習レビューを選択し、確認後に実行します。' : 'チームと試合の ID を設定します。')));
   }
   choose(detail.index ?? 0);
   return h('div', '',

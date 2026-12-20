@@ -149,14 +149,28 @@ export function createHost(options) {
   const jobs = new Map();
   const queues = new Map();
   const studioThreadTargets = new Map();
-  const STUDIO_VIDEO_REVIEW_RE = /(?:自チーム分析|own-team-match-review|(?:動画|映像).*(?:分析|レポート|review|report)|(?:分析|レポート).*(?:動画|映像))/i;
+  const STUDIO_VIDEO_REVIEW_RE = /(?:自チーム分析|敵チーム分析|相手チーム分析|相手分析|スカウティング|選手個人分析|選手分析|個人分析|コーチ練習|練習レビュー|トレーニングレビュー|own-team-match-review|opponent-scouting-gameplan|player-individual-analysis|coach-training-review|(?:動画|映像).*(?:分析|レポート|review|report)|(?:分析|レポート).*(?:動画|映像))/i;
+  const STUDIO_VIDEO_SKILLS = ['own-team-match-review', 'opponent-scouting-gameplan', 'player-individual-analysis', 'coach-training-review'];
+
+  function detectStudioVideoSkill(text, gameKind) {
+    if (/(?:敵チーム分析|相手チーム分析|相手分析|スカウティング|opponent-scouting-gameplan)/i.test(text)) return 'opponent-scouting-gameplan';
+    if (/(?:選手個人分析|選手分析|個人分析|player-individual-analysis)/i.test(text)) return 'player-individual-analysis';
+    if (/(?:コーチ練習|練習レビュー|トレーニングレビュー|coach-training-review)/i.test(text)) return 'coach-training-review';
+    if (/(?:自チーム分析|own-team-match-review)/i.test(text)) return 'own-team-match-review';
+    if (gameKind === 'enemy') return 'opponent-scouting-gameplan';
+    if (gameKind === 'individual') return 'player-individual-analysis';
+    return 'own-team-match-review';
+  }
 
   function buildStudioVideoPlan(targetKey, opts = {}) {
     ensure(!offline, 'OFFLINE', 'オフラインでは動画分析を起動できません。', 403);
     const auth = getVertexAuth();
     ensure(auth.available, 'NO_VERTEX_AUTH', auth.reason || 'Vertex AI の認証を設定してください（gcloud auth application-default login）。');
     const info = studio.describeTarget(targetKey);
-    const skill = 'own-team-match-review';
+    const defaultSkill = info.gameKind === 'enemy' ? 'opponent-scouting-gameplan'
+      : info.gameKind === 'individual' ? 'player-individual-analysis'
+      : 'own-team-match-review';
+    const skill = STUDIO_VIDEO_SKILLS.includes(opts.skill) ? opts.skill : defaultSkill;
     const model = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'].includes(opts.model)
       ? opts.model : 'gemini-4-neon';
     const thinkingLevel = ['low', 'medium', 'high'].includes(opts.thinkingLevel) ? opts.thinkingLevel : 'medium';
@@ -164,14 +178,21 @@ export function createHost(options) {
       ? Math.max(4, Math.min(40, Math.round(Number(opts.maxClips) || 18))) : 18;
     const useAnnotations = typeof opts.useAnnotations === 'boolean' ? opts.useAnnotations : true;
     const cleanOpt = (v, max) => (typeof v === 'string' && v.trim() && allowedText(v.trim())) ? v.trim().slice(0, max) : undefined;
+    const cleanId = (v, fallback) => (typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(v.trim())) ? v.trim() : fallback;
     const teamName = cleanOpt(opts.teamName, 80) ?? info.teamName;
     const ownKit = cleanOpt(opts.ownKit, 120);
     const opponentName = cleanOpt(opts.opponentName, 80);
     const opponentKit = cleanOpt(opts.opponentKit, 120);
+    const playerName = cleanOpt(opts.playerName, 80);
+    const playerKit = cleanOpt(opts.playerKit, 120);
+    const opponent = skill === 'opponent-scouting-gameplan' ? cleanId(opts.opponent, 'opponent') : undefined;
+    const player = skill === 'player-individual-analysis' ? cleanId(opts.player, 'player') : undefined;
     const spec = {
       skill,
       team: info.teamId,
       game: info.gameId,
+      ...(opponent ? { opponent } : {}),
+      ...(player ? { player } : {}),
       videos: [info.videoName],
       runner: 'vertex',
       allowVertexMedia: true,
@@ -182,13 +203,17 @@ export function createHost(options) {
       teamName,
       ...(ownKit ? { ownKit } : {}),
       ...(opponentName ? { opponentName } : {}),
-      ...(opponentKit ? { opponentKit } : {})
+      ...(opponentKit ? { opponentKit } : {}),
+      ...(playerName ? { playerName } : {}),
+      ...(playerKit ? { playerKit } : {})
     };
     const planSha = digest(JSON.stringify({
-      schema: 'studio-video-review/v2',
+      schema: 'studio-video-review/v3',
       skill,
       team_id: info.teamId,
       game_id: info.gameId,
+      opponent: opponent ?? null,
+      player: player ?? null,
       video_name: info.videoName,
       video_bytes: info.videoBytes,
       target_key: targetKey,
@@ -201,6 +226,8 @@ export function createHost(options) {
       ownKit: ownKit ?? null,
       opponentName: opponentName ?? null,
       opponentKit: opponentKit ?? null,
+      playerName: playerName ?? null,
+      playerKit: playerKit ?? null,
       code_version: pkg.version
     }));
     return {
@@ -209,6 +236,8 @@ export function createHost(options) {
       fields: {
         team_id: info.teamId,
         game_ids: [info.gameId],
+        ...(opponent ? { opponent_id: opponent } : {}),
+        ...(player ? { player_id: player } : {}),
         coverage: `vertex-${model}-${thinkingLevel}`,
         code_version: pkg.version,
         plan_sha256: planSha
@@ -537,15 +566,17 @@ export function createHost(options) {
       if (boundKeys?.length && !offline && activeVertex.available) {
         let plan;
         try {
-          plan = buildStudioVideoPlan(boundKeys[0]);
+          const info = studio.describeTarget(boundKeys[0]);
+          const chosenSkill = detectStudioVideoSkill(text, info.gameKind);
+          plan = buildStudioVideoPlan(boundKeys[0], { skill: chosenSkill });
         } catch (error) {
           t.messages.push(message('assistant', error instanceof AdeError ? error.message
-            : '選択中の試合情報を再取得してください。チームパネル（/dev）から「動画から自チーム分析」を実行できます。', { via: 'local' }));
+            : '選択中の試合情報を再取得してください。チームパネル（/dev）から「動画から分析」を実行できます。', { via: 'local' }));
           save(t);
           return {};
         }
         t.messages.push(message('assistant',
-          '選択中の試合の動画から自チーム分析（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
+          '選択中の試合の動画から **' + skillNames[plan.spec.skill] + '**（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
           { plan, via: 'local', model: 'dev 動画分析' }));
         save(t);
         return {};
@@ -695,19 +726,25 @@ export function createHost(options) {
       const targetKey = studio.targetKeyFor(input.team, input.game, input.video);
       const info = studio.describeTarget(targetKey);
       const plan = buildStudioVideoPlan(targetKey, {
+        skill: input.skill,
         teamName: input.teamName,
         ownKit: input.ownKit,
+        opponent: input.opponent,
         opponentName: input.opponentName,
         opponentKit: input.opponentKit,
+        player: input.player,
+        playerName: input.playerName,
+        playerKit: input.playerKit,
         thinkingLevel: input.thinkingLevel,
         maxClips: input.maxClips,
         useAnnotations: input.useAnnotations
       });
-      const next = newThread('dev ・ ' + info.gameName.slice(0, 28) + '（自チーム分析）');
+      const labelName = skillNames[plan.spec.skill] ?? '動画分析';
+      const next = newThread('dev ・ ' + info.gameName.slice(0, 24) + '（' + labelName + '）');
       const defaultModel = defaultAiModelId({ openRouterAvailable: !!key && !offline, vertex: publicVertexStatus(getVertexAuth()) });
       if (defaultModel !== 'local') next.model = defaultModel;
       next.messages.push(message('assistant',
-        '選択中の試合の動画から自チーム分析（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
+        '選択中の試合の動画から **' + labelName + '**（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
         { plan, via: 'local', model: 'dev 動画分析' }));
       const saved = save(next);
       studioThreadTargets.set(saved.id, [targetKey]);
