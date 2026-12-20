@@ -352,14 +352,25 @@ const ALLOWED_THINKING_LEVELS = ['low', 'medium', 'high'];
 const ALLOWED_PREPROCESS_MODES = ['horizon', 'proxy'];
 const ALLOWED_HYBRID_RULES = ['a', 'b'];
 
+const VERTEX_SKILL_MODES = {
+  'soccer-ownteam': { mode: 'own', reportFamily: 'own-team-match-review', outSkill: 'soccer-ownteam' },
+  'own-team-match-review': { mode: 'own', reportFamily: 'own-team-match-review', outSkill: 'soccer-ownteam' },
+  'opponent-scouting-gameplan': { mode: 'opponent', reportFamily: 'opponent-scouting-gameplan', outSkill: 'opponent-scouting-gameplan' },
+  'soccer-player': { mode: 'player', reportFamily: 'player-individual-analysis', outSkill: 'soccer-player' },
+  'player-individual-analysis': { mode: 'player', reportFamily: 'player-individual-analysis', outSkill: 'soccer-player' },
+  'coach-training-review': { mode: 'coach', reportFamily: 'coach-training-review', outSkill: 'coach-training-review' },
+};
+
 function planVertexReview(skill, options) {
-  const mode = skill === 'opponent-scouting-gameplan' ? 'opponent' : 'own';
+  const spec = VERTEX_SKILL_MODES[skill];
+  const mode = spec.mode;
   if (options.allowVertexMedia !== true) {
     throw new Error('Pass --allow-vertex-media to authorize sending match clips to Vertex AI');
   }
   const root = realpathSync(options.playground);
   const team = id(options.team);
   const opponentId = mode === 'opponent' ? id(options.opponent) : undefined;
+  const playerId = mode === 'player' && options.player ? id(options.player) : undefined;
   const model = options.model ?? 'gemini-4-neon';
   if (!ALLOWED_VERTEX_MODELS.includes(model)) {
     throw new Error(`Unsupported Vertex model: ${model}`);
@@ -398,7 +409,7 @@ function planVertexReview(skill, options) {
     'python3'
   ];
   const python = pythonCandidates.find(p => p === 'python3' || (() => { try { accessSync(p, constants.X_OK); return statSync(p).isFile(); } catch { return false; } })());
-  const reportFamily = mode === 'opponent' ? 'opponent-scouting-gameplan' : 'own-team-match-review';
+  const reportFamily = spec.reportFamily;
   const reportParent = join(root, 'temp', 'artifacts', 'runs', reportFamily);
   const output = ':native-output:';
   const args = [
@@ -419,6 +430,11 @@ function planVertexReview(skill, options) {
     '--run-dir', output
   ];
   if (options.vertexAccount) args.push('--vertex-account', label(options.vertexAccount, 120));
+  if (options.playerName) args.push('--player-name', label(options.playerName, 120));
+  if (options.playerKit) args.push('--player-kit', label(options.playerKit, 160));
+  if (options.rosterJson) args.push('--roster-json', inside(root, options.rosterJson, 'file'));
+  if (options.highlightUrl) args.push('--highlight-url', label(options.highlightUrl, 240));
+  if (options.spatialLinksJson) args.push('--spatial-links-json', inside(root, options.spatialLinksJson, 'file'));
   if (options.clipsDir) args.push('--clips-dir', inside(root, options.clipsDir, 'dir'));
   if (options.clipsSpec) args.push('--clips-spec', inside(root, options.clipsSpec, 'file'));
   if (options.baseBundle) args.push('--base-bundle', inside(root, options.baseBundle, 'dir'));
@@ -433,8 +449,8 @@ function planVertexReview(skill, options) {
     schema: 'vertex-review-plan/v2', skill, mode, team, opponentId, game, video, model, thinkingLevel, preprocessMode, project, location
   })).digest('hex');
   return {
-    skill: mode === 'opponent' ? 'opponent-scouting-gameplan' : 'soccer-ownteam',
-    team, opponent: opponentId, game, gameIds: [game], runId: randomUUID(), root, engine, python,
+    skill: spec.outSkill,
+    team, opponent: opponentId, player: playerId, game, gameIds: [game], runId: randomUUID(), root, engine, python,
     runner: 'vertex', reportParent, coverage: `vertex-${model}-${thinkingLevel}`,
     args, artifact: join(output, 'index.html'), evidence: join(output, 'evidence.json'),
     manifestSha256, engineEntrypointSha256: fileSha256(entrypoint)
@@ -442,7 +458,7 @@ function planVertexReview(skill, options) {
 }
 
 export function planAnalysis(skill, options) {
-  if (options.runner === 'vertex' && ['soccer-ownteam', 'opponent-scouting-gameplan'].includes(skill)) {
+  if (options.runner === 'vertex' && Object.hasOwn(VERTEX_SKILL_MODES, skill)) {
     return planVertexReview(skill, options);
   }
   if ((options.opponent !== undefined && !['soccer-opponent', 'opponent-scouting-gameplan'].includes(skill))

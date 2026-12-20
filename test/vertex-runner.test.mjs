@@ -90,6 +90,38 @@ test('vertex runner requires --allow-vertex-media and project, and wires horizon
       hybridMergeRule: 'z',
       env: {},
     }), /hybrid merge rule/i);
+
+    const playerPlan = planAnalysis('player-individual-analysis', {
+      runner: 'vertex',
+      playground: dir,
+      team: 'trm45',
+      player: 'blue45',
+      playerName: '青45番',
+      video: mp4,
+      allowVertexMedia: true,
+      vertexProject: 'proj-test',
+      model: 'gemini-4-neon',
+      thinkingLevel: 'low',
+      env: {},
+    });
+    assert.equal(playerPlan.skill, 'soccer-player');
+    assert.equal(playerPlan.player, 'blue45');
+    assert.ok(playerPlan.args.includes('player'));
+    assert.ok(playerPlan.args.includes('--player-name'));
+
+    const coachPlan = planAnalysis('coach-training-review', {
+      runner: 'vertex',
+      playground: dir,
+      team: 'ground-tr',
+      video: mp4,
+      allowVertexMedia: true,
+      vertexProject: 'proj-test',
+      model: 'gemini-4-neon',
+      thinkingLevel: 'low',
+      env: {},
+    });
+    assert.equal(coachPlan.skill, 'coach-training-review');
+    assert.ok(coachPlan.args.includes('coach'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

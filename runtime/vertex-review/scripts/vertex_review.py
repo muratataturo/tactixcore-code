@@ -20,6 +20,7 @@ from google.genai import types
 from google.oauth2.credentials import Credentials
 
 from render_vertex_report import estimate_vertex_cost, mmss, render_opponent_html, render_own_team_html
+from render_player_and_coach import render_coach_html, render_player_html
 
 OWN_TEAM_SCHEMA = {
     "type": "OBJECT",
@@ -279,6 +280,161 @@ HORIZON_AUDIT_SCHEMA = {
         "event_type": {"type": "STRING"},
         "visible_jersey_numbers": {"type": "ARRAY", "items": {"type": "STRING"}},
         "observation": {"type": "STRING"},
+    },
+}
+
+PLAYER_AUDIT_SCHEMA = {
+    "type": "OBJECT",
+    "required": ["clip_id", "polarity", "phase", "title", "observation", "action_cue", "highlight_score"],
+    "properties": {
+        "clip_id": {"type": "STRING"},
+        "polarity": {"type": "STRING", "enum": ["strength", "growth"]},
+        "phase": {"type": "STRING"},
+        "title": {"type": "STRING"},
+        "observation": {"type": "STRING"},
+        "action_cue": {"type": "STRING"},
+        "highlight_score": {"type": "INTEGER"},
+    },
+}
+
+PLAYER_SCHEMA = {
+    "type": "OBJECT",
+    "required": [
+        "headline", "summary", "strengths", "growth_points",
+        "growth_staircase", "next_match_kpis", "drills", "clip_audits", "limitations"
+    ],
+    "properties": {
+        "headline": {"type": "STRING"},
+        "summary": {"type": "STRING"},
+        "strengths": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["title", "detail", "clip_ids"],
+                "properties": {
+                    "title": {"type": "STRING"},
+                    "detail": {"type": "STRING"},
+                    "clip_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+            },
+        },
+        "growth_points": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["title", "detail", "coaching_rule", "clip_ids"],
+                "properties": {
+                    "title": {"type": "STRING"},
+                    "detail": {"type": "STRING"},
+                    "coaching_rule": {"type": "STRING"},
+                    "clip_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+            },
+        },
+        "growth_staircase": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["stage", "focus", "criteria", "drill"],
+                "properties": {
+                    "stage": {"type": "STRING"},
+                    "focus": {"type": "STRING"},
+                    "criteria": {"type": "STRING"},
+                    "drill": {"type": "STRING"},
+                },
+            },
+        },
+        "next_match_kpis": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["metric", "target", "how_to_measure"],
+                "properties": {
+                    "metric": {"type": "STRING"},
+                    "target": {"type": "STRING"},
+                    "how_to_measure": {"type": "STRING"},
+                },
+            },
+        },
+        "drills": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["name", "focus", "success_criteria"],
+                "properties": {
+                    "name": {"type": "STRING"},
+                    "focus": {"type": "STRING"},
+                    "success_criteria": {"type": "STRING"},
+                },
+            },
+        },
+        "clip_audits": {"type": "ARRAY", "items": PLAYER_AUDIT_SCHEMA},
+        "limitations": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+}
+
+COACH_AUDIT_SCHEMA = {
+    "type": "OBJECT",
+    "required": ["clip_id", "drill_phase", "observation", "coaching_note", "active_player_ids"],
+    "properties": {
+        "clip_id": {"type": "STRING"},
+        "drill_phase": {"type": "STRING"},
+        "observation": {"type": "STRING"},
+        "coaching_note": {"type": "STRING"},
+        "active_player_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+}
+
+COACH_SCHEMA = {
+    "type": "OBJECT",
+    "required": [
+        "headline", "summary", "player_feedbacks", "coaching_tempo",
+        "next_session_plan", "clip_audits", "limitations"
+    ],
+    "properties": {
+        "headline": {"type": "STRING"},
+        "summary": {"type": "STRING"},
+        "player_feedbacks": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["player_id", "label", "strength", "focus", "one_min_message"],
+                "properties": {
+                    "player_id": {"type": "STRING"},
+                    "label": {"type": "STRING"},
+                    "strength": {"type": "STRING"},
+                    "focus": {"type": "STRING"},
+                    "one_min_message": {"type": "STRING"},
+                },
+            },
+        },
+        "coaching_tempo": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["topic", "observation", "coaching_tip"],
+                "properties": {
+                    "topic": {"type": "STRING"},
+                    "observation": {"type": "STRING"},
+                    "coaching_tip": {"type": "STRING"},
+                },
+            },
+        },
+        "next_session_plan": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["duration", "drill", "focus", "criteria"],
+                "properties": {
+                    "duration": {"type": "STRING"},
+                    "drill": {"type": "STRING"},
+                    "focus": {"type": "STRING"},
+                    "criteria": {"type": "STRING"},
+                },
+            },
+        },
+        "clip_audits": {"type": "ARRAY", "items": COACH_AUDIT_SCHEMA},
+        "limitations": {"type": "ARRAY", "items": {"type": "STRING"}},
     },
 }
 
@@ -596,6 +752,12 @@ def run_horizon_audit(
         tok = subprocess.check_output(
             ["gcloud", "auth", "print-access-token", f"--account={account}"], text=True
         ).strip()
+    # Pre-build Pydantic HttpOptions/HttpRetryOptions once on main thread to avoid model_rebuild race
+    shared_http_options = types.HttpOptions(
+        api_version="v1beta1",
+        timeout=180000,
+        retry_options=types.HttpRetryOptions(attempts=2),
+    )
 
     def _one(clip: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         if tok:
@@ -605,7 +767,7 @@ def run_horizon_audit(
             creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
         client = genai.Client(
             vertexai=True, project=project, location=location, credentials=creds,
-            http_options=types.HttpOptions(api_version="v1beta1", timeout=180000, retry_options=types.HttpRetryOptions(attempts=2)),
+            http_options=shared_http_options,
         )
         has_strip = bool(clip.get("strip_path") and Path(clip["strip_path"]).is_file())
         prompt = build_horizon_prompt(team_name, own_kit, opponent_name, opponent_kit, has_strip)
@@ -705,14 +867,83 @@ def merge_hybrid_audits(
     return merged
 
 
+def run_single_clip_audit(
+    project: str,
+    location: str,
+    account: str | None,
+    model: str,
+    thinking_level: str,
+    clips: list[dict[str, Any]],
+    prompt_prefix: str,
+    schema: dict[str, Any],
+    concurrency: int = 4,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    tok = None
+    if account:
+        tok = subprocess.check_output(
+            ["gcloud", "auth", "print-access-token", f"--account={account}"], text=True
+        ).strip()
+    shared_http_options = types.HttpOptions(
+        api_version="v1beta1",
+        timeout=180000,
+        retry_options=types.HttpRetryOptions(attempts=2),
+    )
+
+    def _one(clip: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        if tok:
+            creds = Credentials(token=tok)
+        else:
+            import google.auth
+            creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        client = genai.Client(
+            vertexai=True, project=project, location=location, credentials=creds,
+            http_options=shared_http_options,
+        )
+        parts = [
+            types.Part.from_text(text=prompt_prefix + f"\n[CLIP {clip['id']} | 時刻 {clip['mmss']} | 長さ {clip['duration_sec']}秒]"),
+            types.Part.from_bytes(data=Path(clip["proxy_path"]).read_bytes(), mime_type="video/mp4"),
+        ]
+        parsed, meta = call_vertex_json(client, model, thinking_level, parts, schema)
+        parsed["clip_id"] = clip["id"]
+        meta["clip_id"] = clip["id"]
+        return parsed, meta
+
+    t0 = time.perf_counter()
+    audits: list[dict[str, Any]] = []
+    metas: list[dict[str, Any]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
+        for arow, mrow in ex.map(_one, clips):
+            audits.append(arow)
+            metas.append(mrow)
+    batch_wall = round(time.perf_counter() - t0, 2)
+    audits.sort(key=lambda r: r["clip_id"])
+    metas.sort(key=lambda r: r["clip_id"])
+    walls = sorted(float(m["wall_sec"]) for m in metas)
+    summary = {
+        "batch_wall_sec": batch_wall,
+        "count": len(walls),
+        "p50_sec": round(statistics.median(walls), 3) if walls else 0.0,
+        "p95_sec": round(walls[min(len(walls) - 1, int(len(walls) * 0.95))], 3) if walls else 0.0,
+        "max_sec": round(max(walls), 3) if walls else 0.0,
+        "sum_sec": round(sum(walls), 2),
+        "usage": sum_usage([m["usage"] for m in metas]),
+    }
+    return audits, metas, summary
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--mode", choices=["own", "opponent"], required=True)
+    ap.add_argument("--mode", choices=["own", "opponent", "player", "coach"], required=True)
     ap.add_argument("--team-id", required=True)
     ap.add_argument("--team-name", required=True)
     ap.add_argument("--own-kit", required=True)
-    ap.add_argument("--opponent-name", required=True)
-    ap.add_argument("--opponent-kit", required=True)
+    ap.add_argument("--opponent-name", default="")
+    ap.add_argument("--opponent-kit", default="")
+    ap.add_argument("--player-name", default="")
+    ap.add_argument("--player-kit", default="")
+    ap.add_argument("--roster-json", default=None)
+    ap.add_argument("--highlight-url", default=None)
+    ap.add_argument("--spatial-links-json", default=None)
     ap.add_argument("--game-id", required=True)
     ap.add_argument("--input", required=True)
     ap.add_argument("--model", required=True)
@@ -735,6 +966,9 @@ def main() -> int:
     ap.add_argument("--allow-vertex-media", action="store_true", required=True)
     ap.add_argument("--run-dir", type=Path, required=True)
     args = ap.parse_args()
+    if args.mode in ("player", "coach"):
+        # Full-frame 480p 3fps with audio keeps sideline coaches, cones, and feet uncropped
+        args.preprocess_mode = "proxy"
 
     run_dir = args.run_dir.resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -755,6 +989,81 @@ def main() -> int:
             vmeta = json.loads(audit_candidate.read_text(encoding="utf-8")).get("vertex", {})
         else:
             vmeta = {"model_requested": args.model, "model_version": args.model, "thinking_level": args.thinking_level, "finish_reason": "RERENDER", "wall_sec": 0.0, "usage": {}}
+    elif args.mode == "player":
+        player_label = args.player_name or args.team_name
+        kit_desc = args.player_kit or args.own_kit
+        audit_prompt = (
+            f"あなたはサッカーの個人成長分析アナリストです。対象選手は「{player_label}」（{kit_desc}）です。\n"
+            "添付のフルフレーム動画（3fps・音声付き）のみを根拠に、このクリップにおける対象選手の観察事実を厳密なJSONで返してください。\n"
+            "- polarity: 良い判断・成功実行は strength、修正余地・ミス・伸びしろは growth\n"
+            "- highlight_score: ハイライトリール収録優先度 1〜100（決定的・象徴的プレーほど高スコア）\n"
+            "- 映っていないプレーや未確認の背番号は推測しない。指導用で自然な日本語で書く。"
+        )
+        base_audits, audit_metas, audit_summary = run_single_clip_audit(
+            project=args.vertex_project, location=args.vertex_location, account=args.vertex_account,
+            model=args.model, thinking_level=args.thinking_level, clips=clips,
+            prompt_prefix=audit_prompt, schema=PLAYER_AUDIT_SCHEMA, concurrency=args.audit_concurrency,
+        )
+        syn_prompt = (
+            f"以下は「{player_label}」（{kit_desc}）の全{len(base_audits)}クリップ個別監査ログです。\n"
+            "これを根拠に、選手個人分析レポートJSONを作成してください。\n"
+            "- strengths は2〜4件、growth_points は2〜4件、growth_staircase は必ず4段階（基礎→再現→強度→試合決定力）\n"
+            "- next_match_kpis は3〜4件、drills は3〜4件、clip_audits には全クリップIDを漏れなく保持する。\n"
+            "- 専門略語を避け、選手本人が一読で行動に移せる自然な日本語で書く。\n"
+            f"監査ログ:\n{json.dumps(base_audits, ensure_ascii=False)}"
+        )
+        client = build_client(args.vertex_project, args.vertex_location, args.vertex_account)
+        parsed, syn_meta = call_vertex_json(client, args.model, args.thinking_level, [types.Part.from_text(text=syn_prompt)], PLAYER_SCHEMA)
+        parsed["clip_audits"] = base_audits
+        total_usage = sum_usage([audit_summary["usage"], syn_meta["usage"]])
+        vmeta = {
+            "model_requested": args.model, "model_version": syn_meta.get("model_version") or args.model,
+            "thinking_level": args.thinking_level, "preprocess_mode": "proxy_per_clip",
+            "finish_reason": syn_meta.get("finish_reason"),
+            "wall_sec": round(audit_summary["batch_wall_sec"] + float(syn_meta["wall_sec"]), 2),
+            "audit_latency": audit_summary, "synthesis_wall_sec": syn_meta.get("wall_sec"),
+            "usage": total_usage, "audit_usage": audit_summary["usage"], "synthesis_usage": syn_meta["usage"],
+        }
+    elif args.mode == "coach":
+        roster_data: list[dict[str, Any]] = []
+        if args.roster_json and Path(args.roster_json).is_file():
+            raw_r = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
+            roster_data = raw_r.get("players", raw_r) if isinstance(raw_r, dict) else list(raw_r)
+        roster_brief = ", ".join(f"{p.get('id')}({p.get('short_name') or p.get('label','')})" for p in roster_data[:14])
+        audit_prompt = (
+            f"あなたはサッカートレーニング・コーチング専門アナリストです。セッション「{args.team_name}」（ウェア特徴: {args.own_kit}）の"
+            "トレーニング動画クリップ（3fps・音声付き）を監査し、厳密なJSONを返してください。\n"
+            + (f"- 登録選手ID一覧: {roster_brief}\n" if roster_brief else "")
+            + "- drill_phase はメニュー局面（W-up / 基礎 / 対人 / ゲーム等）、coaching_note はコーチの声かけのタイミング・質・改善点。\n"
+            "- 映っていない・聞こえない内容は推測せず、観察事実のみを自然な日本語で記述する。"
+        )
+        base_audits, audit_metas, audit_summary = run_single_clip_audit(
+            project=args.vertex_project, location=args.vertex_location, account=args.vertex_account,
+            model=args.model, thinking_level=args.thinking_level, clips=clips,
+            prompt_prefix=audit_prompt, schema=COACH_AUDIT_SCHEMA, concurrency=args.audit_concurrency,
+        )
+        syn_prompt = (
+            f"以下はトレーニングセッション「{args.team_name}」の{len(base_audits)}クリップ監査ログです。\n"
+            + (f"登録選手一覧JSON:\n{json.dumps([{k:p.get(k) for k in ('id','short_name','kit','role') if k in p} for p in roster_data], ensure_ascii=False)}\n" if roster_data else "")
+            + "これを根拠に、コーチ指導分析レポートJSONを作成してください。\n"
+            "- player_feedbacks は登録選手ID（または確認できた選手）ごとに1分共有フィードバックを作成。\n"
+            "- coaching_tempo は指導テンポ・声かけ・間に関する改善ポイントを3〜4件。\n"
+            "- next_session_plan は次回90分メニュー（合計90分になる4〜5ブロック）。\n"
+            "- clip_audits は全クリップを保持すること。自然な指導用日本語で書く。\n"
+            f"監査ログ:\n{json.dumps(base_audits, ensure_ascii=False)}"
+        )
+        client = build_client(args.vertex_project, args.vertex_location, args.vertex_account)
+        parsed, syn_meta = call_vertex_json(client, args.model, args.thinking_level, [types.Part.from_text(text=syn_prompt)], COACH_SCHEMA)
+        parsed["clip_audits"] = base_audits
+        total_usage = sum_usage([audit_summary["usage"], syn_meta["usage"]])
+        vmeta = {
+            "model_requested": args.model, "model_version": syn_meta.get("model_version") or args.model,
+            "thinking_level": args.thinking_level, "preprocess_mode": "proxy_per_clip",
+            "finish_reason": syn_meta.get("finish_reason"),
+            "wall_sec": round(audit_summary["batch_wall_sec"] + float(syn_meta["wall_sec"]), 2),
+            "audit_latency": audit_summary, "synthesis_wall_sec": syn_meta.get("wall_sec"),
+            "usage": total_usage, "audit_usage": audit_summary["usage"], "synthesis_usage": syn_meta["usage"],
+        }
     elif args.preprocess_mode == "horizon":
         base_audits, audit_metas, audit_summary = run_horizon_audit(
             project=args.vertex_project,
@@ -923,6 +1232,7 @@ def main() -> int:
         "mode": args.mode,
         "team_id": args.team_id,
         "team_name": args.team_name,
+        "player_name": args.player_name,
         "own_kit": args.own_kit,
         "opponent_name": args.opponent_name,
         "opponent_kit": args.opponent_kit,
@@ -940,11 +1250,23 @@ def main() -> int:
         gs_raw = json.loads(Path(args.growth_sheets).read_text(encoding="utf-8"))
         grounded_growth = gs_raw.get("growth_sheets", gs_raw)
 
-    html_out = (
-        render_own_team_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, grounded_growth=grounded_growth)
-        if args.mode == "own"
-        else render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info)
-    )
+    spatial_links: list[dict[str, str]] = []
+    if args.spatial_links_json and Path(args.spatial_links_json).is_file():
+        spatial_links = json.loads(Path(args.spatial_links_json).read_text(encoding="utf-8"))
+
+    roster_players: list[dict[str, Any]] | None = None
+    if args.roster_json and Path(args.roster_json).is_file():
+        rr = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
+        roster_players = rr.get("players", rr) if isinstance(rr, dict) else list(rr)
+
+    if args.mode == "own":
+        html_out = render_own_team_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, grounded_growth=grounded_growth)
+    elif args.mode == "opponent":
+        html_out = render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info)
+    elif args.mode == "player":
+        html_out = render_player_html(parsed, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
+    else:
+        html_out = render_coach_html(parsed, clips, meta, spatial_links=spatial_links, roster_players=roster_players, cost_info=cost_info)
     index_path = run_dir / "index.html"
     index_path.write_text(html_out, encoding="utf-8")
 
