@@ -16,6 +16,15 @@ const modes = [
   ['propose', '変更提案', 'ファイルを参照し、承認待ちの差分を提案できます。']
 ];
 
+function formatCitationsBlock(citations) {
+  if (!citations?.length) return '';
+  let out = '';
+  for (let i = 0; i < citations.length; i++) {
+    out += '\n\n' + citations[i].text.replace(/^/gm, '> ');
+  }
+  return out;
+}
+
 export function composer(ctx) {
   const prompt = $('prompt');
   const studioEnabled = ctx.info().studio.enabled;
@@ -233,7 +242,7 @@ export function composer(ctx) {
     sending = true;
     try {
       const { includeStudio, citations = [], ...rest } = d;
-      const citedBlock = citations.length ? '\n\n' + citations.map(c => c.text.replace(/^/gm, '> ')).join('\n\n') : '';
+      const citedBlock = formatCitationsBlock(citations);
       await ctx.query('queueAdd', { ...rest, prompt: text + citedBlock, studioConsent: includeStudio && ctx.thread().studio ? ctx.thread().studio.sha : undefined });
       d.prompt = '';
       d.attachments = [];
@@ -506,8 +515,10 @@ export function composer(ctx) {
       }
       const match = levels.find(l => l.id === arg);
       if (!match) {
+        let valid = '';
+        for (let i = 0; i < levels.length; i++) valid += (i ? ' / ' : '') + levels[i].id;
         render();
-        return notify('指定できる推論レベル: ' + levels.map(l => l.id).join(' / '), true);
+        return notify('指定できる推論レベル: ' + valid, true);
       }
       d.thinkingLevel = match.id;
       storageSet('localStorage', 'ade.thinkingLevel', match.id);
@@ -517,9 +528,7 @@ export function composer(ctx) {
     }
     const passesToPi = d.model !== 'local' && !text.startsWith('/');
     const { includeStudio, citations = [], ...rest } = d;
-    const citedBlock = citations.length
-      ? '\n\n' + citations.map(c => c.text.replace(/^/gm, '> ')).join('\n\n')
-      : '';
+    const citedBlock = formatCitationsBlock(citations);
     const action = { ...rest, prompt: text + citedBlock };
     const studio = passesToPi && includeStudio && ctx.thread().studio;
     if (studio) action.studioConsent = studio.sha;
