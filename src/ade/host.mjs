@@ -334,7 +334,16 @@ export function createHost(options) {
           try {
             const fresh = store.read(t.id);
             if (!fresh.archived) submit(fresh, next);
-          } catch { publish(); }
+          } catch (error) {
+            // Surface permanent queue refusals instead of dropping silently (hermes-agent #173349).
+            try {
+              const fresh = store.read(t.id);
+              if (['NO_KEY', 'OFFLINE'].includes(error?.code)) queues.delete(t.id);
+              fresh.messages.push(message('system',
+                'キュー内の指示を実行できませんでした: ' + messageFor(error), { failed: true }));
+              save(fresh);
+            } catch { publish(); }
+          }
         }
       }
     })();

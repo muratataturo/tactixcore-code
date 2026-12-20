@@ -895,3 +895,20 @@ test('v0.97: spaced terminal links, Quick Open file:line jump, duplicate disambi
   assert.equal(formatBytesJa(512), '512 B');
   assert.equal(formatBytesJa(2048), '2 KiB');
 });
+
+test('v0.98: permanent refusal in queued turn posts visible failure message instead of silent drop', async t => {
+  const f = setup(t);
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  // Queue a turn that requires Pi while offline (permanent NO_KEY refusal), then run a local turn.
+  await c.dispatch('queueAdd', { id: thread.id, prompt: 'needs pi', model: 'mini', mode: 'ask' });
+  await c.send('/doctor', { model: 'local', mode: 'ask' }, thread.id);
+  for (let i = 0; i < 40; i++) {
+    const cur = await c.read(thread.id);
+    if (!cur.running && cur.messages.some(m => m.text.includes('キュー内の指示を実行できませんでした'))) break;
+    await new Promise(r => setTimeout(r, 25));
+  }
+  const done = await c.read(thread.id);
+  assert.ok(done.messages.some(m => m.failed && m.text.includes('キュー内の指示を実行できませんでした')));
+  assert.equal(done.queue.length, 0);
+});
