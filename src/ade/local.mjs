@@ -11,14 +11,17 @@ export function matchAnswer(match, half = 0, player) {
   ensure(match, 'NO_MATCH', 'シュート記録を読み込むか、サンプル試合を開いてください。');
   const shots = match.shots.filter(s => !player || s.player === player);
   ensure(shots.length, 'NO_PLAYER', '記録にある選手を指定してください。');
-  const selected = shots.filter(s => !half || s.half === half);
-  const best = [...selected].sort((a, b) => b.xg - a.xg)[0];
+  const selected = half ? shots.filter(s => s.half === half) : shots;
+  let best = selected[0];
+  for (let i = 1; i < selected.length; i++) if (selected[i].xg > best.xg) best = selected[i];
   const text = matchReport({ ...match, shots }, half, player);
-  const period = half => {
-    const group = shots.filter(s => s.half === half);
-    return { attempts: group.length, xg: group.reduce((n, s) => n + s.xg, 0) };
-  };
-  const first = period(1), second = period(2);
+  const first = { attempts: 0, xg: 0 }, second = { attempts: 0, xg: 0 };
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    const bucket = s.half === 1 ? first : second;
+    bucket.attempts++;
+    bucket.xg += s.xg;
+  }
   const delta = Number((second.xg - first.xg).toFixed(2));
   const summary = !half && first.attempts && second.attempts
     ? '1本あたりの xG は前半の **' + (first.xg / first.attempts).toFixed(2) + '** から後半の **'
