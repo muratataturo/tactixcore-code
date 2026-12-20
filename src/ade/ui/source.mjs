@@ -1,4 +1,7 @@
 import { h, showError } from './render.mjs';
+import { countLines } from './text.mjs';
+
+const TOKEN_RE = /\/\/[^\n]*|#[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:\d+(?:\.\d+)?|[a-zA-Z_$][\w$]*)\b/g;
 
 const words = new Set(('async await break case catch class const continue default def delete do elif else enum except export ' +
   'extends finally for from function if import in instanceof interface let new of pass raise return static switch this throw try type var while with yield').split(' '));
@@ -9,9 +12,8 @@ function tokens(file) {
   const { path, text } = file;
   if (text.length > 64000 || !/\.(?:[cm]?js|jsx|tsx?|py|json)$/i.test(path)) return text;
   const pieces = [];
-  const pattern = /\/\/[^\n]*|#[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:\d+(?:\.\d+)?|[a-zA-Z_$][\w$]*)\b/g;
   let end = 0;
-  for (const m of text.matchAll(pattern)) {
+  for (const m of text.matchAll(TOKEN_RE)) {
     const token = m[0];
     let kind;
     if (/^[/#]/.test(token)) kind = 'comment';
@@ -27,7 +29,7 @@ function tokens(file) {
 }
 
 function gutter(text) {
-  const length = text.split('\n').length;
+  const length = countLines(text);
   return length > 8000 ? '' : Array.from({ length }, (_, i) => i + 1).join('\n');
 }
 
@@ -45,9 +47,9 @@ export function selection(file) {
   const prefix = range.cloneRange();
   prefix.selectNodeContents(root);
   prefix.setEnd(range.startContainer, range.startOffset);
-  const start = prefix.toString().split('\n').length;
+  const start = countLines(prefix.toString());
   const excerpt = range.toString().replace(/\n$/, '');
-  const end = start + excerpt.split('\n').length - 1;
+  const end = start + Math.max(0, countLines(excerpt) - 1);
   return file.path + '#L' + start + (end !== start ? '-L' + end : '') + '\n' + excerpt;
 }
 
