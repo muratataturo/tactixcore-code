@@ -1573,14 +1573,24 @@ export function studioExtension(manager) {
           }
           if (sub === 'teams') {
             const res = await manager.listTeams({ environment: env });
-            const lines = (res.teams || []).map(t => `${t.team_id}(${t.game_count}試合)`).join(', ');
+            let lines = '';
+            const teams = res.teams || [];
+            for (let i = 0; i < teams.length; i++) {
+              if (i > 0) lines += ', ';
+              lines += `${teams[i].team_id}(${teams[i].game_count}試合)`;
+            }
             ctx.ui.notify(`Teams (${res.count}): ${lines || 'none'}`, 'info');
             return;
           }
           if (sub === 'games' || sub === 'workspaces') {
             const teamArg = parts.slice(1).find(p => !p.startsWith('--') && p !== 'dev' && p !== 'prd');
             const res = await manager.listGames({ environment: env, team_id: teamArg });
-            const lines = (res.games || []).map(g => `${g.team_id}/${g.game_id} (${g.name || g.workspace_id})`).join(', ');
+            let lines = '';
+            const games = res.games || [];
+            for (let i = 0; i < games.length; i++) {
+              if (i > 0) lines += ', ';
+              lines += `${games[i].team_id}/${games[i].game_id} (${games[i].name || games[i].workspace_id})`;
+            }
             ctx.ui.notify(`Games (${res.count}): ${lines || 'none'}`, 'info');
             return;
           }
