@@ -37,7 +37,7 @@
 .sn-crest { display: grid; flex-shrink: 0; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--bg); color: var(--muted); }
 .sn-crest.active { background: var(--wash); color: var(--accent); }
 .sn-label { display: block; min-width: 0; line-height: 1.5; }
-.sn-label b { display: block; font-size: 13px; font-weight: 560; overflow-wrap: anywhere; }
+.sn-label b { display: block; font-size: 13px; font-weight: 560; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .sn-label small { display: block; font-size: 11.5px; margin-top: 3px; }
 .sn-total { flex-shrink: 0; font-size: 12px; gap: 6px; color: var(--strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sn-total.muted, .sn-team > .icon, .sn-game-link > .icon { color: var(--muted); }
