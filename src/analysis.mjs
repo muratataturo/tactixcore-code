@@ -458,7 +458,11 @@ function startEngine(plan, env, traceparent, signal) {
     allowed.push('CLOUDSDK_CONFIG', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT',
       'GOOGLE_CLOUD_LOCATION', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'YOUTUBE_API_KEY');
   }
-  const engineEnv = Object.fromEntries(allowed.filter(name => env[name]).map(name => [name, env[name]]));
+  const engineEnv = {};
+  for (let i = 0; i < allowed.length; i++) {
+    const name = allowed[i];
+    if (env[name]) engineEnv[name] = env[name];
+  }
   const pythonpath = [join(plan.engine, 'src'), plan.engine, join(plan.root, 'dataset_collector', 'common', 'src')].join(':');
   return new Promise((done, fail) => {
     const startedAt = Date.now();

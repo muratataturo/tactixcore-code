@@ -54,8 +54,15 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
       }
     });
     ({ values, positionals } = parsed);
-    const names = parsed.tokens.filter(t => t.kind === 'option' && t.name !== 'video').map(t => t.name);
-    if (names.length !== new Set(names).size || (values['dry-run'] && values['expected-plan-sha256'] !== undefined)) {
+    const seen = new Set();
+    for (let i = 0; i < parsed.tokens.length; i++) {
+      const t = parsed.tokens[i];
+      if (t.kind === 'option' && t.name !== 'video') {
+        if (seen.has(t.name)) throw new Error('Repeated analysis option');
+        seen.add(t.name);
+      }
+    }
+    if (values['dry-run'] && values['expected-plan-sha256'] !== undefined) {
       throw new Error('Conflicting analysis options');
     }
   } catch {
