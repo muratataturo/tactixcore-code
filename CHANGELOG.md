@@ -4,6 +4,10 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.90.0
+
+- **GitHub Actions CI 追加**: `main` push / PR ごとに Node.js 22.19.0 / 24.12.0 で CSP・Storage 静的検査、`check:public`、`npm test` を自動実行する `.github/workflows/ci.yml` を追加しました。
+
 ## 0.89.0
 
 - **懐疑的検証（Deceptive Validation）に伴うドキュメント整合修正**: `docs/ade.md` に `unicode-bidi: plaintext` 混在テキスト表示保護と `./install-tactixcore-code-main.sh` による最新 `main` 一括更新を追記しました。
