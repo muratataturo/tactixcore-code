@@ -15,8 +15,10 @@ function activity(steps = [], elapsed) {
 function planDetails(ctx, m) {
   const { fields: f, spec } = m.plan;
   const value = f.plan_sha256;
-  const fields = [['チーム', f.team_id], ['試合', f.game_ids.join('、')], ['対戦相手', f.opponent_id],
+  const fields = [['チーム', f.team_id], ['試合', f.game_ids.join('、')], ['対戦相手', f.opponent_id ?? spec.opponentName],
+    ['自チーム色', spec.ownKit], ['相手色', spec.opponentKit],
     ['選手', f.player_id], ['入力', spec.input ?? spec.videos?.join('\n')], ['監査素材', spec.bundle],
+    ['クリップ数', spec.maxClips ? '最大 ' + spec.maxClips + ' 本（暗転自動除外）' : undefined],
     ['エンジン', f.coverage || 'ADK'], ['Code', f.code_version]];
   const ready = !ctx.info().offline && !m.started && !ctx.thread().running && !ctx.thread().archived;
   const retryReady = !ctx.info().offline && Boolean(m.failed) && !ctx.thread().running && !ctx.thread().archived;

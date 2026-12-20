@@ -497,6 +497,93 @@ def sum_usage(usages: list[dict[str, Any]]) -> dict[str, int]:
     return {k: sum(int(u.get(k) or 0) for u in usages) for k in keys}
 
 
+def _is_blank_frame(cap: Any, sec: float) -> bool:
+    """Return True when the sampled frame is pitch-black or near-uniform (dead feed)."""
+    try:
+        import cv2
+        import numpy as np
+        cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, sec) * 1000.0)
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            return False
+        small = cv2.resize(frame, (160, 90))
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        mean_val = float(np.mean(gray))
+        std_val = float(np.std(gray))
+        return mean_val < 16.0 or std_val < 5.0
+    except Exception:
+        return False
+
+
+def select_clip_windows(
+    dur: float,
+    max_clips: int = 12,
+    span: float = 16.0,
+    spec_windows: list[dict[str, Any]] | None = None,
+    cap: Any = None,
+) -> tuple[list[tuple[float, float]], int]:
+    """Select active (non-blank) clip windows from optional annotation timestamps or evenly across video."""
+    cap_n = max(4, min(40, int(max_clips or 12)))
+    span = min(max(4.0, float(span)), dur)
+    max_start = max(0.0, dur - span)
+    skipped = 0
+
+    def active(start_s: float, clip_d: float) -> bool:
+        nonlocal skipped
+        if cap is None:
+            return True
+        if _is_blank_frame(cap, start_s + clip_d * 0.5):
+            skipped += 1
+            return False
+        return True
+
+    chosen: list[tuple[float, float]] = []
+    if spec_windows:
+        norm: list[tuple[float, float]] = []
+        for entry in spec_windows:
+            try:
+                st = max(0.0, min(max_start, float(entry.get("start_sec", 0.0))))
+                cd = float(entry.get("duration_sec", span))
+                cd = max(4.0, min(20.0, cd, dur - st))
+            except Exception:
+                continue
+            if norm and st < norm[-1][0] + norm[-1][1] * 0.6:
+                continue
+            norm.append((st, cd))
+        if len(norm) > cap_n:
+            norm = [norm[int(round(i * (len(norm) - 1) / max(1, cap_n - 1)))] for i in range(cap_n)]
+        for st, cd in norm:
+            if active(st, cd):
+                chosen.append((round(st, 2), round(cd, 2)))
+
+    if len(chosen) < cap_n and not (spec_windows and len(chosen) >= 4):
+        target_fill = cap_n - len(chosen)
+        probe_n = min(max(target_fill * 3, 12), 72)
+        candidates: list[float] = []
+        for i in range(probe_n):
+            st = max(0.0, min(max_start, (i + 0.5) * dur / probe_n - span / 2))
+            if any(abs(st - cs) < span * 0.8 for cs, _ in chosen):
+                continue
+            if active(st, span):
+                candidates.append(st)
+        if not candidates and not chosen:
+            fallback_n = min(cap_n, max(4, math.floor(dur / span)))
+            return [
+                (round(max(0.0, (i + 0.5) * dur / fallback_n - span / 2), 2), round(span, 2))
+                for i in range(fallback_n)
+            ], skipped
+        if len(candidates) > target_fill:
+            candidates = [
+                candidates[int(round(i * (len(candidates) - 1) / max(1, target_fill - 1)))]
+                for i in range(target_fill)
+            ]
+        for st in candidates:
+            chosen.append((round(st, 2), round(span, 2)))
+        chosen.sort(key=lambda pair: pair[0])
+
+    return chosen[:cap_n], skipped
+
+
 def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any]]:
     clips_out = run_dir / "clips"
     thumbs_out = run_dir / "thumbs"
@@ -530,15 +617,34 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
         dur = probe_duration(src_video)
         if not math.isfinite(dur) or dur < 5:
             raise ValueError("Video duration too short")
-        span = min(16.0, dur)
-        count = min(12, max(4, math.floor(dur / span)))
-        for i in range(count):
+        raw_spec_windows = None
+        if args.clips_spec and Path(args.clips_spec).is_file():
+            loaded = json.loads(Path(args.clips_spec).read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                raw_spec_windows = loaded
+        cap = None
+        try:
+            import cv2
+            cap = cv2.VideoCapture(str(src_video))
+            if not cap.isOpened():
+                cap.release()
+                cap = None
+        except Exception:
+            cap = None
+        try:
+            max_clips = max(4, min(40, int(getattr(args, "max_clips", 12) or 12)))
+            windows, skipped_blank = select_clip_windows(dur, max_clips=max_clips, span=16.0, spec_windows=raw_spec_windows, cap=cap)
+        finally:
+            if cap is not None:
+                cap.release()
+        if skipped_blank:
+            print(f"[vertex-review] skipped {skipped_blank} dark/blank candidate windows", file=sys.stderr, flush=True)
+        for i, (start, clip_dur) in enumerate(windows):
             cid = f"clip_{i+1:02d}"
-            start = max(0.0, (i + 0.5) * dur / count - span / 2)
             dst = clips_out / f"{cid}.mp4"
             subprocess.run([
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                "-ss", f"{start:.3f}", "-i", str(src_video), "-t", f"{span:.3f}",
+                "-ss", f"{start:.3f}", "-i", str(src_video), "-t", f"{clip_dur:.3f}",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "23", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(dst)
             ], check=True)
@@ -1030,6 +1136,7 @@ def main() -> int:
     ap.add_argument("--clips-dir", default=None)
     ap.add_argument("--proofs-dir", default=None, help="Optional directory containing 1080p 4-panel zoomed player identity proof JPEGs (<clip_id>_proof.jpg)")
     ap.add_argument("--clips-spec", default=None)
+    ap.add_argument("--max-clips", type=int, default=12)
     ap.add_argument("--base-bundle", default=None)
     ap.add_argument("--playground-root", default=None)
     ap.add_argument("--growth-sheets", default=None)

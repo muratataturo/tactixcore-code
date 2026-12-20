@@ -174,3 +174,32 @@ print('TPL_OK')
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('vertex_review select_clip_windows skips blank tail windows and honors max_clips and spec_windows', () => {
+  const py = `
+import ast, math
+from pathlib import Path
+
+src = Path('runtime/vertex-review/scripts/vertex_review.py').read_text(encoding='utf-8')
+mod = ast.parse(src)
+wanted = [n for n in mod.body if isinstance(n, ast.FunctionDef) and n.name == 'select_clip_windows']
+ns = {'math': math, 'Any': object, '_is_blank_frame': lambda cap, sec: sec >= 500.0}
+exec(compile(ast.Module(body=wanted, type_ignores=[]), 'vr', 'exec'), ns)
+fn = ns['select_clip_windows']
+# 700s video where >=500s is black: all 12 selected windows must lie before 500s
+wins, skipped = fn(700.0, max_clips=12, span=16.0, spec_windows=None, cap=object())
+assert len(wins) == 12, wins
+assert skipped > 0, skipped
+assert all(st + d * 0.5 < 500.0 for st, d in wins), wins
+# Spec windows honor timestamps and skip blank ones
+spec = [{'start_sec': 10, 'duration_sec': 12}, {'start_sec': 60, 'duration_sec': 12},
+        {'start_sec': 120, 'duration_sec': 12}, {'start_sec': 200, 'duration_sec': 12},
+        {'start_sec': 600, 'duration_sec': 12}]
+swins, sskip = fn(700.0, max_clips=8, span=16.0, spec_windows=spec, cap=object())
+assert len(swins) == 4 and sskip == 1, (swins, sskip)
+assert all(st < 500.0 for st, _ in swins)
+print('WIN_OK')
+`;
+  const out = execFileSync('python3', ['-c', py], { encoding: 'utf8' });
+  assert.match(out, /WIN_OK/);
+});
