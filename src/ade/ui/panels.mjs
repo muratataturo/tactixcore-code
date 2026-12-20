@@ -1,7 +1,7 @@
 import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError, storageGet, storageSet } from './render.mjs';
 import { icon } from './icons.mjs';
 import { editor, source, selection } from './source.mjs';
-import { countLines, buildDiffRows, diffInlineLines } from './text.mjs';
+import { countLines, buildDiffRows, diffInlineLines, capDiffParts } from './text.mjs';
 
 const base = path => path.split('/').at(-1);
 const parent = path => path.split('/').slice(0, -1).join('/');
@@ -221,8 +221,15 @@ function renderDiffBody(text, lineSegs, trailingNewline, markClass) {
 function diffView(parts, onReview, hunkSelection, layout = 'unified') {
   const split = layout === 'split';
   const lines = h('div', split ? 'diff-scroll diff-split' : 'diff-scroll');
+  const capped = capDiffParts(parts);
+  const viewParts = capped.parts;
   const edits = [];
-  let added = 0, removed = 0;
+  const added = capped.added, removed = capped.removed;
+  if (capped.truncated) {
+    lines.append(h('div', 'diff-truncated', icon('info', 14),
+      '大きな差分のため先頭 ' + capped.shownLines.toLocaleString('ja-JP')
+      + ' 行まで表示しています（全体: ' + capped.totalLines.toLocaleString('ja-JP') + ' 行）。'));
+  }
   const makeCheckbox = (partIndex, kind, startLine) => hunkSelection && h('input', {
     type: 'checkbox',
     class: 'chunk-check',
@@ -238,7 +245,7 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
     () => onReview({ line: startLine, kind, text }), 'tool chunk-review');
 
   if (split) {
-    const rows = buildDiffRows(parts);
+    const rows = buildDiffRows(viewParts);
     let prevWasSame = true;
     const renderSide = (side, kind, inlineSegs, trailingNewline) => {
       if (!side) return h('div', 'split-cell empty-cell');
@@ -255,8 +262,6 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
     };
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      if (row.left && row.kind !== 'same') removed += row.left.count;
-      if (row.right && row.kind !== 'same') added += row.right.count;
       const isSame = row.kind === 'same';
       const leftKind = isSame ? 'same' : 'remove';
       const rightKind = isSame ? 'same' : 'add';
@@ -272,9 +277,9 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
     let old = 1, next = 1;
     let prevWasSame = true;
     const inlineByPart = new Map();
-    for (let i = 0; i < parts.length - 1; i++) {
-      if (parts[i].kind === 'remove' && parts[i + 1].kind === 'add') {
-        const inline = diffInlineLines(parts[i].text, parts[i + 1].text);
+    for (let i = 0; i < viewParts.length - 1; i++) {
+      if (viewParts[i].kind === 'remove' && viewParts[i + 1].kind === 'add') {
+        const inline = diffInlineLines(viewParts[i].text, viewParts[i + 1].text);
         if (inline) {
           inlineByPart.set(i, { segs: inline.left, nl: inline.trailingNewlineOld, cls: 'diff-word-del' });
           inlineByPart.set(i + 1, { segs: inline.right, nl: inline.trailingNewlineNew, cls: 'diff-word-add' });
@@ -282,14 +287,12 @@ function diffView(parts, onReview, hunkSelection, layout = 'unified') {
         i++;
       }
     }
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
+    for (let i = 0; i < viewParts.length; i++) {
+      const part = viewParts[i];
       const n = countLines(part.text);
       const add = part.kind === 'add', remove = part.kind === 'remove';
       const isSame = !add && !remove;
       const startLine = add ? next : old;
-      if (add) added += n;
-      if (remove) removed += n;
       const prefix = add ? '+' : remove ? '−' : ' ';
       const inline = inlineByPart.get(i);
       const chunkEl = h('div', 'chunk ' + part.kind,

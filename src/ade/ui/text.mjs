@@ -407,6 +407,45 @@ export function buildDiffRows(parts) {
   return rows;
 }
 
+// Bound large diff payloads so rendering massive cached diffs never freezes
+// or crashes the tab (t3code #60737). Counts full totals in a single pass.
+export function capDiffParts(parts, maxParts = 240, maxLines = 2000) {
+  if (!Array.isArray(parts) || !parts.length) {
+    return { parts: [], truncated: false, shownLines: 0, totalLines: 0, added: 0, removed: 0, omittedParts: 0 };
+  }
+  const visible = [];
+  let shownLines = 0, totalLines = 0, added = 0, removed = 0, omittedParts = 0, truncated = false;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    const n = countLines(part.text);
+    totalLines += n;
+    if (part.kind === 'add') added += n;
+    else if (part.kind === 'remove') removed += n;
+    if (truncated) { omittedParts++; continue; }
+    if (visible.length >= maxParts || (visible.length > 0 && shownLines + n > maxLines)) {
+      truncated = true;
+      omittedParts++;
+      continue;
+    }
+    if (shownLines + n > maxLines && maxLines > 0) {
+      let cut = -1, lines = 0;
+      for (let j = 0; j < part.text.length; j++) {
+        if (part.text.charCodeAt(j) === 10) {
+          lines++;
+          if (lines === maxLines) { cut = j + 1; break; }
+        }
+      }
+      visible.push({ ...part, text: cut > 0 ? part.text.slice(0, cut) : part.text });
+      shownLines += maxLines;
+      truncated = true;
+      continue;
+    }
+    visible.push(part);
+    shownLines += n;
+  }
+  return { parts: visible, truncated, shownLines, totalLines, added, removed, omittedParts };
+}
+
 // Parse complete SSE frames from a streaming text buffer while keeping any
 // trailing incomplete frame for the next chunk (ignores comment keepalives).
 export function parseSseChunks(buffer) {
