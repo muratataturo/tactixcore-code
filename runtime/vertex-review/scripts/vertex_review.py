@@ -377,10 +377,11 @@ PLAYER_SCHEMA = {
 
 COACH_AUDIT_SCHEMA = {
     "type": "OBJECT",
-    "required": ["clip_id", "drill_phase", "observation", "coaching_note", "active_player_ids"],
+    "required": ["clip_id", "drill_phase", "polarity", "observation", "coaching_note", "active_player_ids"],
     "properties": {
         "clip_id": {"type": "STRING"},
         "drill_phase": {"type": "STRING"},
+        "polarity": {"type": "STRING", "enum": ["good", "issue"]},
         "observation": {"type": "STRING"},
         "coaching_note": {"type": "STRING"},
         "active_player_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
@@ -400,13 +401,23 @@ COACH_SCHEMA = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "required": ["player_id", "label", "strength", "focus", "one_min_message"],
+                "required": ["player_id", "label", "strength", "focus", "one_min_message", "scores"],
                 "properties": {
                     "player_id": {"type": "STRING"},
                     "label": {"type": "STRING"},
                     "strength": {"type": "STRING"},
                     "focus": {"type": "STRING"},
                     "one_min_message": {"type": "STRING"},
+                    "scores": {
+                        "type": "OBJECT",
+                        "required": ["core", "step", "duel_tech", "defense_decision"],
+                        "properties": {
+                            "core": {"type": "INTEGER"},
+                            "step": {"type": "INTEGER"},
+                            "duel_tech": {"type": "INTEGER"},
+                            "defense_decision": {"type": "INTEGER"},
+                        },
+                    },
                 },
             },
         },
@@ -995,8 +1006,9 @@ def main() -> int:
     ap.add_argument("--highlight-url", default=None)
     ap.add_argument("--spatial-links-json", default=None)
     ap.add_argument("--seeded-annos-json", default=None)
-    ap.add_argument("--auto-space-annos", action="store_true", help="Generate frame-coordinate Space/Arrow initial_annotations.json via Vertex AI")
-    ap.add_argument("--space-max-clips", type=int, default=18)
+    ap.add_argument("--auto-space-annos", dest="auto_space_annos", action="store_true", default=True, help="Default ON: generate frame-coordinate Space/Arrow initial_annotations.json for ALL clips via Vertex AI")
+    ap.add_argument("--no-auto-space-annos", dest="auto_space_annos", action="store_false", help="Disable automatic Space/Arrow generation")
+    ap.add_argument("--space-max-clips", type=int, default=None, help="Optional cap; defaults to None (ALL clips)")
     ap.add_argument("--game-id", required=True)
     ap.add_argument("--input", required=True)
     ap.add_argument("--model", required=True)
@@ -1046,10 +1058,12 @@ def main() -> int:
         player_label = args.player_name or args.team_name
         kit_desc = args.player_kit or args.own_kit
         audit_prompt = (
-            f"あなたはサッカーの個人成長分析アナリストです。対象選手は「{player_label}」（{kit_desc}）です。\n"
-            "添付のフルフレーム動画（3fps・音声付き）のみを根拠に、このクリップにおける対象選手の観察事実を厳密なJSONで返してください。\n"
-            "- polarity: 良い判断・成功実行は strength、修正余地・ミス・伸びしろは growth\n"
-            "- highlight_score: ハイライトリール収録優先度 1〜100（決定的・象徴的プレーほど高スコア）\n"
+            f"あなたはサッカーの個人成長分析アナリスト（結果主義の厳格評価）です。対象選手は「{player_label}」（{kit_desc}）です。\n"
+            "添付のフルフレーム動画（3fps・音声付き）のみを根拠に、このクリップにおける対象選手の観察事実と **結果ベースの厳格な評価** をJSONで返してください。\n"
+            "- **polarity（超厳格・過大評価禁止）**:\n"
+            "  - **growth（改善・課題）**: 最終タッチが大きくラインを割った／パスが相手に渡り攻撃が終わった／無理なロングボールや危険なバックパスになった／ドリブル突破を止められた／1対1でかわされた／寄せが遅くシュートや前進を許した／ボールを失った／ルーズボールに反応できなかった場面は、走力や意欲があっても **必ず growth** にする。\n"
+            "  - **strength（強み・成功）**: 実際にボールを保持・前進させて決定機や有効なパス・シュート・クロスに繋げた、あるいは実際にボール奪取・確実な守備阻止を完了させた場面のみ **strength** にする。\n"
+            "- highlight_score: ハイライトリール収録優先度 1〜100（結果まで成功した象徴的プレーほど高スコア、ロストやミスは50以下）。\n"
             "- 映っていないプレーや未確認の背番号は推測しない。指導用で自然な日本語で書く。"
         )
         base_audits, audit_metas, audit_summary = run_single_clip_audit(
@@ -1087,6 +1101,7 @@ def main() -> int:
             f"あなたはサッカートレーニング・コーチング専門アナリストです。セッション「{args.team_name}」（ウェア特徴: {args.own_kit}）の"
             "トレーニング動画クリップ（3fps・音声付き）を監査し、厳密なJSONを返してください。\n"
             + (f"- 登録選手ID一覧: {roster_brief}\n" if roster_brief else "")
+            + "- polarity: 良いフォーム・成功実行は good、修正余地・バランス崩れ・ミス・ロストは issue。\n"
             + "- drill_phase はメニュー局面（W-up / 基礎 / 対人 / ゲーム等）、coaching_note はコーチの声かけのタイミング・質・改善点。\n"
             "- 映っていない・聞こえない内容は推測せず、観察事実のみを自然な日本語で記述する。"
         )
@@ -1099,7 +1114,7 @@ def main() -> int:
             f"以下はトレーニングセッション「{args.team_name}」の{len(base_audits)}クリップ監査ログです。\n"
             + (f"登録選手一覧JSON:\n{json.dumps([{k:p.get(k) for k in ('id','short_name','kit','role') if k in p} for p in roster_data], ensure_ascii=False)}\n" if roster_data else "")
             + "これを根拠に、コーチ指導分析レポートJSONを作成してください。\n"
-            "- player_feedbacks は登録選手ID（または確認できた選手）ごとに1分共有フィードバックを作成。\n"
+            "- player_feedbacks は登録選手IDすべてについて1分共有フィードバックを作成し、4観点スコア scores（core/step/duel_tech/defense_decision: 観察できた根拠に基づく50〜95の実評価値）を付与。\n"
             "- coaching_tempo は指導テンポ・声かけ・間に関する改善ポイントを3〜4件。\n"
             "- next_session_plan は次回90分メニュー（合計90分になる4〜5ブロック）。\n"
             "- clip_audits は全クリップを保持すること。自然な指導用日本語で書く。\n"

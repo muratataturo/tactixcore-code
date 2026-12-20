@@ -258,6 +258,7 @@ def render_official_coach_html(
         a = audit_by.get(cid, {})
         mmss = c.get("mmss") or "00:00"
         phase_lbl = a.get("drill_phase") or "トレーニング"
+        pol = a.get("polarity") if a.get("polarity") in ("good", "issue") else ("issue" if any(k in (a.get("observation") or "") for k in ("崩れ", "ロスト", "転倒", "遅れ", "改善", "課題", "ミス")) else "good")
         title = _jp_clip_label(cid, mmss, f"{phase_lbl}・{(a.get('observation') or '')[:18]}")
         label_map[cid] = title
         pids = list(a.get("active_player_ids") or [])
@@ -266,40 +267,65 @@ def render_official_coach_html(
             "id": cid, "short": title[:26], "clock": mmss, "window": win,
             "drill_phase": phase_lbl, "players": pids,
             "player_labels": [roster_by.get(pid, {}).get("short_name") or pid for pid in pids],
-            "cat": "good", "aspects": [phase_lbl], "tone": "good", "tag": "観察場面",
+            "cat": pol, "aspects": [phase_lbl], "tone": pol, "tag": "良かった点" if pol == "good" else "改善ポイント",
             "title": title, "touch_offset": float(c.get("touch_offset") or 4.0),
             "video": f"clips/{cid}.mp4", "thumb": f"thumbs/{cid}.jpg",
             "events": [{
-                "player_id": pids[0] if pids else "", "polarity": "good",
+                "player_id": pids[0] if pids else "", "polarity": pol,
                 "title": phase_lbl, "detail": a.get("observation") or "",
                 "coaching_note": a.get("coaching_note") or "",
             }],
         })
 
+    # Always emit ALL roster players (never silently drop unobserved players or fake scores!)
+    pf_by = {pf.get("player_id"): pf for pf in (data.get("player_feedbacks") or []) if isinstance(pf, dict)}
+    ordered_pids = [p.get("id") for p in roster if p.get("id")] + [pid for pid in pf_by if pid and pid not in roster_by]
     players_js: list[dict[str, Any]] = []
-    for pf in (data.get("player_feedbacks") or []):
-        pid = pf.get("player_id") or ""
-        rp = roster_by.get(pid, {})
-        matched_clips = [c for c in clips_js if pid in c["players"]] or clips_js[:2]
+    for pid in ordered_pids:
+        pf = pf_by.get(pid) or {}
+        rp = roster_by.get(pid) or {}
+        matched_clips = [c for c in clips_js if pid in c["players"]]
+        good_n = sum(1 for c in matched_clips if c["cat"] == "good")
+        issue_n = sum(1 for c in matched_clips if c["cat"] == "issue")
+        raw_sc = pf.get("scores") if isinstance(pf.get("scores"), dict) else None
+        if raw_sc:
+            scores_obj = {
+                "体幹・姿勢": int(raw_sc.get("core", 0)),
+                "ステップ・切替": int(raw_sc.get("step", 0)),
+                "1対1・技術": int(raw_sc.get("duel_tech", 0)),
+                "守備・判断": int(raw_sc.get("defense_decision", 0)),
+            }
+        elif matched_clips:
+            base_rate = int(round(60 + 30 * (good_n / max(1, good_n + issue_n))))
+            scores_obj = {"体幹・姿勢": base_rate, "ステップ・切替": base_rate, "1対1・技術": base_rate, "守備・判断": base_rate}
+        else:
+            scores_obj = {"体幹・姿勢": 0, "ステップ・切替": 0, "1対1・技術": 0, "守備・判断": 0}
         ev_list = [{
             "clip_id": mc["id"], "clock": mc["clock"], "time_sec": 0, "window": mc["window"],
-            "polarity": "good", "drill_phase": mc["drill_phase"], "title": mc["title"],
+            "polarity": mc["cat"], "drill_phase": mc["drill_phase"], "title": mc["title"],
             "detail": (mc["events"][0]["detail"] if mc["events"] else ""),
             "tags": [mc["drill_phase"]], "video": mc["video"], "thumb": mc["thumb"],
-        } for mc in matched_clips[:4]]
+        } for mc in matched_clips[:6]]
         players_js.append({
             "id": pid, "short_name": pf.get("label") or rp.get("short_name") or pid,
             "wear_desc": rp.get("wear_desc") or "",
             "portrait": rp.get("portrait") or "",
             "accent": rp.get("accent") or "#205d43",
-            "coverage": f"監査 {len(matched_clips)}場面", "coverage_short": f"{len(matched_clips)}場面",
-            "weapon": pf.get("strength") or "", "issue": pf.get("focus") or "",
-            "cue": pf.get("one_min_message") or "",
-            "scores": {"体幹・姿勢": 78, "ステップ・切替": 80, "1対1・技術": 79, "守備・判断": 77},
-            "kpis": [{"val": "1回+", "label": pf.get("focus") or "次回の意識テーマ"}],
+            "coverage": f"監査 {len(matched_clips)}場面" if matched_clips else "対象クリップ未登場（確認対象外）",
+            "coverage_short": f"{len(matched_clips)}場面" if matched_clips else "未登場",
+            "weapon": pf.get("strength") or ("該当クリップ内の出現なしのため評価対象外" if not matched_clips else "観察事実を確認中"),
+            "issue": pf.get("focus") or ("該当クリップ内の出現なしのため評価対象外" if not matched_clips else "次回クリップで確認"),
+            "cue": pf.get("one_min_message") or ("全クリップ監査で自動更新" if not matched_clips else ""),
+            "scores": scores_obj,
+            "kpis": [{"val": f"{good_n}/{good_n+issue_n}" if matched_clips else "—", "label": pf.get("focus") or "次回の意識テーマ"}],
             "drill": {"title": "次回重点反復", "aim": pf.get("focus") or "", "how": pf.get("one_min_message") or ""},
-            "matrix": {"physical": "映像監査済", "offense": pf.get("strength") or "", "defense": pf.get("focus") or "", "focus": pf.get("one_min_message") or ""},
-            "good_count": len(ev_list), "issue_count": 1, "events": ev_list,
+            "matrix": {
+                "physical": f"良好{good_n}・改善{issue_n}" if matched_clips else "未登場",
+                "offense": pf.get("strength") or "—",
+                "defense": pf.get("focus") or "—",
+                "focus": pf.get("one_min_message") or "—",
+            },
+            "good_count": good_n, "issue_count": issue_n, "events": ev_list,
         })
 
     plan_blocks = data.get("next_session_plan") or []
@@ -326,6 +352,11 @@ def render_official_coach_html(
     out = re.sub(r"<h1>[^<]+</h1>", f"<h1>{esc(session_title)} コーチ指導分析</h1>", out, count=1)
     out = out.replace("12/13 グランドTR（アドバンス）", session_title)
     out = out.replace("12/13 グランドTR", session_title)
+    out = out.replace("出場10名", f"登録{len(players_js)}名")
+    out = out.replace("全10名", f"全{len(players_js)}名")
+    out = out.replace(">10名<", f">{len(players_js)}名<")
+    out = out.replace("（89本）", f"（{len(clips_js)}本）")
+    out = out.replace("89本", f"{len(clips_js)}本")
     out = out.replace("__PLAYERS__", json.dumps(players_js, ensure_ascii=False))
     out = out.replace("__CLIPS__", json.dumps(clips_js, ensure_ascii=False))
     out = out.replace("__CLIP_COUNT__", str(len(clips_js)))

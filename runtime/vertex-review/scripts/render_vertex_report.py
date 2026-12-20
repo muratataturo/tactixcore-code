@@ -667,7 +667,7 @@ def render_opponent_html(
 
     css_m = re.search(r"<style>.*?</style>", ref_html, re.S)
     panel_clips_m = re.search(r'<section class="panel" id="panel-clips">.*?</section>', ref_html, re.S)
-    script_m = re.search(r"<script>\s*var CLIPS\s*=.*</script>\s*</body>", ref_html, re.S)
+    script_m = re.search(r"<script>\s*var CLIPS\s*=.*?</script>", ref_html, re.S)
     if not (css_m and panel_clips_m and script_m):
         raise RuntimeError("Could not extract style/panel-clips/script from scouting_report_template.html")
 
@@ -821,6 +821,8 @@ def render_opponent_html(
 
     shots_opp = [a for a in audits if a.get("is_shot") and a.get("shot_team") == "opp"]
     shots_own = [a for a in audits if a.get("is_shot") and a.get("shot_team") == "own"]
+    goals_opp = sum(1 for a in shots_opp if a.get("is_goal"))
+    goals_own = sum(1 for a in shots_own if a.get("is_goal"))
     if seeded_annos is None:
         seeded_annos = []
         if clips:
@@ -834,7 +836,7 @@ def render_opponent_html(
             })
 
     # Patch template script to replace original hardcoded data globals with Vertex AI JSON
-    orig_script = script_m.group(0)[:-len("</body>")].strip()
+    orig_script = script_m.group(0).strip()
     orig_script = re.sub(r"var CLIPS = \[.*?\];\s*\n", "", orig_script, count=1, flags=re.S)
     orig_script = re.sub(r"var SCENES_3D = \[.*?\];\s*\n", "", orig_script, count=1, flags=re.S)
     orig_script = re.sub(r"var PATTERNS = \[.*?\];\s*\n", "", orig_script, count=1, flags=re.S)
@@ -960,7 +962,7 @@ def render_opponent_html(
     <h1>{esc(meta['opponent_name'])} 徹底スカウティング ＆ {esc(meta['team_name'])}の勝利プラン</h1>
     <p class="hero-sub">{esc(_opp_clean(bp[0]['body']) if bp else '提供クリップから抽出した対戦相手の傾向と勝ち筋まとめです。')}</p>
     <div class="hero-strip">
-      <span class="score-pill"><span class="dot"></span>{esc(meta['opponent_name'])} · 確認シュート {len(shots_opp)} - {len(shots_own)} {esc(meta['team_name'])}<span class="badge-xg">{len(clips)}本検証</span></span>
+      <span class="score-pill"><span class="dot"></span>{esc(meta['opponent_name'])} {goals_opp} - {goals_own} {esc(meta['team_name'])}<span class="badge-xg">確認シュート {len(shots_opp)}-{len(shots_own)}（{len(clips)}本）</span></span>
       {''.join(f'<button type="button" class="match-chip" data-play="{esc(c["id"])}">▶ {esc(_opp_jp_lbl(c["id"]))}</button>' for c in clips[:2])}
       <button type="button" class="match-chip" data-goto-3d="{esc(scenes_3d[0]['id'])}">3D空間で検証 →</button>
     </div>
