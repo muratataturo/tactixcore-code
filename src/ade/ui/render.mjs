@@ -3,6 +3,15 @@ import { icon } from './icons.mjs';
 import { splitCjkUrlToken, parseCodeFenceInfo } from './text.mjs';
 
 export const $ = id => document.getElementById(id);
+function appendChildren(parent, list) {
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c == null || c === false) continue;
+    if (Array.isArray(c)) appendChildren(parent, c);
+    else parent.append(c instanceof Node ? c : String(c));
+  }
+}
+
 export function h(tag, props = {}, ...children) {
   const item = document.createElement(tag);
   if (typeof props === 'string') props = { class: props };
@@ -13,7 +22,7 @@ export function h(tag, props = {}, ...children) {
     else if (key === 'disabled' || key === 'hidden' || key === 'checked' || key === 'selected' || key === 'readOnly') item[key] = !!value;
     else if (value != null) item.setAttribute(key, String(value));
   }
-  item.append(...children.flat(Infinity).filter(c => c != null && c !== false).map(c => c instanceof Node ? c : String(c)));
+  if (children.length) appendChildren(item, children);
   return item;
 }
 

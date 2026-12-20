@@ -982,3 +982,35 @@ test('v0.103: /git marks staged files and /help documents /thinking', async t =>
   const helpReply = await c.send('/help', {}, thread.id);
   assert.match(helpReply.text, /\/thinking/);
 });
+
+test('v0.107: Batch A-C regressions (clampLineNumber, single-pass match/pr, ja-JP formatting, Cmd+G)', async () => {
+  const { clampLineNumber } = await import('../src/ade/ui/text.mjs');
+  assert.equal(clampLineNumber('42', 100), 42);
+  assert.equal(clampLineNumber('0', 100), 1);
+  assert.equal(clampLineNumber('999', 100), 100);
+  assert.equal(clampLineNumber('abc', 100), null);
+
+  const { normalizePrDetail } = await import('../src/ade/pr.mjs');
+  const pr = normalizePrDetail({ number: 7, title: 'T', state: 'OPEN', labels: ['bug', { name: 'ux' }, null] });
+  assert.deepEqual(pr.labels, ['bug', 'ux']);
+
+  const { matchReport } = await import('../src/ade/match.mjs');
+  const report = matchReport({
+    team: 'North FC',
+    opponent: 'South FC',
+    shots: [
+      { id: '1', minute: 12, half: 1, player: 'A', x: 90, y: 50, xg: 0.2, result: 'goal' },
+      { id: '2', minute: 68, half: 2, player: 'B', x: 88, y: 45, xg: 0.3, result: 'saved' }
+    ]
+  }, 0);
+  assert.match(report, /前半/);
+  assert.match(report, /後半/);
+
+  const { readFileSync } = await import('node:fs');
+  const panelsSrc = readFileSync(new URL('../src/ade/ui/panels.mjs', import.meta.url), 'utf8');
+  const timelineSrc = readFileSync(new URL('../src/ade/ui/timeline.mjs', import.meta.url), 'utf8');
+  const appSrc = readFileSync(new URL('../src/ade/ui/app.mjs', import.meta.url), 'utf8');
+  assert.ok(panelsSrc.includes('onauxclick') && panelsSrc.includes("'data-path': p"));
+  assert.ok(timelineSrc.includes("toLocaleString('ja-JP')"));
+  assert.ok(appSrc.includes('goToLineDialog') && appSrc.includes("e.key.toLowerCase() === 'g'"));
+});

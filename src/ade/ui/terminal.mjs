@@ -50,6 +50,8 @@ export function terminalPanel(ctx, s, draw) {
     });
     if (yes && ctx.thread().id === t.id) {
       s.cmd = '';
+      s.cmdHistoryIdx = -1;
+      s.cmdDraft = '';
       await ctx.query('procStart', { command: trimmed, confirm: true });
       draw(true);
     }
@@ -72,6 +74,8 @@ export function terminalPanel(ctx, s, draw) {
     });
     if (yes && ctx.thread().id === t.id) {
       s.cmd = '';
+      s.cmdHistoryIdx = -1;
+      s.cmdDraft = '';
       await ctx.action('execCommand', { command: trimmed, confirm: true });
       draw(true);
     }

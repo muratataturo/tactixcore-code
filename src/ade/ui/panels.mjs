@@ -64,6 +64,7 @@ export async function filesPanel(ctx, s, draw) {
           onauxclick: e => {
             if (e.button === 1) {
               e.preventDefault();
+              e.stopPropagation();
               void closeTab(p, e);
             }
           }
@@ -101,7 +102,9 @@ export async function filesPanel(ctx, s, draw) {
         !editable && syntaxButton(ctx, file.path, { path: file.path, sha: file.sha }, !canChange),
         tool('内容をコピー', 'copy', () => copy(editable ? s.draft : file.text)),
         !editable && button('編集', 'edit', () => { s.draft = file.text; draw(); }, 'btn compact', { disabled: !canChange })),
-      h('div', 'file-info', file.path, h('span', 'push'), file.sha?.slice(0, 8) ?? '新規'),
+      h('div', 'file-info', file.path, h('span', 'push'),
+        Number.isInteger(s.line) && s.line > 0 && h('span', 'badge', 'L' + s.line),
+        file.sha?.slice(0, 8) ?? '新規'),
       editable ? editor(s.draft, text => { s.draft = text; }, submit)
         : canPreview && s.preview ? h('div', 'doc-scroll', markdown(file.text)) : source(file, s.line),
       h('div', 'bottom-bar',
@@ -446,9 +449,14 @@ export async function changesPanel(ctx, s, draw) {
         h('b', { title: diff.path }, base(diff.path)), h('span', 'push'), h('span', 'positive', '+' + added),
         h('span', 'negative', '−' + removed),
         button(diffLayout === 'split' ? '並列' : '統合', 'split', () => {
+          const ratio = lines.scrollHeight > 0 ? lines.scrollTop / lines.scrollHeight : 0;
           storageSet('localStorage', 'ade.diffLayout', diffLayout === 'split' ? 'unified' : 'split');
           draw(true);
-        }, 'btn compact', { title: '統合差分 / 並列差分を切り替え', 'aria-pressed': diffLayout === 'split' }),
+          requestAnimationFrame(() => {
+            const nextEl = document.querySelector('#panel .diff-scroll');
+            if (nextEl && ratio > 0) nextEl.scrollTop = Math.round(nextEl.scrollHeight * ratio);
+          });
+        }, 'btn compact', { title: '統合差分 / 並列差分を切り替え', 'aria-label': '差分レイアウトを切替', 'aria-pressed': diffLayout === 'split' }),
         diff.status === 'pending' && syntaxButton(ctx, diff.path, { change: diff.id }, disabled),
         tool('ファイルを開く', 'file', async () => {
           const loaded = await ctx.query('file', { path: diff.path });
