@@ -800,3 +800,16 @@ test('v0.87: Batch 6 regressions (RTL bidi plaintext CSS & analysis-cli repeated
   assert.equal(code, 2);
   assert.ok(errOut.length > 0);
 });
+
+test('v0.91: parseTerminalFileLinks extracts safe workspace file:line links only', async () => {
+  const { parseTerminalFileLinks } = await import('../src/ade/ui/text.mjs');
+  const out = 'at foo (src/ade/host.mjs:42:5)\nFAIL ./test/ade-host.test.mjs:19\nsee https://example.com/a.js:12\nskip ../secret.js:3 .env:1 /abs/path.js:4 id_rsa:2';
+  const segs = parseTerminalFileLinks(out);
+  const links = segs.filter(s => s.type === 'link');
+  assert.deepEqual(links.map(l => ({ path: l.path, line: l.line, col: l.col })), [
+    { path: 'src/ade/host.mjs', line: 42, col: 5 },
+    { path: 'test/ade-host.test.mjs', line: 19, col: null }
+  ]);
+  assert.equal(segs.map(s => s.text).join(''), out);
+  assert.deepEqual(parseTerminalFileLinks('plain text without colons'), [{ type: 'text', text: 'plain text without colons' }]);
+});

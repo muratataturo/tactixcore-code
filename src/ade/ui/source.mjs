@@ -38,9 +38,17 @@ function gutter(text) {
   return length > 8000 ? '' : Array.from({ length }, (_, i) => i + 1).join('\n');
 }
 
-export function source(file) {
-  return h('div', 'source', h('pre', { class: 'numbers', 'aria-hidden': true }, gutter(file.text)),
-    h('pre', 'file-source', tokens(file)));
+export function source(file, targetLine) {
+  const pre = h('pre', 'file-source', tokens(file));
+  const box = h('div', 'source', h('pre', { class: 'numbers', 'aria-hidden': true }, gutter(file.text)), pre);
+  if (Number.isInteger(targetLine) && targetLine > 0) {
+    requestAnimationFrame(() => {
+      if (!box.isConnected) return;
+      const lineHeight = parseFloat(getComputedStyle(pre).lineHeight) || 20.4;
+      box.scrollTop = Math.max(0, (targetLine - 4) * lineHeight);
+    });
+  }
+  return box;
 }
 
 export function selection(file) {

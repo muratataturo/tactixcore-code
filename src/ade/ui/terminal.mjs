@@ -1,8 +1,31 @@
-import { h, button, tool, ask, copy, duration, notify } from './render.mjs';
+import { h, button, tool, ask, copy, duration, notify, showError } from './render.mjs';
 import { icon } from './icons.mjs';
-import { trimCommonIndent } from './text.mjs';
+import { trimCommonIndent, parseTerminalFileLinks } from './text.mjs';
 
 let watchTimer = null, watchMeta = null;
+
+export function renderTerminalOutput(ctx, text, className = 'raw term-out') {
+  const segments = parseTerminalFileLinks(text);
+  if (segments.length === 1 && segments[0].type === 'text') {
+    return h('pre', className, text);
+  }
+  const nodes = segments.map(seg => seg.type === 'text'
+    ? seg.text
+    : h('button', {
+      type: 'button',
+      class: 'term-link',
+      title: seg.path + ' の ' + seg.line + ' 行目を開く',
+      onclick: async () => {
+        try {
+          const loaded = await ctx.query('file', { path: seg.path });
+          ctx.open('files', { file: loaded, preview: false, draft: undefined, line: seg.line });
+        } catch (error) {
+          showError(error);
+        }
+      }
+    }, seg.text));
+  return h('pre', className, nodes);
+}
 
 export function terminalPanel(ctx, s, draw) {
   const t = ctx.thread();
@@ -130,20 +153,20 @@ export function terminalPanel(ctx, s, draw) {
             await ctx.query('procStop', { procId: p.id });
             draw(true);
           }, 'text-btn')),
-        p.output && h('pre', 'raw term-out', p.output),
+        p.output && renderTerminalOutput(ctx, p.output),
         p.output && h('div', 'actions',
           button('出力を引用', 'quote', () => ctx.quote(p.output, 'このバックグラウンドプロセスの出力を確認してください。'), 'text-btn', { disabled: t.archived }))))
       ];
     })(),
     t.running && h('div', 'term-live',
       h('div', 'meta', h('span', 'spinner'), h('b', '', t.running.label), h('span', 'push'), h('small', '', 'リアルタイム出力')),
-      h('pre', 'raw term-out', t.running.text || '実行中…')),
+      renderTerminalOutput(ctx, t.running.text || '実行中…')),
     h('div', 'section-heading', '実行履歴', h('span', 'count', runs.length)),
     runs.length
       ? runs.slice(0, 10).map(m => h('div', 'check-card',
         h('div', 'meta', icon(m.failed ? 'info' : 'check'), h('code', 'truncate', m.check.command || m.check.path),
           h('span', 'push'), '終了値 ', m.check.code ?? '—'),
-        m.check.output && h('pre', 'raw term-out', m.check.output),
+        m.check.output && renderTerminalOutput(ctx, m.check.output),
         h('div', 'actions',
           m.check.output && button('出力を引用', 'quote', () => ctx.quote(m.check.output,
             'このコマンド出力を確認し、問題点と対応手順を教えてください。'), 'text-btn', { disabled: t.archived }),

@@ -1,5 +1,6 @@
 import { h, button, tool, time, copy, markdown, duration, ask, modal, notify } from './render.mjs';
 import { icon } from './icons.mjs';
+import { renderTerminalOutput } from './terminal.mjs';
 
 function activity(steps = [], elapsed) {
   if (!steps.length) return null;
@@ -126,7 +127,7 @@ function messageView(ctx, m, changesById, idx) {
   m.check && h('div', 'check-card', h('div', 'meta', icon(m.failed ? 'info' : 'check'), m.check.path || m.check.command,
     m.check.sha && h('code', '', m.check.sha.slice(0, 8)), h('span', 'push'), '終了値 ', m.check.code ?? '—'),
   m.check.output && h('details', { open: m.failed ? '' : null }, h('summary', '', '出力を確認'),
-    h('pre', 'raw', m.check.output)),
+    renderTerminalOutput(ctx, m.check.output, 'raw')),
   h('div', 'actions', m.check.output && button('出力を引用', 'thread', () => ctx.quote(m.check.output,
     '検証結果を読み、修正箇所と再検証の手順を整理してください。'), 'text-btn'),
     m.check.kind === 'tests' && button('再実行', 'play', ctx.tests, 'text-btn', { disabled: t.archived || !!t.running }))),
