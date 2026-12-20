@@ -141,3 +141,39 @@ test('registerVertexProvider exposes all 12 latest Vertex AI chat models (includ
     assert.ok(avail.includes(`google-vertex/${id}`), `missing google-vertex/${id} in /model`);
   }
 });
+
+test('v0.117: ADE analysisService & planAnalysis support Vertex video review with explicit consent & ADC quota_project_id', async t => {
+  const { analysisService } = await import('../src/ade/analysis.mjs');
+  const { planAnalysis } = await import('../src/analysis.mjs');
+  const { readFileSync } = await import('node:fs');
+  const f = setup(t);
+  const mp4 = f.write('match.mp4', 'fake-mp4');
+  const gcloud = makeGcloudDir(t, { project: 'stale-proj', adc: false });
+  writeFileSync(join(gcloud, 'application_default_credentials.json'),
+    JSON.stringify({ type: 'authorized_user', quota_project_id: 'adc-video-proj-123' }));
+  const env = { CLOUDSDK_CONFIG: gcloud };
+
+  const planned = planAnalysis('soccer-ownteam', {
+    runner: 'vertex', playground: f.root, team: 'myteam', video: mp4, allowVertexMedia: true, env
+  });
+  assert.equal(planned.runner, 'vertex');
+  assert.equal(planned.coverage, 'vertex-gemini-4-neon-low');
+  assert.ok(planned.args.includes('adc-video-proj-123'));
+
+  const svc = analysisService(f.root, env, { keyAvailable: false, offline: false });
+  assert.throws(() => svc.plan({
+    skill: 'own-team-match-review', team: 'myteam', videos: ['match.mp4'], runner: 'vertex'
+  }), err => err.code === 'VERTEX_CONSENT');
+
+  const adePlan = svc.plan({
+    skill: 'own-team-match-review', team: 'myteam', videos: ['match.mp4'],
+    runner: 'vertex', allowVertexMedia: true, model: 'gemini-4-neon', thinkingLevel: 'low'
+  });
+  assert.equal(adePlan.fields.runner, 'vertex');
+  assert.match(adePlan.fields.plan_sha256, /^[0-9a-f]{64}$/);
+
+  const interactiveSrc = readFileSync(new URL('../src/interactive.mjs', import.meta.url), 'utf8');
+  const piSrc = readFileSync(new URL('../src/ade/pi.mjs', import.meta.url), 'utf8');
+  assert.ok(interactiveSrc.includes("name: 'run_video_review'") && interactiveSrc.includes('ctx.ui.confirm'));
+  assert.ok(piSrc.includes("name: 'plan_video_review'"));
+});

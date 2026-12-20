@@ -25,7 +25,7 @@ test('vertex runner requires --allow-vertex-media and project, and wires horizon
       team: 'fukuroi',
       video: mp4,
       allowVertexMedia: true,
-      env: {},
+      env: { CLOUDSDK_CONFIG: join(dir, 'no-gcloud') },
     }), /vertex-project|GOOGLE_CLOUD_PROJECT/);
     assert.throws(() => planAnalysis('soccer-ownteam', {
       runner: 'vertex',

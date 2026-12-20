@@ -572,3 +572,18 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 }
 .compact-badge small { font-weight: 400; color: var(--muted); }
 .compact-note { margin: 0; font-size: 12px; white-space: pre-wrap; }
+
+/* Checkbox consent row in analysis panel */
+.control.check-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.control.check-row input[type="checkbox"] {
+  width: auto;
+  margin-top: 2px;
+  flex-shrink: 0;
+}

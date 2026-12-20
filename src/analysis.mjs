@@ -10,6 +10,7 @@ import { profileDirectory } from './profile.mjs';
 import { Trace } from './telemetry.mjs';
 import { checkPlan } from './analysis-plan.mjs';
 import { artifactDigest, encodeReport } from './reports.mjs';
+import { detectVertexAuth } from './ade/vertex-auth.mjs';
 
 export const analysisSkills = {
   'soccer-ownteam': ['ownteam_analysis_adk', 'ownteam_analysis_adk.cli', 'ownanalysis'],
@@ -395,12 +396,15 @@ function planVertexReview(skill, options) {
   const source = label(videoRaw, 4096);
   const video = /^[a-z][a-z0-9+.-]*:\/\//i.test(source) ? supportedReviewUrl(source) : realpathSync(resolve(source));
   const game = options.game ? id(options.game) : ('match-' + randomUUID());
-  const projectRaw = options.vertexProject ?? options.env?.GOOGLE_CLOUD_PROJECT;
+  const detectedVertex = (!options.vertexProject && !options.env?.GOOGLE_CLOUD_PROJECT)
+    ? detectVertexAuth(options.env ?? {}, { projectOverride: options.vertexProject, locationOverride: options.vertexLocation })
+    : null;
+  const projectRaw = options.vertexProject ?? options.env?.GOOGLE_CLOUD_PROJECT ?? detectedVertex?.project;
   if (!projectRaw) {
     throw new Error('Pass --vertex-project or set GOOGLE_CLOUD_PROJECT when using --runner vertex');
   }
   const project = label(projectRaw, 120);
-  const location = label(options.vertexLocation ?? options.env?.GOOGLE_CLOUD_LOCATION ?? 'global', 60);
+  const location = label(options.vertexLocation ?? options.env?.GOOGLE_CLOUD_LOCATION ?? detectedVertex?.location ?? 'global', 60);
   const engine = fileURLToPath(new URL('../runtime/vertex-review/', import.meta.url));
   const entrypoint = inside(engine, 'scripts/vertex_review.py', 'file');
   const pythonCandidates = [

@@ -114,7 +114,10 @@ export function createHost(options) {
   const isProviderAvailable = (vertex = getVertexAuth()) => !offline && (Boolean(key) || vertex.available);
   ensure([undefined, 'dev', 'off'].includes(options.studio));
   const testsEnabled = !offline && options.allowTests === true;
-  const analysis = analysisService(field, env, { keyAvailable: !!key && !offline, offline, start: analysisStart });
+  const analysis = analysisService(field, env, {
+    keyAvailable: !!key && !offline, offline, start: analysisStart,
+    vertexProject: options.vertexProject, vertexLocation: options.vertexLocation
+  });
   const match = matchPath ? matchForFile(main.read(matchPath)) : demo ? matchData(example) : null;
   const inside = (base, path) => {
     const rel = relative(base, path);
@@ -278,7 +281,9 @@ export function createHost(options) {
       job.steerListeners.add(fn);
       return () => job.steerListeners.delete(fn);
     };
-    const drafts = new Map();
+        const drafts = new Map();
+        let proposedPlan = null;
+        const onPlan = planRecord => { proposedPlan = planRecord; };
     const onText = text => {
       if (!controller.signal.aborted) { view.text = text; publish(); }
     };
@@ -295,10 +300,10 @@ export function createHost(options) {
       let succeeded = false;
       try {
         controller.signal.throwIfAborted();
-        const result = await start({ signal: controller.signal, onText, onUsage, progress, propose, consumeSteers, onSteer });
+        const result = await start({ signal: controller.signal, onText, onUsage, progress, propose, onPlan, consumeSteers, onSteer });
         controller.signal.throwIfAborted();
         const pending = [...drafts.values()];
-        response = message('assistant', result.text, { ...result, proposals: pending.map(c => c.id) });
+        response = message('assistant', result.text, { ...result, proposals: pending.map(c => c.id), ...(proposedPlan ? { plan: proposedPlan } : {}) });
         t.changes.push(...pending);
         succeeded = true;
       } catch (error) {
@@ -465,7 +470,8 @@ export function createHost(options) {
         vertexAuth, env, stage: provider.stage,
         studioEnabled: studio.status().enabled, studioSummary: studioSha ? t.studio.summary : undefined,
         skill: input.skill, prompt: text, history, workspace: work, attachments, mode, thinkingLevel, threadId: t.id,
-        agentDir: store.dir, fetchModel });
+        agentDir: store.dir, fetchModel,
+        planVideoReview: offline ? undefined : form => analysis.plan(form) });
       return { ...result, via: 'pi', model: provider.name, parent: user.id };
     });
   }
