@@ -92,10 +92,12 @@ function cjkProseCutIndex(text, hostStart) {
 
 export function splitCjkUrlBoundaries(text) {
   if (typeof text !== 'string' || !text.includes('http') && !text.includes('www.')) return text;
-  const cuts = [...text.matchAll(URL_START_RE)]
-    .map(match => cjkProseCutIndex(text, match.index + match[0].length))
-    .filter((cut, idx, all) => cut !== -1 && all.indexOf(cut) === idx)
-    .sort((a, b) => a - b);
+  const cuts = [];
+  let last = -1;
+  for (const match of text.matchAll(URL_START_RE)) {
+    const cut = cjkProseCutIndex(text, match.index + match[0].length);
+    if (cut > last) { cuts.push(cut); last = cut; }
+  }
   if (!cuts.length) return text;
   let out = '';
   let start = 0;
