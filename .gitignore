@@ -10,3 +10,5 @@ credentials.json
 .tactixcore/
 artifacts/
 *.tgz
+__pycache__/
+*.pyc

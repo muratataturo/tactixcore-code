@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { planAnalysis } from '../src/analysis.mjs';
+import { analysisService } from '../src/ade/analysis.mjs';
 
 test('vertex runner requires --allow-vertex-media and project, and wires horizon options cleanly', () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tactixcore-vertex-test-')));
@@ -122,6 +124,50 @@ test('vertex runner requires --allow-vertex-media and project, and wires horizon
     });
     assert.equal(coachPlan.skill, 'coach-training-review');
     assert.ok(coachPlan.args.includes('coach'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('render_vertex_report falls back to bundled own-team template without .agents/skills and analysisService surfaces redacted stderr', async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tactixcore-vertex-tpl-')));
+  try {
+    const pyScript = `
+import sys
+from pathlib import Path
+sys.path.insert(0, 'runtime/vertex-review/scripts')
+from render_vertex_report import render_own_team_html
+root = Path(sys.argv[1])
+data = {'clip_audits': [], 'home_summary_3pillars': {}, 'tactical_findings': [], 'attack_defense_linkages': [], 'position_evaluations': [], 'next_match_actions': [], 'limitations': []}
+meta = {'mode': 'own', 'team_id': 't1', 'team_name': 'T1', 'player_name': None, 'own_kit': 'blue', 'opponent_name': 'Opp', 'opponent_kit': 'red', 'game_id': 'g1', 'model': 'gemini-4-neon', 'model_version': 'gemini-4-neon', 'thinking_level': 'low', 'wall_sec': 1}
+h1 = render_own_team_html(data, [], meta, root, root / 'own')
+assert len(h1) > 1000
+print('TPL_OK')
+`;
+    const out = execFileSync('python3', ['-c', pyScript, dir], { encoding: 'utf8' });
+    assert.match(out, /TPL_OK/);
+
+    const mp4 = join(dir, 'sample.mp4');
+    writeFileSync(mp4, 'fake');
+    const svc = analysisService(dir, { CLOUDSDK_CONFIG: join(dir, 'no-gcloud') }, {
+      vertexProject: 'proj-test',
+      start: async () => {
+        throw new Error('FileNotFoundError: https://secret.invalid ya29.LEAKTOKEN /Users/alice/secret.html');
+      }
+    });
+    const planned = svc.plan({
+      skill: 'own-team-match-review', team: 't1', game: 'g1', videos: [mp4],
+      runner: 'vertex', allowVertexMedia: true, model: 'gemini-4-neon', thinkingLevel: 'low'
+    });
+    await assert.rejects(svc.execute(planned, new AbortController().signal), error => {
+      assert.equal(error.code, 'ANALYSIS_FAILED');
+      assert(error.message.includes('FileNotFoundError'));
+      assert(error.message.includes('<URL>'));
+      assert(error.message.includes('<TOKEN>'));
+      assert(!error.message.includes('ya29.LEAKTOKEN'));
+      assert(!error.message.includes('/Users/alice/'));
+      return true;
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
