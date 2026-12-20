@@ -49,10 +49,12 @@ export function createParallelResearchTool({ reserve, runWorker, onFinished }) {
         const reports = results.map((result, index) => result.status === 'fulfilled'
           ? { title: titles[index], ...result.value }
           : { title: titles[index], status: cancelled.aborted ? 'aborted' : 'failed' });
+        let completed = 0;
+        for (let i = 0; i < reports.length; i++) if (reports[i].status === 'completed') completed++;
         onFinished(scope, reports);
         return {
           content: [{ type: 'text', text: JSON.stringify(reports) }],
-          details: { taskCount: reports.length, completed: reports.filter(report => report.status === 'completed').length }
+          details: { taskCount: reports.length, completed }
         };
       }
     }

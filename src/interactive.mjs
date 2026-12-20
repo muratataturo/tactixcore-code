@@ -138,11 +138,13 @@ export async function openInteractivePi({
         });
       },
       onFinished({ trace, parent }, reports) {
-        const completed = reports.filter(report => report.status === 'completed').length;
-        recorder.parallel({
-          taskCount: reports.length, completed,
-          aborted: reports.filter(report => report.status === 'aborted').length, traceId: trace.traceId
-        });
+        let completed = 0, aborted = 0;
+        for (let idx = 0; idx < reports.length; idx++) {
+          const st = reports[idx].status;
+          if (st === 'completed') completed++;
+          else if (st === 'aborted') aborted++;
+        }
+        recorder.parallel({ taskCount: reports.length, completed, aborted, traceId: trace.traceId });
         parent.end({ 'tactixcore.parallel.tasks': reports.length, 'tactixcore.parallel.completed': completed });
       }
     }) : undefined;
