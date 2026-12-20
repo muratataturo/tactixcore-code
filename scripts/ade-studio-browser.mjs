@@ -193,6 +193,20 @@ async function connected() {
     console.log('Passed on-demand dev video requests and annotation seek using fixture bytes.');
   }
   await click(dialog, '閉じる');
+  // Test the video analysis modal and skill selector dropdown (v0.122.1 regression guard)
+  if (await panel.getByRole('button', { name: /動画から.*分析/ }).count()) {
+    await panel.getByRole('button', { name: /動画から.*分析/ }).first().click();
+    await see(dialog, '動画から分析計画を作成');
+    await dialog.getByLabel('分析スキル').selectOption('player-individual-analysis');
+    await dialog.getByPlaceholder(/青10番/).waitFor({ state: 'visible' });
+    await dialog.getByLabel('分析スキル').selectOption('coach-training-review');
+    await dialog.getByLabel('分析スキル').selectOption('opponent-scouting-gameplan');
+    await dialog.getByLabel('分析スキル').selectOption('own-team-match-review');
+    await dialog.getByLabel('推論レベル').selectOption('high');
+    await dialog.getByLabel('最大クリップ数').selectOption('24');
+    await click(dialog, 'キャンセル');
+    console.log('Passed video analysis modal skill selector and dropdown options.');
+  }
   await click(panel, '分析条件に反映');
   assert.equal(await panel.getByLabel('チーム ID', { exact: true }).inputValue(), 'north');
   await see(panel, /Veo \/ YouTube リンクを貼り付けるか/);
