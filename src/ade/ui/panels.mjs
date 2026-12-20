@@ -670,8 +670,41 @@ export async function analysisPanel(ctx, s, draw) {
       control('input', '台帳のパス', 'inputs/game.json');
     } else {
       const multiple = form.skill === 'opponent-scouting-gameplan';
+      const isVertex = form.runner === 'vertex';
+      const engineSelect = h('select', {
+        'aria-label': '実行エンジン',
+        onchange: e => { form.runner = e.target.value; draw(true); }
+      },
+      h('option', { value: 'default', selected: !isVertex ? '' : null }, '既定（Antigravity / 既存バンドル）'),
+      h('option', { value: 'vertex', selected: isVertex ? '' : null }, 'Vertex AI（動画から直接生成）'));
+      inputs.push(h('label', 'control', '実行エンジン', engineSelect));
       control('video', multiple ? '映像 URL または MP4（1行に1件、最大3件）' : '映像 URL または MP4', '試合映像の URL またはパス', false, multiple);
-      control('bundle', '監査素材の場所（任意）', '自動照合', true);
+      if (isVertex) {
+        const modelSel = h('select', {
+          'aria-label': 'Vertex AI モデル',
+          onchange: e => { form.model = e.target.value; }
+        }, ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'].map(m =>
+          h('option', { value: m, selected: (form.model || 'gemini-4-neon') === m ? '' : null }, m)));
+        const thinkSel = h('select', {
+          'aria-label': '推論レベル',
+          onchange: e => { form.thinkingLevel = e.target.value; }
+        }, ['low', 'medium', 'high'].map(lv =>
+          h('option', { value: lv, selected: (form.thinkingLevel || 'low') === lv ? '' : null }, lv)));
+        inputs.push(h('label', 'control', 'Vertex AI モデル', modelSel));
+        inputs.push(h('label', 'control', '推論レベル', thinkSel));
+        control('ownKit', '自チームの特徴・ユニフォーム（任意）', '例: 白ユニフォーム / 前半左→右', true);
+        const vertexInfo = ctx.info().vertex;
+        const projLabel = vertexInfo?.project ? vertexInfo.project + ' / ' + vertexInfo.location : 'Google Cloud';
+        const consent = h('input', {
+          type: 'checkbox',
+          checked: form.allowVertexMedia ? '' : null,
+          onchange: e => { form.allowVertexMedia = e.target.checked; }
+        });
+        inputs.push(h('label', 'control check-row', consent,
+          'この映像を Vertex AI（' + projLabel + '）へ送信してレポートを生成することを許可する'));
+      } else {
+        control('bundle', '監査素材の場所（任意）', '自動照合', true);
+      }
     }
     if (form.skill.includes('opponent')) control('opponent', '対戦相手 ID', 'team-b');
     if (form.skill === 'soccer-player') control('player', '選手 ID', 'player-10');
@@ -723,7 +756,7 @@ export async function analysisPanel(ctx, s, draw) {
             if (v) videos.push(v);
           }
         }
-        const spec = { ...form, videos };
+        const spec = { ...form, videos, runner: form.runner === 'vertex' ? 'vertex' : undefined };
         await ctx.action('plan', { spec });
         ctx.chat();
       } },

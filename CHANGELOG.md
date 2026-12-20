@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.117.0
+
+- **チャット対話モード & ADE から Vertex AI 動画分析レポート作成に対応**:
+  - `src/analysis.mjs` が `detectVertexAuth()`（ADC `quota_project_id` 優先）を使うように統一。
+  - ADE の「分析」パネルに **Vertex AI（動画から直接生成）** エンジン・モデル（`gemini-4-neon` / `gemini-helium` 等）・推論レベル・明示同意チェックを追加し、チャットには確認付き計画カードを生成する `plan_video_review` ツールを追加。
+  - CLI 対話モード（`src/interactive.mjs`）に明示確認ダイアログ（`ctx.ui.confirm`）付きの `run_video_review` ツールを追加し、不足 Python パッケージの案内も表示するようにしました。
+
 ## 0.116.0
 
 - **最新 Vertex AI チャットモデル 12 種を ADE / CLI `/model` に全公開**: `@earendil-works/pi-ai` 1.10.0 カタログに含まれていた `gemini-4-neon`・`gemini-3.7-flash`・`gemini-3.6-flash`・`gemini-3.5-flash-lite`・`gemini-3.1-flash-lite` と、カタログ未収録の新モデル `gemini-helium`（`EXTRA_VERTEX_MODELS`、料金未検証のため `cost: 0`）を追加しました。

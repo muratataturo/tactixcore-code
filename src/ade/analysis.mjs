@@ -17,9 +17,12 @@ function local(root, input) {
 
 const manifests = ['soccer-ownteam', 'soccer-opponent', 'soccer-player'];
 const reviews = ['own-team-match-review', 'opponent-scouting-gameplan'];
+const vertexModels = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'];
+const vertexThinking = ['low', 'medium', 'high'];
 
 function inputs(form) {
-  const { skill, team, game, opponent, player, input, videos, bundle } = form ?? {};
+  const { skill, team, game, opponent, player, input, videos, bundle,
+    runner, model, thinkingLevel, allowVertexMedia, teamName, ownKit } = form ?? {};
   ensure([...manifests, ...reviews].includes(skill));
   const spec = { skill, team: line(team, 80) };
   if (skill === 'soccer-opponent' || skill === reviews[1]) spec.opponent = line(opponent, 80);
@@ -32,12 +35,21 @@ function inputs(form) {
       'VIDEO_COUNT', '対象映像の数を確認してください。');
     spec.videos = videos.map(video => line(video, 2048));
     if (bundle) spec.bundle = line(bundle, 1024);
+    if (runner === 'vertex') {
+      ensure(allowVertexMedia === true, 'VERTEX_CONSENT', 'Vertex AI への映像送信を許可するチェックを入れてください。');
+      spec.runner = 'vertex';
+      spec.allowVertexMedia = true;
+      spec.model = vertexModels.includes(model) ? model : 'gemini-4-neon';
+      spec.thinkingLevel = vertexThinking.includes(thinkingLevel) ? thinkingLevel : 'low';
+      if (teamName) spec.teamName = line(teamName, 80);
+      if (ownKit) spec.ownKit = line(ownKit, 120);
+    }
   }
   ensure(allowedText(JSON.stringify(spec)), 'PROTECTED', '入力に保護対象の文字列が含まれています。');
   return spec;
 }
 
-export function analysisService(root, env, { keyAvailable, offline = false, start } = {}) {
+export function analysisService(root, env, { keyAvailable, offline = false, start, vertexProject, vertexLocation } = {}) {
   function review(form) {
     const spec = inputs(form);
     try {
@@ -49,17 +61,30 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
       });
       // Project-relative options are resolved here. Only the existing Code
       // planner chooses the engine and constructs its argument array.
+      const isVertex = spec.runner === 'vertex';
       const plan = planAnalysis(spec.skill === reviews[0] ? 'soccer-ownteam' : spec.skill, {
         playground: root, env, team: spec.team, game: spec.game, opponent: spec.opponent, player: spec.player,
         input: spec.input && local(root, spec.input), video: videos?.[0], videos,
-        reviewBundle: spec.bundle && local(root, spec.bundle)
+        reviewBundle: !isVertex && spec.bundle ? local(root, spec.bundle) : undefined,
+        ...(isVertex ? {
+          runner: 'vertex',
+          allowVertexMedia: true,
+          model: spec.model,
+          thinkingLevel: spec.thinkingLevel,
+          teamName: spec.teamName,
+          ownKit: spec.ownKit,
+          vertexProject,
+          vertexLocation
+        } : {})
       });
       const fields = describePlan(plan);
       ensure(fields.plan_sha256, 'PLAN_REQUIRED', '監査済みの入力を選んでください。');
       return { plan, fields, spec };
     } catch (error) {
       if (error instanceof AdeError) throw error;
-      throw new AdeError('BAD_INPUTS', '対象・入力ファイル・分析環境のいずれかが一致しません。映像分析には監査済みの素材が必要です。');
+      throw new AdeError('BAD_INPUTS', spec.runner === 'vertex'
+        ? 'Vertex AI 動画分析の条件または認証を確認してください（プロジェクト ID・映像 URL/MP4・送信同意が必要です）。'
+        : '対象・入力ファイル・分析環境のいずれかが一致しません。映像分析には監査済みの素材が必要です。');
     }
   }
   async function execute(record, signal) {
