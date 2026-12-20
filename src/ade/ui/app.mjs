@@ -230,13 +230,41 @@ function hidePanel() {
   if (!narrow.matches) { panelHidden = true; storageSet('localStorage', 'ade.panel', 'closed'); }
   layout();
 }
+function captureScrollAnchor() {
+  const scroller = $('timeline');
+  if (!scroller) return null;
+  const near = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 100;
+  if (near) return null;
+  const topEdge = scroller.getBoundingClientRect().top;
+  const nodes = scroller.querySelectorAll('[data-msg-id]');
+  for (let i = 0; i < nodes.length; i++) {
+    const rect = nodes[i].getBoundingClientRect();
+    if (rect.bottom > topEdge + 8) {
+      return { id: nodes[i].getAttribute('data-msg-id'), offset: rect.top - topEdge };
+    }
+  }
+  return null;
+}
+
+function restoreScrollAnchor(anchor) {
+  if (!anchor) return;
+  const scroller = $('timeline');
+  if (!scroller) return;
+  const node = scroller.querySelector(`[data-msg-id="${CSS.escape(anchor.id)}"]`);
+  if (!node) return;
+  const delta = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset;
+  if (Math.abs(delta) > 1) scroller.scrollTop += delta;
+}
+
 function toggleSidebar() {
+  const anchor = captureScrollAnchor();
   if (compact.matches) drawer = !drawer;
   else {
     collapsed = !collapsed;
     storageSet('localStorage', 'ade.sidebar', collapsed ? 'closed' : 'open');
   }
   layout();
+  if (anchor) requestAnimationFrame(() => restoreScrollAnchor(anchor));
 }
 
 async function switchTo(id, internal = false, viewState) {
@@ -708,6 +736,12 @@ function palette() {
     ['ファイルを開く', 'folder', () => panel.open('files'), 'files open browse', 0],
     ['ファイルを素早く開く（Quick Open）', 'search', quickOpenFile, 'quick open file', 1],
     ['変更を確認', 'diff', () => panel.open('changes'), 'changes diff git pr', 1],
+    ['差分表示を切替（統合 / 並列）', 'split', () => {
+      const next = storageGet('localStorage', 'ade.diffLayout') === 'split' ? 'unified' : 'split';
+      storageSet('localStorage', 'ade.diffLayout', next);
+      notify(next === 'split' ? '差分表示: 並列（サイドバイサイド）' : '差分表示: 統合');
+      if (panel.current().tab === 'changes') panel.draw(true);
+    }, 'diff split unified layout side by side 差分 並列 統合', 0],
     ['端末を開く', 'terminal', () => panel.open('terminal'), 'terminal shell command', 1],
     ['試合分析', 'chart', () => panel.open('analysis'), 'analysis pipeline report', 0],
     ['シュートマップ', 'pitch', () => panel.open('pitch'), 'pitch shot xg', 0],
@@ -1056,6 +1090,7 @@ function logDialog() {
 function renderTimeline(end, progress = false, reset = false) {
   const timelineEl = $('timeline');
   const near = timelineEl.scrollHeight - timelineEl.scrollTop - timelineEl.clientHeight < 100;
+  const anchor = (!near && !end && !reset) ? captureScrollAnchor() : null;
   const active = progress && timelineEl.querySelector('.active-run');
   if (active) {
     const next = activeRun(thread().running);
@@ -1067,6 +1102,7 @@ function renderTimeline(end, progress = false, reset = false) {
     [...timelineEl.querySelectorAll('details')].forEach((d, i) => { if (i < opened.length) d.open = opened[i]; });
   }
   if (near || end) timelineEl.scrollTop = timelineEl.scrollHeight;
+  else if (anchor) restoreScrollAnchor(anchor);
 }
 function render(end = false, change = false) {
   document.title = broadcast() ? 'TactixCore Code（画面共有モード）' : thread().title + ' · TactixCore Code';
