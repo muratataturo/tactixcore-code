@@ -20,14 +20,18 @@ export async function comparePanel(ctx, state, draw) {
     m.role === 'assistant' ? markdown(m.text) : h('div', 'verbatim', m.text),
     m.report && h('code', 'result-path', m.report.directory));
   }
+  let pendingCount = 0;
+  for (let i = 0; i < other.changes.length; i++) if (other.changes[i].status === 'pending') pendingCount++;
+  const reversed = [];
+  for (let i = other.messages.length - 1; i >= 0; i--) reversed.push(entry(other.messages[i]));
   return h('div', 'pane-content compare',
     h('div', 'line-title', h('h2', '', 'スレッドの比較'), h('span', 'push'), tool('比較を更新', 'refresh', () => draw(true)),
       button('入れ替え', 'split', () => ctx.swap(other.id), 'text-btn')),
     select('比較するスレッド', others.map(t => ({ value: t.id, text: (t.archived ? '保存済み　' : '') + t.title })),
       other.id, id => { state.other = id; draw(); }),
     h('div', 'crumb', icon(other.branch ? 'branch' : 'folder'), other.branch || ctx.info().project, h('span', 'push'),
-      '確認待ち ', other.changes.filter(c => c.status === 'pending').length, ' 件'),
+      '確認待ち ', pendingCount, ' 件'),
     h('small', 'muted', '閲覧専用です。引用した発言は、作業中の会話の下書きに入ります。'),
     other.running && h('div', 'callout', other.running.label, ' を実行中', h('p', 'verbatim', other.running.text.slice(-1400))),
-    other.messages.length ? other.messages.slice().reverse().map(entry) : h('p', 'callout', 'まだ発言はありません。'));
+    reversed.length ? reversed : h('p', 'callout', 'まだ発言はありません。'));
 }
