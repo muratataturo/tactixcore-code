@@ -190,11 +190,17 @@ export async function openAnnotator(ctx, { source, title, caption = '' }) {
     h('div', 'actions end',
       button('キャンセル', null, () => close()),
       button('引用して質問', 'quote', () => {
-        const labels = shapes.filter(s => s.type === 'text').map(s => s.text);
+        const labels = [];
+        let arrowCount = 0;
+        for (let i = 0; i < shapes.length; i++) {
+          const s = shapes[i];
+          if (s.type === 'text') labels.push(s.text);
+          else if (s.type === 'arrow') arrowCount++;
+        }
         const summary = [
           noteInput.value.trim() || title,
           labels.length ? '注釈ラベル: ' + labels.join(' / ') : '',
-          shapes.filter(s => s.type === 'arrow').length ? '矢印マーク: ' + shapes.filter(s => s.type === 'arrow').length + '箇所' : ''
+          arrowCount ? '矢印マーク: ' + arrowCount + '箇所' : ''
         ].filter(Boolean).join('\n');
         close();
         ctx.quote(summary, 'この注釈メモの局面について、確認観点と改善仮説を整理してください。');
