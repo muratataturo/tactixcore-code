@@ -102,7 +102,14 @@ function streamEvents(host, req, res, activeStreams) {
     cleanup();
     if (!res.destroyed && !res.writableEnded) res.end();
   };
-  const unsubscribe = host.onChange(sendCursor);
+  let unsubscribe = () => {};
+  const subscribe = () => {
+    if (closed || res.destroyed || res.writableEnded) return;
+    unsubscribe = host.onChange(() => {
+      sendCursor();
+      if (!closed) subscribe();
+    });
+  };
   const keepalive = setInterval(() => {
     if (!closed && !res.destroyed && !res.writableEnded) res.write(': ping\n\n');
   }, 15_000);
@@ -110,6 +117,7 @@ function streamEvents(host, req, res, activeStreams) {
   activeStreams.add(closeNow);
   res.once('close', cleanup);
   req.once('aborted', cleanup);
+  subscribe();
   sendCursor();
 }
 

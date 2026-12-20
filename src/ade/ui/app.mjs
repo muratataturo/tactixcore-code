@@ -134,12 +134,11 @@ async function refresh(id, git = false, end = false) {
 }
 
 async function handleCursor(nextCursor) {
-  if (!Number.isInteger(nextCursor) || nextCursor === state.cursor) return;
-  if (switching || pending) await new Promise(resolve => setTimeout(resolve, 100));
-  else {
-    await refresh(thread().id);
-    await new Promise(resolve => setTimeout(resolve, 85));
-  }
+  if (!Number.isInteger(nextCursor) || nextCursor <= state.cursor) return;
+  while (switching || pending) await new Promise(resolve => setTimeout(resolve, 50));
+  if (nextCursor <= state.cursor) return;
+  await refresh(thread().id);
+  await new Promise(resolve => setTimeout(resolve, 50));
 }
 
 async function listenSse() {

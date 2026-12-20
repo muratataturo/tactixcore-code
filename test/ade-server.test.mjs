@@ -121,23 +121,31 @@ test('v0.94: GET /api/events streams cursor updates with auth guard and cleans u
   const reader = sseRes.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
+  const pending = [];
   const readEvent = async () => {
-    while (true) {
-      const parsed = parseSseChunks(buf);
-      buf = parsed.rest;
-      if (parsed.events.length) return parsed.events[0];
+    while (!pending.length) {
       const { value, done } = await reader.read();
       if (done) throw new Error('SSE ended early');
       buf += decoder.decode(value, { stream: true });
+      const parsed = parseSseChunks(buf);
+      buf = parsed.rest;
+      pending.push(...parsed.events);
     }
+    return pending.shift();
   };
   const initial = await readEvent();
   const init = await api('init');
   assert.ok(initial.cursor >= 0);
-  await api('rename', { id: init.data.thread.id, revision: init.data.thread.revision, title: 'SSE Rename' });
+  await api('rename', { id: init.data.thread.id, revision: init.data.thread.revision, title: 'SSE Rename 1' });
   let next = await readEvent();
   while (next.cursor <= init.data.cursor) next = await readEvent();
   assert.ok(next.cursor > init.data.cursor);
+  // Verify stream resubscribes after host.onChange (signal.once) fires!
+  const prevCursor = next.cursor;
+  await api('rename', { id: init.data.thread.id, revision: init.data.thread.revision + 1, title: 'SSE Rename 2' });
+  next = await readEvent();
+  while (next.cursor <= prevCursor) next = await readEvent();
+  assert.ok(next.cursor > prevCursor);
   ac.abort();
   await reader.cancel().catch(() => {});
   await instance.close();

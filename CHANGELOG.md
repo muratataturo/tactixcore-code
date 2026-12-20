@@ -4,6 +4,30 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.96.0
+
+- **ドキュメント整合・ロックファイル同期**: `docs/ade.md` に `file:line` リンク・`thinkingLevel`・並列差分・SSE `/api/events`・ファイル単位 Git ステージ/解除を追記し、`package-lock.json` を `0.96.0` に同期しました。
+
+## 0.95.0
+
+- **ファイル単位の Git ステージ / ステージ解除**: `workspace.status()` に `staged` / `unstaged` を追加し、`gitStage` / `gitUnstage`（未コミット HEAD での `git rm --cached` 対応・パストラバーサル拒否）、`stagedOnly` コミット、および変更パネルの操作ボタンを実装しました。
+
+## 0.94.0
+
+- **SSE リアルタイムイベントストリーム（`GET /api/events`）**: トークンを URL クエリに含めず `Authorization` ヘッダー付きストリーミング `fetch` でカーソル更新を購読し、非対応・エラー時は `POST /api/watch` に自動フォールバックする仕組みを追加しました。
+
+## 0.93.0
+
+- **統合 / 並列（サイドバイサイド）差分表示トグル**: `buildDiffRows()` で削除+追加チャンクを 2 カラム対応付けし、CSP 準拠クラスベース CSS で並列表示を実装しました。部分承認チェックボックスとインラインレビューコメントを引き続き利用できます。
+
+## 0.92.0
+
+- **Pi 1.10.0 ネイティブ `thinkingLevel` セレクター & `⌘K` コマンド**: `auto` / `off` / `minimal` / `low` / `medium` / `high` を `createAgentSession({ thinkingLevel })` 経由で OpenRouter の `reasoning.effort` に接続しました。入力欄チップ・ダイアログ・日英 `⌘K` パレットから変更できます。
+
+## 0.91.0
+
+- **端末・チェック出力のクリック可能 `file:line` リンク**: 安全なワークスペース相対パス（`src/...:42:5` 等、URL・`..`・機密パス除外）をボタン化し、クリックでファイルビューアの該当行へスクロールするようにしました。
+
 ## 0.90.0
 
 - **GitHub Actions CI 追加**: `main` push / PR ごとに Node.js 22.19.0 / 24.12.0 で CSP・Storage 静的検査、`check:public`、`npm test` を自動実行する `.github/workflows/ci.yml` を追加しました。

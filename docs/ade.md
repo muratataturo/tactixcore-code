@@ -193,8 +193,12 @@ Git は HEAD と作業ファイルを比較し、表示対象の先頭150件ま�
 | マルチリポジトリ切替 | サイドバーのプロジェクト欄から `tactixcore-code` / `tactixcore-harness` / `soccer-harnessrouter` をスレッド単位で切り替えられます。 |
 | 視覚効果の低減 | OS の `prefers-reduced-motion: reduce` 設定時はスピナー・引用フラッシュのアニメーションを無効化し、引用ジャンプも即時スクロールします。 |
 | 混在テキスト表示（RTL/LTR/CJK） | チーム名・スレッドタイトル・検索結果の `.truncate` / `.sn-label b` に `unicode-bidi: plaintext` を適用し、混在文字列の語順崩れを防ぎます。 |
+| 端末 / チェック出力の `file:line` リンク | 端末・バックグラウンド出力・チャット内チェックカードに現れる安全なワークスペース相対パス（`src/...:42:5` 等）をクリックして対象ファイルの該当行へジャンプします。 |
+| Pi 推論レベル（`thinkingLevel`） | 入力欄の「推論」チップまたは `⌘/Ctrl+K` から `auto` / `off` / `minimal` / `low` / `medium` / `high` を選択でき、Pi 1.10.0 の `createAgentSession({ thinkingLevel })` 経由で OpenRouter の `reasoning.effort` へ転送されます。 |
+| 統合 / 並列差分切替 | 差分ビュー上部の「統合 / 並列」ボタンで統一表示と 2 カラム並列表示を切り替えられます（部分承認・インラインレビューコメント対応、設定はブラウザに保存）。 |
+| SSE リアルタイム同期（`/api/events`） | `Authorization` ヘッダー付きストリーミング `fetch` で `/api/events` を購読し、非対応時・失敗時は `POST /api/watch` に自動フォールバックします（トークンは URL クエリに含めません）。 |
 | 最新 `main` の更新 | ワークスペースルートの `./install-tactixcore-code-main.sh` でグローバル CLI・`Open-ADE.command`・`Open-ADE-Dev.command` を最新 `main` へ一括更新できます。 |
-| Git コミット・PR 下書き | 「変更」パネルから承認済み変更を直接コミット（`-diff` 含む未解決コンフリクトマーカー拒否）し、パス重複を排除した PR 本文や `gh pr create` コマンドを生成できます。 |
+| Git ステージ / 解除・コミット・PR 下書き | 「変更」パネルからファイル単位のステージ / ステージ解除、`stagedOnly` コミット（`-diff` 含む未解決コンフリクトマーカー拒否）、パス重複を排除した PR 本文や `gh pr create` コマンド生成を行えます。 |
 | スレッド JSON エクスポート | スレッドメニューから `tactixcore-ade-thread/v1` 形式で会話をコピーできます（注釈画像本体は含めずフラグのみ保持）。 |
 | 数字キー `1`〜`9` | 選択ダイアログで入力欄以外にいるとき、数字キーで項目を即選択できます。 |
 
