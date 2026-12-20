@@ -42,11 +42,12 @@ export function createUsageLedger() {
 }
 
 export function formatCount(value, missing = 0, requests = 0) {
-  return missing > 0 && missing === requests ? '—' : integer.format(value) + (missing ? '+' : '');
+  if ((missing > 0 && missing === requests) || !Number.isFinite(value) || value < 0) return '—';
+  return integer.format(value) + (missing ? '+' : '');
 }
 
 export function formatUsd(value, missing, requests) {
-  if (missing > 0 && missing === requests) return '—';
+  if ((missing > 0 && missing === requests) || !Number.isFinite(value) || value < 0) return '—';
   const amount = value > 0 && value < 0.00000001 ? '<$0.00000001' : '$' + fractional.format(value);
   return amount + (missing ? '+' : '');
 }
