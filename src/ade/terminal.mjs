@@ -103,15 +103,17 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
 
       const onAbort = () => escalateKill();
       signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) onAbort();
 
+      let settled = false;
       const cleanup = () => {
         exited = true;
         clearTimeout(timer);
         if (killTimer) { clearTimeout(killTimer); killTimer = null; }
         signal?.removeEventListener('abort', onAbort);
       };
-      child.on('error', err => { cleanup(); reject(err); });
-      child.on('close', exitCode => { cleanup(); resolve(exitCode ?? 1); });
+      child.on('error', err => { if (settled) return; settled = true; cleanup(); reject(err); });
+      child.on('close', exitCode => { if (settled) return; settled = true; cleanup(); resolve(exitCode ?? 1); });
     });
 
     signal?.throwIfAborted();
@@ -152,7 +154,8 @@ export function createProcessManager(onUpdate) {
     const trimmed = typeof command === 'string' ? command.trim() : '';
     ensure(trimmed && trimmed.length <= 1000 && !/[\r\n\0]/.test(trimmed) && allowedText(trimmed),
       'BAD_COMMAND', '単一行の安全なコマンドを入力してください。');
-    const activeCount = [...procs.values()].filter(p => p.status === 'running').length;
+    let activeCount = 0;
+    for (const p of procs.values()) if (p.status === 'running') activeCount++;
     ensure(activeCount < 2, 'BUSY', 'バックグラウンドプロセスは同時に2件まで起動できます。', 409);
 
     const id = randomUUID();
