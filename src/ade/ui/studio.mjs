@@ -52,12 +52,16 @@ function filterList({ search, state, placeholder, items, describe, render, toggl
 function teamsView(nav, open) {
   const teams = [...nav.teams].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, 'ja'));
   const seen = new Set(), repeated = new Set();
-  for (const team of teams) (seen.has(team.id) ? repeated : seen).add(team.id);
+  let withGames = 0, totalGames = 0;
+  for (const team of teams) {
+    (seen.has(team.id) ? repeated : seen).add(team.id);
+    if (team.games) { withGames++; totalGames += team.games; }
+  }
   return h('div', '',
     h('div', 'sn-heading', h('h2', '', 'チームを選択'), h('span', 'push'), h('small', '', '読み取り専用')),
     h('div', 'sn-stats',
-      stat('チーム', teams.length), stat('試合あり', teams.filter(t => t.games).length),
-      stat('登録試合', teams.reduce((sum, t) => sum + t.games, 0))),
+      stat('チーム', teams.length), stat('試合あり', withGames),
+      stat('登録試合', totalGames)),
     filterList({ state: nav, search: 'teamSearch', placeholder: 'チーム名・IDで検索', items: teams,
       describe: t => [t.name, t.id, t.category, t.account].join(' '),
       toggle: { key: 'hasGames', label: '試合あり', test: t => t.games > 0 },
