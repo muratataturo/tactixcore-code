@@ -368,8 +368,13 @@ export async function changesPanel(ctx, s, draw) {
         diff.status === 'applied' && !diff.created && button('反映を戻す', 'restore', () => decide('undo'), 'btn', { disabled })));
   }
   const git = await ctx.query('git');
-  const drafts = thread.changes.slice().reverse();
-  const pendingCount = drafts.filter(c => c.status === 'pending').length;
+  const drafts = [];
+  let pendingCount = 0;
+  for (let i = thread.changes.length - 1; i >= 0; i--) {
+    const ch = thread.changes[i];
+    drafts.push(ch);
+    if (ch.status === 'pending') pendingCount++;
+  }
   // Remember the last viewed diff scope filter (t3code #53158).
   const scope = s.scope ?? 'all';
   const showProposals = scope === 'all' || scope === 'proposals';
@@ -524,8 +529,10 @@ export async function analysisPanel(ctx, s, draw) {
     if (p.prompt) ctx.fill(p.prompt);
     ctx.open(p.targetTab);
   }
+  let readySkills = 0;
+  for (let i = 0; i < diagnosis.skills.length; i++) if (!diagnosis.skills[i].missing.length) readySkills++;
   return h('div', 'pane-content', heading('試合分析', tool('環境を再確認', 'refresh', () => draw())),
-    h('div', 'crumb', icon('folder'), ctx.info().playground, h('span', 'push'), h('span', 'badge', diagnosis.skills.filter(r => !r.missing.length).length + ' / 5 準備済み')),
+    h('div', 'crumb', icon('folder'), ctx.info().playground, h('span', 'push'), h('span', 'badge', readySkills + ' / 5 準備済み')),
     starters.length > 0 && [
       h('div', 'section-heading', icon('workflow', 14), 'スターターパイプライン'),
       ...starters.map(p => h('div', 'pipeline-card',
