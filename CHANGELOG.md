@@ -4,6 +4,12 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.119.1
+
+- **Vertex AI 動画分析レポートのバンドル済みテンプレートへのフォールバック修正**:
+  - `runtime/vertex-review/scripts/render_vertex_report.py` が `.agents/skills/own-team-match-review/templates/comprehensive_reference.html` が存在しない作業領域（`tactixcore-code` 単体起動等）で `FileNotFoundError` になっていた問題を修正し、同梱の `runtime/own-team-match-review/templates/comprehensive_reference.html` へ自動フォールバックするようにしました（`opponent` も同梱時は同様に参照）。
+  - `src/ade/analysis.mjs` が失敗時の stderr の最後の要点行（URL・トークン・ホームパスを伏せ字化、最大 180 文字）をエラーメッセージへ添えるように改善。
+
 ## 0.119.0
 
 - **Strategy Navigator `dev` 選択試合から 1 クリック確認付きで自チーム動画分析（Vertex AI）を開始**:

@@ -17,6 +17,17 @@ from typing import Any
 
 from sn_loading_ux import SN_LOADING_UX_SNIPPET
 
+RUNTIME_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _resolve_template(*candidates: Path) -> Path:
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(
+        "Template not found in any candidate path: " + ", ".join(str(c) for c in candidates)
+    )
+
 # Official Vertex AI Global Standard pricing (USD per 1M tokens, verified 2026-12-19).
 # Reasoning / thoughts tokens are billed under output token rates.
 VERTEX_PRICING_PER_1M_USD: dict[str, dict[str, float]] = {
@@ -165,7 +176,10 @@ def render_own_team_html(
     seeded_annos: list[dict[str, Any]] | None = None,
 ) -> str:
     copy_assets(run_dir, playground_root, "own")
-    tpl_path = playground_root / ".agents/skills/own-team-match-review/templates/comprehensive_reference.html"
+    tpl_path = _resolve_template(
+        playground_root / ".agents/skills/own-team-match-review/templates/comprehensive_reference.html",
+        RUNTIME_ROOT / "own-team-match-review/templates/comprehensive_reference.html",
+    )
     tpl = tpl_path.read_text(encoding="utf-8")
 
     # Adapt growth sheet labels for high school / youth matches cleanly
@@ -666,7 +680,10 @@ def render_opponent_html(
     seeded_annos: list[dict[str, Any]] | None = None,
 ) -> str:
     copy_assets(run_dir, playground_root, "opponent")
-    ref_path = playground_root / ".agents/skills/opponent-scouting-gameplan/templates/scouting_report_template.html"
+    ref_path = _resolve_template(
+        playground_root / ".agents/skills/opponent-scouting-gameplan/templates/scouting_report_template.html",
+        RUNTIME_ROOT / "opponent-scouting-gameplan/templates/scouting_report_template.html",
+    )
     ref_html = ref_path.read_text(encoding="utf-8")
 
     css_m = re.search(r"<style>.*?</style>", ref_html, re.S)

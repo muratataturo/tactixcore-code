@@ -100,11 +100,28 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
     ensure(fields.plan_sha256 === record.fields.plan_sha256, 'STALE_PLAN', '分析計画が変わりました。内容を再確認してください。', 409);
     signal.throwIfAborted();
     let run;
+    let errDetail = '';
     const status = await executeAnalysis(plan, { env, signal, start, expectedPlanSha256: fields.plan_sha256,
-      out: text => { run = JSON.parse(text); }, err: () => {} });
+      out: text => { run = JSON.parse(text); },
+      err: text => {
+        if (typeof text !== 'string') return;
+        const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        for (let i = lines.length - 1; i >= 0; i--) {
+          const lineText = lines[i];
+          if (/^\[analysis\].*実行中/.test(lineText)) continue;
+          const safe = lineText
+            .replace(/https?:\/\/\S+/g, '<URL>')
+            .replace(/ya29\.[A-Za-z0-9._-]+/g, '<TOKEN>')
+            .replace(/\/Users\/[^/\s]+\//g, '~/')
+            .slice(0, 180);
+          if (allowedText(safe)) { errDetail = safe; break; }
+        }
+      } });
     signal.throwIfAborted();
     ensure(status === 0 && run?.plan_sha256 === fields.plan_sha256, 'ANALYSIS_FAILED',
-      '分析が完了しませんでした。入力、エンジン、実行環境を確認してください。');
+      errDetail
+        ? '分析が完了しませんでした（' + errDetail + '）。'
+        : '分析が完了しませんでした。入力、エンジン、実行環境を確認してください。');
     const verified = await verifyReport(run.directory, run.run_sha256);
     ensure(verified.run_id === plan.runId && verified.plan_sha256 === fields.plan_sha256, 'UNVERIFIED');
     return { ...verified, directory: relative(root, local(root, run.directory)), report: run.report, evidence: run.evidence };
