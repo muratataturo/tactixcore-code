@@ -66,10 +66,17 @@ function summarize(change) {
 }
 
 function historyFor(thread, studioSha) {
-  const questions = new Map(thread.messages.filter(m => m.role === 'user').map(m => [m.id, m]));
-  return thread.messages.filter(m => m.via === 'pi' && questions.has(m.parent) && !m.failed
-    && questions.get(m.parent).studioSha === studioSha)
-    .map(m => ({ at: m.at, question: questions.get(m.parent).text, answer: m.text }));
+  const questions = new Map();
+  const msgs = thread.messages;
+  for (let i = 0; i < msgs.length; i++) if (msgs[i].role === 'user') questions.set(msgs[i].id, msgs[i]);
+  const out = [];
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i];
+    if (m.via !== 'pi' || m.failed) continue;
+    const q = questions.get(m.parent);
+    if (q && q.studioSha === studioSha) out.push({ at: m.at, question: q.text, answer: m.text });
+  }
+  return out;
 }
 
 function byId(items, id) {
@@ -382,8 +389,13 @@ export function createHost(options) {
       const beforeBytes = Buffer.byteLength(JSON.stringify(t.messages));
       const older = t.messages.slice(0, -keep);
       const recent = t.messages.slice(-keep);
-      const userLines = older.filter(m => m.role === 'user').map(m => '・' + m.text.replace(/\s+/g, ' ').slice(0, 80));
-      const preserved = older.filter(m => m.report || m.kind === 'studio');
+      const userLines = [];
+      const preserved = [];
+      for (let i = 0; i < older.length; i++) {
+        const m = older[i];
+        if (m.role === 'user') userLines.push('・' + m.text.replace(/\s+/g, ' ').slice(0, 80));
+        if (m.report || m.kind === 'studio') preserved.push(m);
+      }
       const compactNote = message('system', 'placeholder', { kind: 'compact' });
       const candidate = [...preserved, compactNote, ...recent];
       // Prevent ineffective compaction loops (hermes-agent #173036).
