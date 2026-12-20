@@ -36,7 +36,7 @@ let threadGroup = 'all', threadQuery = '';
 let view = 'chat', panelHidden = storageGet('localStorage', 'ade.panel') === 'closed';
 const thread = () => state.thread;
 const ctx = {
-  thread, state: () => state, info: () => info, query, action, sample, settings, fork, stop, chat, showPanel, hidePanel, tests,
+  thread, state: () => state, info: () => info, online: () => online, query, action, sample, settings, fork, stop, chat, showPanel, hidePanel, tests,
   open: (...args) => panel.open(...args),
   fill: value => compose.fill(value), attach: file => compose.attach(file), models: () => compose.modelDialog(),
   thinking: () => compose.thinkingDialog(),
@@ -1121,9 +1121,18 @@ function renderTimeline(end, progress = false, reset = false) {
   const anchor = (!near && !end && !reset) ? captureScrollAnchor() : null;
   const active = progress && timelineEl.querySelector('.active-run');
   if (active) {
-    const next = activeRun(thread().running);
-    if (active.querySelector('details[open]') && next.querySelector('details')) next.querySelector('details').open = true;
-    active.replaceWith(next);
+    const r = thread().running;
+    const prevTimer = active.querySelector('#timer');
+    const prevVerb = active.querySelector('.verbatim');
+    // Reuse turn timing node when only streaming text changed (orca #74707).
+    if (prevTimer && prevVerb && r?.text && active.dataset.runId === r.id && !active.querySelector('details')) {
+      prevVerb.textContent = r.text;
+    } else {
+      const next = activeRun(r);
+      if (r?.id) next.dataset.runId = r.id;
+      if (active.querySelector('details[open]') && next.querySelector('details')) next.querySelector('details').open = true;
+      active.replaceWith(next);
+    }
   } else {
     const opened = reset ? [] : [...timelineEl.querySelectorAll('details')].map(d => d.open);
     $('messages').replaceChildren(...timeline(ctx));
@@ -1197,7 +1206,7 @@ function setup() {
   });
   // Reconcile Git/worktree state when returning to the window, throttled to once per 60s (orca #63808).
   window.addEventListener('focus', () => {
-    if (switching || pending || Date.now() - lastGitSyncAt < 60_000) return;
+    if (document.hidden || switching || pending || Date.now() - lastGitSyncAt < 60_000) return;
     lastGitSyncAt = Date.now();
     void refresh(thread().id, true).catch(() => {});
   });

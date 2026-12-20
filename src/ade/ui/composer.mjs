@@ -483,6 +483,9 @@ export function composer(ctx) {
       return;
     }
     if (!prompt.value.trim()) return;
+    if (ctx.online && !ctx.online()) {
+      return notify('ローカルサーバーに再接続中です。接続が戻り次第送信できます（入力内容は保持しています）。', true);
+    }
     const id = current;
     const d = draft();
     const text = prompt.value.trim();

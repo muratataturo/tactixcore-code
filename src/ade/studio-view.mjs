@@ -120,7 +120,14 @@ export function tally(items, field) {
 // This text is the only Studio attachment shared with Pi. It is built from
 // numbers and a fixed vocabulary. Names, identifiers and comments stay local.
 export function studioBrief(games) {
-  const group = list => list.map(({ name, count }) => name + ' ' + count).join('、');
+  const group = list => {
+    let out = '';
+    for (let i = 0; i < list.length; i++) {
+      if (i > 0) out += '、';
+      out += list[i].name + ' ' + list[i].count;
+    }
+    return out;
+  };
   return [
     '### Strategy Navigator · dev の試合集計',
     '対象は選択順です。件数は登録済みの場面注釈に基づきます。得失点、試合全体の頻度、xG はこの集計からは判断できません。',

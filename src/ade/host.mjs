@@ -417,7 +417,7 @@ export function createHost(options) {
         save(t);
         return {};
       }
-      const fmt = n => n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KiB';
+      const fmt = n => n < 1024 ? Math.round(n).toLocaleString('ja-JP') + ' B' : (n / 1024).toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' KiB';
       const removedCount = older.length - preserved.length;
       const summary = [
         '過去のやり取り ' + removedCount + ' 件を圧縮しました（' + fmt(beforeBytes) + ' → ' + fmt(draftBytes) + ' / −'

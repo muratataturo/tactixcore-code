@@ -178,7 +178,7 @@ function welcome(ctx) {
 }
 
 export function activeRun(r) {
-  return h('div', 'answer active-run',
+  return h('div', { class: 'answer active-run', 'data-run-id': r.id || '' },
     h('div', 'author', h('span', 'spinner'), h('b', '', r.label), '実行中', h('span', { id: 'timer' }, duration(Date.now() - r.at))),
     activity(r.steps), r.text && h('div', 'verbatim', r.text));
 }
