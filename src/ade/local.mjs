@@ -45,7 +45,7 @@ export function localReply(prompt, { match, workspace, analysis, progress }) {
     progress('Git の状態を確認');
     return { text: !git ? 'このフォルダは Git リポジトリのルートではありません。'
       : '**' + git.branch + '**　' + (git.head?.slice(0, 8) ?? '初回コミット前') + '\n\n' +
-      (git.files.map(file => '- ' + file.code + '　' + file.path).join('\n') || '表示対象の変更はありません。'), kind: 'git' };
+      (git.files.map(file => '- ' + file.code + (file.staged ? ' [staged]' : '') + '　' + file.path).join('\n') || '表示対象の変更はありません。'), kind: 'git' };
   }
   if (command === '/files') {
     const entries = workspace.list(args.join(' '));
@@ -63,5 +63,5 @@ export function localReply(prompt, { match, workspace, analysis, progress }) {
   }
   ensure(command === '/help', 'LOCAL_ONLY',
     'ローカルでは /help で使える操作を確認できます。自由な質問は Pi を選択してください。');
-  return { text: '### ローカル操作\n\n- /doctor　5種類の分析環境を診断\n- /git（/status）　ブランチと変更を確認\n- /files　フォルダを確認\n- /match　シュートを集計（1 は前半、2 は後半）\n- /match 0 選手名　選手別に集計\n- /note メモ　このスレッドに保存\n- /todo タスク　チェックリストに追加\n- /compact　古い履歴を要約して圧縮\n- /dev チーム名　dev のチームを検索\n\nファイルの編集や変更案の確認は作業パネルで行えます。' };
+  return { text: '### ローカル操作\n\n- /doctor　5種類の分析環境を診断\n- /git（/status）　ブランチと変更を確認\n- /files　フォルダを確認\n- /match　シュートを集計（1 は前半、2 は後半）\n- /match 0 選手名　選手別に集計\n- /note メモ　このスレッドに保存\n- /todo タスク　チェックリストに追加\n- /thinking レベル　Pi の推論レベルを切替（auto / off / minimal / low / medium / high）\n- /compact　古い履歴を要約して圧縮\n- /dev チーム名　dev のチームを検索\n\nファイルの編集や変更案の確認は作業パネルで行えます。' };
 }

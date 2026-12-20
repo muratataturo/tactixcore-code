@@ -964,3 +964,21 @@ test('v0.102: gitStageAll, gitUnstageAll and gitDiscard enforce confirm and untr
   const { readFileSync } = await import('node:fs');
   assert.equal(readFileSync(join(f.root, 't1.txt'), 'utf8'), 'orig1\n');
 });
+
+test('v0.103: /git marks staged files and /help documents /thinking', async t => {
+  const f = setup(t);
+  execFileSync('git', ['init', '-b', 'main'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: f.root });
+  writeFileSync(join(f.root, 's.txt'), 'v1\n');
+  execFileSync('git', ['add', 's.txt'], { cwd: f.root });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: f.root });
+  writeFileSync(join(f.root, 's.txt'), 'v2\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+  await c.action('gitStage', { path: 's.txt' }, thread.id);
+  const gitReply = await c.send('/git', {}, thread.id);
+  assert.match(gitReply.text, /\[staged\]/);
+  const helpReply = await c.send('/help', {}, thread.id);
+  assert.match(helpReply.text, /\/thinking/);
+});
