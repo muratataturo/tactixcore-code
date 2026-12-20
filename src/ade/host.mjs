@@ -142,7 +142,9 @@ export function createHost(options) {
   const procManager = createProcessManager(() => publish());
   function save(t, beforeCommit) {
     if (t.match) t.matchKey = digest(JSON.stringify(t.match));
-    t.pending = t.changes.filter(c => c.status === 'pending').length;
+    let pending = 0;
+    for (let i = 0; i < t.changes.length; i++) if (t.changes[i].status === 'pending') pending++;
+    t.pending = pending;
     store.save(t, beforeCommit);
     publish();
     return t;

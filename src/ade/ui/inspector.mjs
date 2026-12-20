@@ -53,7 +53,9 @@ export function inspector(ctx) {
     return states.get(t.id);
   }
   function navigation() {
-    const pending = ctx.thread().changes.filter(c => c.status === 'pending').length;
+    const changes = ctx.thread().changes;
+    let pending = 0;
+    for (let i = 0; i < changes.length; i++) if (changes[i].status === 'pending') pending++;
     $('tabs').classList.toggle('with-studio', ctx.info().studio.enabled);
     $('tabs').replaceChildren(...tabs.map(([key, label, symbol]) => h('button', {
       class: 'tab', onclick: () => open(key), 'aria-pressed': current().tab === key
