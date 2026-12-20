@@ -811,9 +811,19 @@ export function createHost(options) {
       save(t);
       return {};
     }
+    if (op === 'gitStage') {
+      const git = workspace(t).stage(input.path);
+      save(t);
+      return { git };
+    }
+    if (op === 'gitUnstage') {
+      const git = workspace(t).unstage(input.path);
+      save(t);
+      return { git };
+    }
     if (op === 'gitCommit') {
       ensure(input.confirm === true, 'COMMIT_CONFIRM', 'コミット内容を確認してください。');
-      const result = workspace(t).commit(input.message, input.paths);
+      const result = workspace(t).commit(input.message, input.paths, { stagedOnly: input.stagedOnly === true });
       t.messages.push(message('system', `コミット ${result.sha} を作成しました（${result.count}件）: ${result.message}`));
       save(t);
       return result;

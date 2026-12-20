@@ -414,6 +414,7 @@ export async function changesPanel(ctx, s, draw) {
         diff.status === 'applied' && !diff.created && button('反映を戻す', 'restore', () => decide('undo'), 'btn', { disabled })));
   }
   const git = await ctx.query('git');
+  const stagedFiles = git ? git.files.filter(f => f.staged) : [];
   const drafts = [];
   let pendingCount = 0;
   for (let i = thread.changes.length - 1; i >= 0; i--) {
@@ -477,18 +478,20 @@ export async function changesPanel(ctx, s, draw) {
       s.prStatus.pr.url && h('div', 'actions',
         button('URL をコピー', 'copy', () => copy(s.prStatus.pr.url), 'text-btn'))),
     git && h('div', 'actions',
-      git.files.length > 0 && button('変更をコミット', 'check', async () => {
+      git.files.length > 0 && button(stagedFiles.length ? 'ステージ済みをコミット (' + stagedFiles.length + ')' : '変更をコミット', 'check', async () => {
+        const useStaged = stagedFiles.length > 0;
+        const targetFiles = useStaged ? stagedFiles : git.files;
         const msg = await ask({
-          title: '変更をコミット',
+          title: useStaged ? 'ステージ済みをコミット' : '変更をコミット',
           initial: 'feat: ' + thread.title.slice(0, 56),
           detail: [
-            h('p', '', 'ブランチ: ', h('code', '', git.branch), '（対象 ' + git.files.length + ' 件）'),
-            h('pre', 'raw', git.files.slice(0, 12).map(f => f.code + ' ' + f.path).join('\n'))
+            h('p', '', 'ブランチ: ', h('code', '', git.branch), '（対象 ' + targetFiles.length + ' 件）'),
+            h('pre', 'raw', targetFiles.slice(0, 12).map(f => f.code + ' ' + f.path).join('\n'))
           ],
           submit: 'コミットを作成'
         });
         if (msg) {
-          await ctx.action('gitCommit', { message: msg, confirm: true });
+          await ctx.action('gitCommit', { message: msg, confirm: true, stagedOnly: useStaged });
           draw();
         }
       }, 'btn compact primary', { disabled: !!thread.running || thread.archived }),
@@ -506,8 +509,24 @@ export async function changesPanel(ctx, s, draw) {
     thread.branch && ctx.state().rootPath && button(ctx.state().rootPath, 'copy', () => copy(ctx.state().rootPath), 'choice mono'),
     !git ? h('p', 'muted', 'Git リポジトリのルートを指定すると、コミットとの差分を表示できます。')
       : !git.files.length ? h('p', 'muted', '表示対象の変更はありません。')
-        : git.files.map(f => h('button', { class: 'file-item', onclick: () => { s.gitPath = f.path; draw(); } },
-          h('b', 'mono', f.code), h('span', 'truncate', f.path), h('span', 'push'), icon('right', 13))),
+        : git.files.map(f => h('div', 'git-file-row',
+          h('button', { class: 'file-item', onclick: () => { s.gitPath = f.path; draw(); } },
+            h('b', 'mono', f.code),
+            h('span', 'truncate', f.path),
+            f.staged && h('span', 'badge good', 'staged'),
+            h('span', 'push'),
+            icon('right', 13)),
+          f.staged && !f.unstaged
+            ? button('解除', 'minus', async e => {
+              e.stopPropagation();
+              await ctx.action('gitUnstage', { path: f.path });
+              draw(true);
+            }, 'text-btn git-stage-btn', { disabled: !!thread.running || thread.archived, title: 'ステージを解除' })
+            : button('ステージ', 'plus', async e => {
+              e.stopPropagation();
+              await ctx.action('gitStage', { path: f.path });
+              draw(true);
+            }, 'text-btn git-stage-btn', { disabled: !!thread.running || thread.archived, title: 'このファイルをステージ' }))),
     git && h('p', 'muted tiny', 'HEAD と作業ファイルを比較します。保護されたパスは表示しません。' +
       (git.truncated ? '先頭150件を表示しています。' : ''))]);
 }

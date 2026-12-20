@@ -164,7 +164,10 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
         const path = row.slice(3);
         if (!validPath(path)) continue;
         try { locate(path, { create: true }); } catch { continue; }
-        files.push({ code: row.slice(0, 2).trim(), path });
+        const rawCode = row.slice(0, 2);
+        const staged = rawCode[0] !== ' ' && rawCode[0] !== '?';
+        const unstaged = rawCode[1] !== ' ' || rawCode[0] === '?';
+        files.push({ code: rawCode.trim(), path, staged, unstaged });
         if (files.length > 150) break;
       }
       let head = null;
@@ -188,16 +191,40 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
     if (typeof text !== 'string') return false;
     return /^<{7,}(?: |\r?$)/m.test(text) && /^>{7,}(?: |\r?$)/m.test(text);
   }
-  function commit(commitMessage, paths) {
+  function stage(path) {
+    ensure(validPath(path), 'BAD_PATH', '有効なパスを指定してください。');
+    try { locate(path, { create: true }); } catch { throw fileError(); }
+    try {
+      git(root, ['add', '--', path]);
+      return status();
+    } catch {
+      throw new AdeError('STAGE_FAILED', 'ファイルをステージできませんでした: ' + path);
+    }
+  }
+  function unstage(path) {
+    ensure(validPath(path), 'BAD_PATH', '有効なパスを指定してください。');
+    try { locate(path, { create: true }); } catch { throw fileError(); }
+    const repo = status();
+    try {
+      if (repo?.head) git(root, ['reset', 'HEAD', '--', path]);
+      else git(root, ['rm', '--cached', '--quiet', '--', path]);
+      return status();
+    } catch {
+      throw new AdeError('UNSTAGE_FAILED', 'ファイルのステージを解除できませんでした: ' + path);
+    }
+  }
+  function commit(commitMessage, paths, { stagedOnly = false } = {}) {
     const msg = typeof commitMessage === 'string' ? commitMessage.trim() : '';
     ensure(msg && msg.length <= 200 && !/[\r\n\0]/.test(msg) && allowedText(msg),
       'BAD_COMMIT_MESSAGE', '1行の安全なコミットメッセージを入力してください。');
     const repo = status();
     ensure(repo && repo.files.length > 0, 'NO_CHANGES', 'コミット対象の変更がありません。');
-    const selected = Array.isArray(paths) && paths.length
-      ? paths.filter(p => repo.files.some(f => f.path === p))
-      : repo.files.map(f => f.path);
-    ensure(selected.length > 0, 'NO_CHANGES', '有効なコミット対象ファイルがありません。');
+    const selected = stagedOnly
+      ? repo.files.filter(f => f.staged).map(f => f.path)
+      : Array.isArray(paths) && paths.length
+        ? paths.filter(p => repo.files.some(f => f.path === p))
+        : repo.files.map(f => f.path);
+    ensure(selected.length > 0, 'NO_CHANGES', stagedOnly ? 'ステージ済みのファイルがありません。' : '有効なコミット対象ファイルがありません。');
     // Refuse commits with unresolved conflict markers even when .gitattributes sets `-diff` (t3code #60591).
     for (const filePath of selected) {
       let content = null;
@@ -208,7 +235,7 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
       }
     }
     try {
-      git(root, ['add', '--', ...selected]);
+      if (!stagedOnly) git(root, ['add', '--', ...selected]);
       git(root, ['commit', '--no-verify', '-m', msg]);
       const sha = git(root, ['rev-parse', '--short', 'HEAD']).toString().trim();
       return { sha, count: selected.length, branch: repo.branch, message: msg };
@@ -216,7 +243,7 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
       throw new AdeError('COMMIT_FAILED', 'コミットを作成できませんでした。Git のユーザー設定（user.name / user.email）と状態を確認してください。');
     }
   }
-  return { root, read, list, browse, draft, apply, status, gitDiff, commit };
+  return { root, read, list, browse, draft, apply, status, gitDiff, stage, unstage, commit };
 }
 
 export function isCheckout(root, path, branch) {
