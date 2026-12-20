@@ -43,6 +43,15 @@ function readGcloudDefaultProject(configDir) {
   return null;
 }
 
+function readAdcQuotaProject(adcPath) {
+  try {
+    if (!existsSync(adcPath)) return null;
+    const parsed = JSON.parse(readFileSync(adcPath, 'utf8'));
+    return safeProject(parsed?.quota_project_id);
+  } catch { /* ignore unreadable ADC metadata */ }
+  return null;
+}
+
 // Detect Google Vertex AI auth without reading secret values into browser payloads
 // or spawning subprocesses on startup. Matches @earendil-works/pi-ai google-vertex auth.
 export function detectVertexAuth(env = process.env, { offline = false, projectOverride, locationOverride } = {}) {
@@ -54,24 +63,27 @@ export function detectVertexAuth(env = process.env, { offline = false, projectOv
     };
   }
   const configDir = gcloudConfigDir(env);
+  const adcPath = join(configDir, 'application_default_credentials.json');
+  const hasAdc = existsSync(adcPath);
+  const credPath = typeof env.GOOGLE_APPLICATION_CREDENTIALS === 'string'
+    ? env.GOOGLE_APPLICATION_CREDENTIALS.trim() : '';
+  const hasServiceAccount = Boolean(credPath && existsSync(credPath));
+  // Prefer explicit overrides/env vars, then the ADC file's own quota_project_id
+  // before gcloud config_default (which can point to a different org/project).
   const project = safeProject(projectOverride)
     ?? safeProject(env.GOOGLE_CLOUD_PROJECT)
     ?? safeProject(env.GCLOUD_PROJECT)
+    ?? (hasAdc ? readAdcQuotaProject(adcPath) : null)
     ?? readGcloudDefaultProject(configDir);
 
   if (typeof env.GOOGLE_CLOUD_API_KEY === 'string' && env.GOOGLE_CLOUD_API_KEY.trim()) {
     return { available: true, method: 'api_key', project, location, reason: null };
   }
 
-  const credPath = typeof env.GOOGLE_APPLICATION_CREDENTIALS === 'string'
-    ? env.GOOGLE_APPLICATION_CREDENTIALS.trim() : '';
-  const hasServiceAccount = Boolean(credPath && existsSync(credPath));
   if (hasServiceAccount && project) {
     return { available: true, method: 'service_account', project, location, reason: null };
   }
 
-  const adcPath = join(configDir, 'application_default_credentials.json');
-  const hasAdc = existsSync(adcPath);
   if (hasAdc && project) {
     return { available: true, method: 'adc', project, location, reason: null };
   }
