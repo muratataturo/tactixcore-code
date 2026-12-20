@@ -22,9 +22,14 @@ function curve(shots, chosen, onChoose, half) {
   const chart = svg('svg', { class: 'pitch trend', role: 'group', viewBox: '0 0 600 390', 'aria-label': '選択範囲の累積 xG' });
   const total = shots.reduce((n, shot) => n + shot.xg, 0);
   const high = Math.max(.5, Math.ceil(total * 2) / 2);
-  const end1 = Math.max(45, ...shots.filter(s => s.half === 1).map(s => s.minute));
+  let end1 = 45, maxMin = 90;
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    if (s.minute > maxMin) maxMin = s.minute;
+    if (s.half === 1 && s.minute > end1) end1 = s.minute;
+  }
   const start = half === 2 ? end1 : 0;
-  const end = half === 1 ? end1 : end1 + Math.max(90, ...shots.map(s => s.minute)) - 45;
+  const end = half === 1 ? end1 : end1 + maxMin - 45;
   const x = t => 68 + (t - start) / (end - start) * 497;
   const y = n => 327 - n / high * 251;
   const label = (x, y, text, anchor = 'middle') =>

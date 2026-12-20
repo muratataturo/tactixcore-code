@@ -122,7 +122,11 @@ export async function runPiTurn(options) {
     });
     session.subscribe(event => {
       if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
-        const partial = event.message.content.filter(c => c.type === 'text').map(c => c.text).join('');
+        let partial = '';
+        for (let i = 0; i < event.message.content.length; i++) {
+          const c = event.message.content[i];
+          if (c.type === 'text') partial += c.text;
+        }
         if (allowedText(partial)) onText(partial);
       }
     });
