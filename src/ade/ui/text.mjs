@@ -304,8 +304,8 @@ export function formatBytesJa(n) {
 // diff chunks. Works cleanly on CJK text (no whitespace-only tokenizer bias)
 // and skips oversized/mismatched blocks to keep diff rendering snappy.
 export function diffInlineLines(oldText, newText) {
-  if (typeof oldText !== 'string' || typeof newText !== 'string') return null;
-  if (oldText.length > 4000 || newText.length > 4000) return null;
+  if (typeof oldText !== 'string' || typeof newText !== 'string' || oldText === newText) return null;
+  if (!oldText.length || !newText.length || oldText.length > 4000 || newText.length > 4000) return null;
   const oldLines = oldText.endsWith('\n') ? oldText.slice(0, -1).split('\n') : oldText.split('\n');
   const newLines = newText.endsWith('\n') ? newText.slice(0, -1).split('\n') : newText.split('\n');
   if (oldLines.length !== newLines.length || oldLines.length > 60) return null;
