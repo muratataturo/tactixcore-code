@@ -783,8 +783,8 @@ function palette() {
     ['キーボードショートカット一覧', 'info', shortcutsDialog, 'shortcuts keys help', 0],
     ['最後の自分の発言へ移動', 'up', jumpToLastUser, 'last user jump', 0],
     ['Skill の改善候補', 'layers', () => panel.open('changes', { reviews: true }), 'skill review candidate', 0],
-    ['エージェントを選択', 'spark', ctx.models, 'model agent pi mode', 2],
-    ...(info.providerAvailable ? [['推論レベルを設定', 'activity', ctx.thinking, 'thinking reasoning effort level 推論 思考', 1]] : []),
+    ['エージェントを選択', 'spark', ctx.models, 'model agent pi mode モデル', 2],
+    ...(info.providerAvailable ? [['推論レベルを設定', 'activity', ctx.thinking, 'thinking reasoning effort level model 推論 思考 モデル', 1]] : []),
     ...(info.agents?.length ? [['外部エージェントへ引き継ぐ（' + info.agents[0].name + ' など）', 'agent', () => handoffDialog(info.agents[0].id, thread().title), 'handoff external codex claude orca opencode', 0]] : []),
     [broadcast() ? '画面共有マスクを OFF' : '画面共有マスク（Broadcast Mode）を ON', broadcast() ? 'eyeOff' : 'eye', toggleBroadcast, 'broadcast mask share privacy', 0],
     ['設定', 'settings', settings, 'settings theme dark light sendkey', 1],
@@ -803,21 +803,23 @@ function palette() {
   }
   function draw() {
     const q = filter.value.trim();
-    const filtered = q
-      ? choices
-        .map(row => {
-          const titleScore = rankFuzzyMatch(q, row[0]);
-          const kwScore = row[3] ? rankFuzzyMatch(q, row[3]) : null;
-          const base = titleScore !== null && kwScore !== null ? Math.max(titleScore, kwScore - 2)
-            : titleScore !== null ? titleScore
-              : kwScore !== null ? kwScore - 2
-                : null;
-          return base === null ? null : { row, score: base + (row[4] ?? 0) };
-        })
-        .filter(Boolean)
-        .sort((a, b) => b.score - a.score)
-        .map(x => x.row)
-      : choices;
+    let filtered;
+    if (q) {
+      const scored = [];
+      for (let i = 0; i < choices.length; i++) {
+        const row = choices[i];
+        const titleScore = rankFuzzyMatch(q, row[0]);
+        const kwScore = row[3] ? rankFuzzyMatch(q, row[3]) : null;
+        const base = titleScore !== null && kwScore !== null ? Math.max(titleScore, kwScore - 2)
+          : titleScore !== null ? titleScore
+            : kwScore !== null ? kwScore - 2
+              : null;
+        if (base !== null) scored.push({ row, score: base + (row[4] ?? 0) });
+      }
+      scored.sort((a, b) => b.score - a.score);
+      filtered = new Array(scored.length);
+      for (let i = 0; i < scored.length; i++) filtered[i] = scored[i].row;
+    } else filtered = choices;
     list.replaceChildren(...(filtered.length
       ? filtered.map(([name, symbol, run]) => button(name, symbol, () => { close(); return run(); }, 'choice'))
       : [h('p', 'muted', '一致する項目が見つかりません。')]));

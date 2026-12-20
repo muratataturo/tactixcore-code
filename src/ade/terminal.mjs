@@ -195,6 +195,7 @@ export function createProcessManager(onUpdate) {
     child.stdout.on('data', append);
     child.stderr.on('data', append);
     const finish = code => {
+      if (entry.exited) return;
       entry.exited = true;
       if (entry.killTimer) {
         clearTimeout(entry.killTimer);

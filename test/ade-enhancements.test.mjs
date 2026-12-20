@@ -1044,3 +1044,33 @@ test('v0.111: Batch I regressions (single-pass /files & formatCitationsBlock ded
   const composerSrc = readFileSync(new URL('../src/ade/ui/composer.mjs', import.meta.url), 'utf8');
   assert.ok(composerSrc.includes('function formatCitationsBlock('));
 });
+
+test('v0.113: Batch M regressions (capDiffParts, compact boundary, model palette priority, terminal finish guard)', async () => {
+  const { capDiffParts } = await import('../src/ade/ui/text.mjs');
+  const many = Array.from({ length: 300 }, (_, i) => ({ kind: i % 2 === 0 ? 'add' : 'same', text: 'line ' + i + '\n' }));
+  const capped = capDiffParts(many, 240, 2000);
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.parts.length, 240);
+  assert.equal(capped.added, 150);
+  assert.equal(capped.totalLines, 300);
+  assert.equal(capped.omittedParts, 60);
+
+  // Single giant chunk exceeding maxLines slices cleanly on a line boundary
+  const giant = [{ kind: 'add', text: 'x\n'.repeat(2500) }];
+  const giantCap = capDiffParts(giant, 240, 2000);
+  assert.equal(giantCap.truncated, true);
+  assert.equal(giantCap.shownLines, 2000);
+  assert.equal(giantCap.totalLines, 2500);
+  assert.equal(giantCap.parts[0].text.endsWith('\n'), true);
+
+  const { readFileSync } = await import('node:fs');
+  const timelineSrc = readFileSync(new URL('../src/ade/ui/timeline.mjs', import.meta.url), 'utf8');
+  const appSrc = readFileSync(new URL('../src/ade/ui/app.mjs', import.meta.url), 'utf8');
+  const terminalSrc = readFileSync(new URL('../src/ade/terminal.mjs', import.meta.url), 'utf8');
+  const enhCss = readFileSync(new URL('../src/ade/ui/enhancements.css', import.meta.url), 'utf8');
+  assert.ok(timelineSrc.includes("m.kind === 'compact'") && timelineSrc.includes('compact-boundary'));
+  assert.ok(enhCss.includes('.compact-boundary') && enhCss.includes('.diff-truncated'));
+  assert.ok(appSrc.includes("thinking reasoning effort level model 推論 思考 モデル"));
+  assert.ok(appSrc.includes("model agent pi mode モデル"));
+  assert.match(terminalSrc, /const finish = code => \{\s*if \(entry\.exited\) return;/);
+});

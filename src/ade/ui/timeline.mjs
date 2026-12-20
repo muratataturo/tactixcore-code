@@ -1,6 +1,7 @@
 import { h, button, tool, time, copy, markdown, duration, ask, modal, notify } from './render.mjs';
 import { icon } from './icons.mjs';
 import { renderTerminalOutput } from './terminal.mjs';
+import { formatBytesJa } from './text.mjs';
 
 function activity(steps = [], elapsed) {
   if (!steps.length) return null;
@@ -103,6 +104,15 @@ function messageView(ctx, m, changesById, idx) {
       })));
   }
   if (m.role === 'system') {
+    if (m.kind === 'compact') {
+      const meta = m.compacted
+        ? formatBytesJa(m.compacted.beforeBytes) + ' → ' + formatBytesJa(m.compacted.afterBytes)
+          + '（' + (m.compacted.removedCount ?? 0).toLocaleString('ja-JP') + ' 件要約）'
+        : '';
+      return h('div', { class: 'compact-boundary', 'data-msg-id': m.id, role: 'separator', 'aria-label': '履歴圧縮境界' },
+        h('span', 'compact-badge', icon('layers', 13), '履歴圧縮境界', meta && h('small', '', meta)),
+        h('p', 'compact-note', m.text));
+    }
     let lastUser = null;
     if (m.stopped) {
       const start = idx ?? t.messages.indexOf(m);

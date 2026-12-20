@@ -539,3 +539,36 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 .diff-word-del { background: rgba(205, 58, 58, 0.22); }
 :root[data-theme="dark"] .diff-word-add { background: rgba(74, 222, 160, 0.26); }
 :root[data-theme="dark"] .diff-word-del { background: rgba(255, 110, 110, 0.28); }
+
+/* Large diff truncation notice (t3code #60737) */
+.diff-truncated {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Live compaction boundary marker (pi #13381) */
+.compact-boundary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0;
+  padding: 10px 12px;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  color: var(--muted);
+}
+.compact-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.compact-badge small { font-weight: 400; color: var(--muted); }
+.compact-note { margin: 0; font-size: 12px; white-space: pre-wrap; }

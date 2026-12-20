@@ -148,7 +148,8 @@ try {
   }
   await prompt.fill('/compact');
   await prompt.press('Enter');
-  await page.locator('.journal').filter({ hasText: '圧縮しました' }).waitFor({ state: 'visible' });
+  await page.locator('.compact-boundary[role="separator"]').filter({ hasText: '圧縮しました' }).waitFor({ state: 'visible' });
+  await page.locator('.compact-boundary .compact-badge').filter({ hasText: '履歴圧縮境界' }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#threads .thread-item.current[aria-current="page"]').count(), 1);
 
   // 8c. Sidebar keyboard focus navigation (hermes-agent #173119)
