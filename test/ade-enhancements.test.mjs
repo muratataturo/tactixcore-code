@@ -833,3 +833,35 @@ test('v0.93: buildDiffRows pairs adjacent remove+add chunks for side-by-side dif
   assert.equal(rows[2].left.line, 3);
   assert.equal(rows[2].right.line, 4);
 });
+
+test('v0.95: per-file Git stage, unstage, stagedOnly commit and path traversal guard', async t => {
+  const f = setup(t);
+  execFileSync('git', ['init', '-b', 'main'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: f.root });
+  writeFileSync(join(f.root, 'a.txt'), 'init\n');
+  writeFileSync(join(f.root, 'b.txt'), 'init\n');
+  execFileSync('git', ['add', '.'], { cwd: f.root });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: f.root });
+
+  writeFileSync(join(f.root, 'a.txt'), 'changed-a\n');
+  writeFileSync(join(f.root, 'b.txt'), 'changed-b\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+
+  await assert.rejects(c.action('gitStage', { path: '../outside.txt' }, thread.id), { code: 'BAD_PATH' });
+  await c.action('gitStage', { path: 'a.txt' }, thread.id);
+  let git = await c.dispatch('git', { id: thread.id });
+  assert.equal(git.files.find(x => x.path === 'a.txt').staged, true);
+  assert.equal(git.files.find(x => x.path === 'b.txt').staged, false);
+
+  await c.action('gitUnstage', { path: 'a.txt' }, thread.id);
+  git = await c.dispatch('git', { id: thread.id });
+  assert.equal(git.files.find(x => x.path === 'a.txt').staged, false);
+
+  await c.action('gitStage', { path: 'a.txt' }, thread.id);
+  const res = await c.action('gitCommit', { message: 'commit staged only', confirm: true, stagedOnly: true }, thread.id);
+  assert.equal(res.count, 1);
+  git = await c.dispatch('git', { id: thread.id });
+  assert.deepEqual(git.files.map(x => x.path), ['b.txt']);
+});

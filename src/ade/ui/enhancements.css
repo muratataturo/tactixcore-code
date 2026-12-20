@@ -523,3 +523,8 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   .diff-split .split-row { grid-template-columns: minmax(0, 1fr); }
   .diff-split .split-cell { border-right: 0; }
 }
+
+/* Per-file Git stage / unstage row */
+.git-file-row { display: flex; align-items: center; gap: 4px; }
+.git-file-row .file-item { flex: 1 1 auto; min-width: 0; }
+.git-stage-btn { flex-shrink: 0; white-space: nowrap; }
