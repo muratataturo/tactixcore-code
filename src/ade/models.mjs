@@ -5,21 +5,33 @@ export const models = [
   { id: 'nano', name: 'GPT-5 nano', provider: 'pi', stage: 'triage', model: 'openai/gpt-5-nano' },
   { id: 'mini', name: 'GPT-5 mini', provider: 'pi', stage: 'synthesis', model: 'openai/gpt-5-mini' },
   { id: 'synthesis', name: 'GPT-5.4 mini', provider: 'pi', stage: 'synthesis', model: 'openai/gpt-5.4-mini' },
+  { id: 'vertex-gemini-4-neon', name: 'Gemini 4 Neon', provider: 'vertex', model: 'gemini-4-neon' },
   { id: 'vertex-gemini-4-carbon', name: 'Gemini 4 Carbon', provider: 'vertex', model: 'gemini-4-carbon' },
   { id: 'vertex-gemini-4-argon', name: 'Gemini 4 Argon', provider: 'vertex', model: 'gemini-4-argon' },
   { id: 'vertex-gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', provider: 'vertex', model: 'gemini-4-hydrogen' },
+  { id: 'vertex-gemini-helium', name: 'Gemini Helium', provider: 'vertex', model: 'gemini-helium' },
   { id: 'vertex-gemini-3.8-flash', name: 'Gemini 3.8 Flash', provider: 'vertex', model: 'gemini-3.8-flash' },
+  { id: 'vertex-gemini-3.7-flash', name: 'Gemini 3.7 Flash', provider: 'vertex', model: 'gemini-3.7-flash' },
+  { id: 'vertex-gemini-3.6-flash', name: 'Gemini 3.6 Flash', provider: 'vertex', model: 'gemini-3.6-flash' },
+  { id: 'vertex-gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'vertex', model: 'gemini-3.5-flash' },
+  { id: 'vertex-gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', provider: 'vertex', model: 'gemini-3.5-flash-lite' },
   { id: 'vertex-gemini-3.1-pro', name: 'Gemini 3.1 Pro Preview', provider: 'vertex', model: 'gemini-3.1-pro-preview' },
-  { id: 'vertex-gemini-3.5-flash', name: 'Gemini 3.5 Flash', provider: 'vertex', model: 'gemini-3.5-flash' }
+  { id: 'vertex-gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite', provider: 'vertex', model: 'gemini-3.1-flash-lite' }
 ];
 
 export const VERTEX_MODEL_IDS = [
+  'gemini-4-neon',
   'gemini-4-carbon',
   'gemini-4-argon',
   'gemini-4-hydrogen',
+  'gemini-helium',
   'gemini-3.8-flash',
+  'gemini-3.7-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash',
+  'gemini-3.5-flash-lite',
   'gemini-3.1-pro-preview',
-  'gemini-3.5-flash'
+  'gemini-3.1-flash-lite'
 ];
 
 export const isVertexModel = model => model?.provider === 'vertex';
