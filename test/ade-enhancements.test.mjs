@@ -933,3 +933,34 @@ test('v0.101: diffInlineLines highlights changed spans in EN/CJK and skips misma
   assert.equal(diffInlineLines('a\n', 'a\nb\n'), null);
   assert.equal(diffInlineLines('x'.repeat(4001), 'y'.repeat(4001)), null);
 });
+
+test('v0.102: gitStageAll, gitUnstageAll and gitDiscard enforce confirm and untracked guards', async t => {
+  const f = setup(t);
+  execFileSync('git', ['init', '-b', 'main'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: f.root });
+  execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: f.root });
+  writeFileSync(join(f.root, 't1.txt'), 'orig1\n');
+  writeFileSync(join(f.root, 't2.txt'), 'orig2\n');
+  execFileSync('git', ['add', '.'], { cwd: f.root });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: f.root });
+
+  writeFileSync(join(f.root, 't1.txt'), 'mod1\n');
+  writeFileSync(join(f.root, 't2.txt'), 'mod2\n');
+  writeFileSync(join(f.root, 'new.txt'), 'untracked\n');
+  const c = f.start({ offline: true });
+  const { thread } = await c.dispatch('init');
+
+  await c.action('gitStageAll', {}, thread.id);
+  let git = await c.dispatch('git', { id: thread.id });
+  assert.equal(git.files.filter(x => x.staged).length, 3);
+
+  await c.action('gitUnstageAll', {}, thread.id);
+  git = await c.dispatch('git', { id: thread.id });
+  assert.equal(git.files.filter(x => x.staged).length, 0);
+
+  await assert.rejects(c.action('gitDiscard', { path: 't1.txt' }, thread.id), { code: 'DISCARD_CONFIRM' });
+  await assert.rejects(c.action('gitDiscard', { path: 'new.txt', confirm: true }, thread.id), { code: 'UNTRACKED_FILE' });
+  await c.action('gitDiscard', { path: 't1.txt', confirm: true }, thread.id);
+  const { readFileSync } = await import('node:fs');
+  assert.equal(readFileSync(join(f.root, 't1.txt'), 'utf8'), 'orig1\n');
+});

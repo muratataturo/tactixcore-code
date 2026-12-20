@@ -441,6 +441,17 @@ export async function changesPanel(ctx, s, draw) {
       h('div', 'bottom-bar', button('差分を引用', 'thread', () => { const excerpt = []; for (let i = 0; i < diff.parts.length; i++) { const part = diff.parts[i]; if (part.kind !== 'same') excerpt.push(part.text.replace(/^/gm, part.kind === 'add' ? '+ ' : '- ')); } return ctx.quote(diff.path + '\n' + excerpt.join('\n'),
       'この差分の影響と、追加すべきテストを検討してください。'); }, 'text-btn', { disabled: thread.archived }),
         h('span', 'push'),
+        gitEntry && !gitEntry.code.includes('?') && gitEntry.unstaged && button('変更を破棄', 'undo', async () => {
+          const yes = await ask({
+            title: '作業ファイルの変更を破棄しますか？',
+            submit: '破棄して戻す',
+            detail: [h('code', '', diff.path), h('p', 'muted', '未コミット・未ステージの変更を元に戻します。この操作は取り消せません。')]
+          });
+          if (!yes) return;
+          await ctx.action('gitDiscard', { path: diff.path, confirm: true });
+          s.gitPath = null;
+          draw();
+        }, 'btn', { disabled }),
         gitEntry && (gitEntry.staged && !gitEntry.unstaged
           ? button('ステージ解除', 'minus', async () => {
             await ctx.action('gitUnstage', { path: diff.path });
@@ -535,6 +546,14 @@ export async function changesPanel(ctx, s, draw) {
           draw();
         }
       }, 'btn compact primary', { disabled: !!thread.running || thread.archived }),
+      git.files.length > 1 && git.files.some(f => f.unstaged) && button('すべてステージ', 'plus', async () => {
+        await ctx.action('gitStageAll');
+        draw(true);
+      }, 'btn compact', { disabled: !!thread.running || thread.archived }),
+      git.files.length > 1 && stagedFiles.length > 0 && button('すべて解除', 'minus', async () => {
+        await ctx.action('gitUnstageAll');
+        draw(true);
+      }, 'btn compact', { disabled: !!thread.running || thread.archived }),
       button('PR 下書きを作成', 'link', async () => {
         const draft = await ctx.query('prDraft');
         const box = h('div', 'dialog-body',

@@ -213,6 +213,53 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
       throw new AdeError('UNSTAGE_FAILED', 'ファイルのステージを解除できませんでした: ' + path);
     }
   }
+  function stageAll() {
+    const repo = status();
+    ensure(repo, 'NEED_GIT', 'Git リポジトリで利用できます。');
+    const paths = [];
+    for (let i = 0; i < repo.files.length; i++) {
+      const f = repo.files[i];
+      if (f.unstaged) paths.push(f.path);
+    }
+    if (!paths.length) return repo;
+    try {
+      git(root, ['add', '--', ...paths]);
+      return status();
+    } catch {
+      throw new AdeError('STAGE_FAILED', 'ファイルを一括ステージできませんでした。');
+    }
+  }
+  function unstageAll() {
+    const repo = status();
+    ensure(repo, 'NEED_GIT', 'Git リポジトリで利用できます。');
+    const paths = [];
+    for (let i = 0; i < repo.files.length; i++) {
+      const f = repo.files[i];
+      if (f.staged) paths.push(f.path);
+    }
+    if (!paths.length) return repo;
+    try {
+      if (repo.head) git(root, ['reset', 'HEAD', '--', ...paths]);
+      else git(root, ['rm', '--cached', '--quiet', '--', ...paths]);
+      return status();
+    } catch {
+      throw new AdeError('UNSTAGE_FAILED', 'ステージを一括解除できませんでした。');
+    }
+  }
+  function discard(path) {
+    ensure(validPath(path), 'BAD_PATH', '有効なパスを指定してください。');
+    try { locate(path, { create: true }); } catch { throw fileError(); }
+    const repo = status();
+    const entry = repo?.files.find(f => f.path === path);
+    ensure(entry, 'NOT_CHANGED', '対象ファイルに変更がありません。', 409);
+    ensure(!entry.code.includes('?'), 'UNTRACKED_FILE', '未追跡ファイルは安全のためここから破棄できません。', 409);
+    try {
+      git(root, ['checkout', '--', path]);
+      return status();
+    } catch {
+      throw new AdeError('DISCARD_FAILED', '変更を破棄できませんでした: ' + path);
+    }
+  }
   function commit(commitMessage, paths, { stagedOnly = false } = {}) {
     const msg = typeof commitMessage === 'string' ? commitMessage.trim() : '';
     ensure(msg && msg.length <= 200 && !/[\r\n\0]/.test(msg) && allowedText(msg),
@@ -243,7 +290,7 @@ export function openWorkspace(directory, { envFile, profile, protectedPaths = []
       throw new AdeError('COMMIT_FAILED', 'コミットを作成できませんでした。Git のユーザー設定（user.name / user.email）と状態を確認してください。');
     }
   }
-  return { root, read, list, browse, draft, apply, status, gitDiff, stage, unstage, commit };
+  return { root, read, list, browse, draft, apply, status, gitDiff, stage, unstage, stageAll, unstageAll, discard, commit };
 }
 
 export function isCheckout(root, path, branch) {
