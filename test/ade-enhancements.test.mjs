@@ -784,3 +784,19 @@ test('v0.79: Batch 5 regressions (local single-pass, CJK URL O(N), studio-view u
     err => err?.name === 'AbortError'
   );
 });
+
+test('v0.87: Batch 6 regressions (RTL bidi plaintext CSS & analysis-cli repeated option)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const styles = readFileSync(new URL('../src/ade/ui/styles.css', import.meta.url), 'utf8');
+  const studio = readFileSync(new URL('../src/ade/ui/studio.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.truncate\s*\{[^}]*unicode-bidi:\s*plaintext/);
+  assert.match(studio, /\.sn-label b\s*\{[^}]*unicode-bidi:\s*plaintext/);
+
+  const { runAnalysisCommand } = await import('../src/analysis-cli.mjs');
+  let errOut = '';
+  const code = await runAnalysisCommand('run', ['soccer-ownteam', '--team-id', 'a', '--team-id', 'b', '--input', 'x.json'], {
+    out: () => {}, err: s => { errOut += s; }, env: {}
+  });
+  assert.equal(code, 2);
+  assert.ok(errOut.length > 0);
+});
