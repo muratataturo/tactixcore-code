@@ -123,3 +123,19 @@ test('host exposes Vertex status without OpenRouter key, supports live vertexSta
   assert.equal(requests.length, 1);
   assert.match(requests[0].url, /gemini-4-carbon:streamGenerateContent/);
 });
+
+test('registerVertexProvider exposes all 6 Vertex AI models in ModelRuntime.getAvailable() for CLI /model', async () => {
+  const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
+  const { InMemoryCredentialStore, InMemoryModelsStore } = await import('@earendil-works/pi-ai');
+  const { registerVertexProvider } = await import('../src/ade/pi.mjs');
+  const { VERTEX_MODEL_IDS } = await import('../src/ade/models.mjs');
+  const mr = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
+    modelsPath: null, refreshOnCreate: false
+  });
+  registerVertexProvider(mr, () => {}, 8192, VERTEX_MODEL_IDS);
+  const avail = (await mr.getAvailable()).map(m => `${m.provider}/${m.id}`);
+  for (const id of VERTEX_MODEL_IDS) {
+    assert.ok(avail.includes(`google-vertex/${id}`), `missing google-vertex/${id} in /model`);
+  }
+});

@@ -8,9 +8,9 @@ import { reportsUsage, runReportsCommand } from './reports.mjs';
 import { inspectPlayground, readinessSchema } from './doctor.mjs';
 
 const help = `Usage
-  tactixcore-code [--resume SESSION_ID] [--key-file PATH] [--model MODEL] [--max-output-tokens N] [--no-session] [--no-parallel]
+  tactixcore-code [--resume SESSION_ID] [--key-file PATH] [--model MODEL] [--vertex-project ID] [--vertex-location LOC] [--max-output-tokens N] [--no-session] [--no-parallel]
   tactixcore-code --version
-  tactixcore-code ade [--workspace DIR] [--playground DIR] [--match FILE] [--studio dev|off] [--offline | --key-file PATH] [--allow-tests] [--no-open] [--port PORT]
+  tactixcore-code ade [--workspace DIR] [--playground DIR] [--match FILE] [--studio dev|off] [--vertex-project ID] [--vertex-location LOC] [--offline | --key-file PATH] [--allow-tests] [--no-open] [--port PORT]
   tactixcore-code ade --demo
   tactixcore-code capabilities
   tactixcore-code configure --key-file PATH
@@ -29,7 +29,7 @@ const help = `Usage
   tactixcore-code web-fetch --url PUBLIC_HTTPS_URL
   ${improveUsage}
 
-Use an external dotenv file or an existing OPENROUTER_API_KEY environment variable.
+Use an external dotenv file, OPENROUTER_API_KEY, or Google Vertex AI ADC (gcloud auth application-default login).
 doctor --playground inspects local skill files without running engines.
 doctor checks local configuration. check-openrouter queries key status only.`;
 const maxEnvBytes = 64 * 1024;
@@ -120,6 +120,7 @@ export async function main(args, {
           'otlp-endpoint': { type: 'string' }, 'analysis-input': { type: 'string' },
           'max-output-tokens': { type: 'string' }, 'no-session': { type: 'boolean' },
           resume: { type: 'string' }, 'no-parallel': { type: 'boolean' },
+          'vertex-project': { type: 'string' }, 'vertex-location': { type: 'string' },
           playground: { type: 'string' }, team: { type: 'string' }, game: { type: 'string' },
           opponent: { type: 'string' }, player: { type: 'string' }
         } : {}),
@@ -204,8 +205,20 @@ export async function main(args, {
     envFile = selectEnvFile(keyFile, env);
     key = readKey(envFile, env);
   } catch {
-    err('OpenRouter key unavailable. Run tactixcore-code configure --key-file PATH.');
-    return 1;
+    if (interactive && keyFile === undefined) {
+      const { detectVertexAuth } = await import('./ade/vertex-auth.mjs');
+      const vertexAuth = detectVertexAuth(env, {
+        projectOverride: values['vertex-project'],
+        locationOverride: values['vertex-location']
+      });
+      if (!vertexAuth.available) {
+        err('OpenRouter key unavailable and Vertex AI ADC not configured. Run tactixcore-code configure --key-file PATH or gcloud auth application-default login.');
+        return 1;
+      }
+    } else {
+      err('OpenRouter key unavailable. Run tactixcore-code configure --key-file PATH.');
+      return 1;
+    }
   }
   if (command === 'configure') {
     try {
@@ -229,7 +242,8 @@ export async function main(args, {
           key, envFile, model: values.model, stage: values.stage, skill: values.skill,
           endpoint: values['otlp-endpoint'] ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
           profile: profileDirectory(env), maxTokens, persist: !values['no-session'],
-          resume: values.resume, parallel: !values['no-parallel']
+          resume: values.resume, parallel: !values['no-parallel'],
+          env, vertexProject: values['vertex-project'], vertexLocation: values['vertex-location']
         });
         return 0;
       } catch {
