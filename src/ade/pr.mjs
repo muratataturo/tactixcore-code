@@ -48,10 +48,14 @@ export function evaluatePrChecks(rawChecks) {
       latestByName.set(name, { name, status, required: raw?.isRequired === true, orderAt });
     }
   }
-  const checks = [...latestByName.values()].map(({ name, status, required }) => ({ name, status, required }));
-  const failed = checks.filter(c => c.status === 'failure' || c.status === 'cancelled').length;
-  const pending = checks.filter(c => c.status === 'pending').length;
-  const passed = checks.filter(c => c.status === 'success').length;
+  const checks = [];
+  let failed = 0, pending = 0, passed = 0;
+  for (const { name, status, required } of latestByName.values()) {
+    checks.push({ name, status, required });
+    if (status === 'failure' || status === 'cancelled') failed++;
+    else if (status === 'pending') pending++;
+    else if (status === 'success') passed++;
+  }
   const state = failed > 0 ? 'failing' : pending > 0 ? 'pending' : passed > 0 ? 'passing' : 'neutral';
   return { state, checks, pending, failed, passed };
 }

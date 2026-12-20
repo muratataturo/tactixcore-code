@@ -30,8 +30,13 @@ function planDetails(ctx, m) {
     button(m.started ? '実行受付済み' : ctx.info().offline ? 'オフライン' : '分析を実行', 'play', run, 'btn primary', { disabled: !ready })));
 }
 
-function changedFilesCard(ctx, ids = []) {
-  const items = ids.map(id => ctx.thread().changes.find(change => change.id === id)).filter(Boolean);
+function changedFilesCard(ctx, ids = [], changesById = null) {
+  if (!ids.length) return null;
+  const items = [];
+  for (let i = 0; i < ids.length; i++) {
+    const ch = changesById ? changesById.get(ids[i]) : ctx.thread().changes.find(change => change.id === ids[i]);
+    if (ch) items.push(ch);
+  }
   if (!items.length) return null;
   const totalAdd = items.reduce((n, c) => n + (c.added ?? 0), 0);
   const totalDel = items.reduce((n, c) => n + (c.removed ?? 0), 0);
@@ -69,7 +74,7 @@ function citeSelection(ctx, m, container) {
   ctx.cite({ messageId: m.id, label: (m.model || '回答') + ' からの引用', text });
 }
 
-function messageView(ctx, m) {
+function messageView(ctx, m, changesById, idx) {
   const t = ctx.thread();
   const follow = h('div', 'micro-actions', tool('コピー', 'copy', () => copy(m.text)),
     tool('ここから分岐', 'fork', () => ctx.fork(m)));
@@ -93,7 +98,13 @@ function messageView(ctx, m) {
       })));
   }
   if (m.role === 'system') {
-    const lastUser = m.stopped ? t.messages.slice(0, t.messages.indexOf(m)).findLast(x => x.role === 'user') : null;
+    let lastUser = null;
+    if (m.stopped) {
+      const start = idx ?? t.messages.indexOf(m);
+      for (let i = start - 1; i >= 0; i--) {
+        if (t.messages[i].role === 'user') { lastUser = t.messages[i]; break; }
+      }
+    }
     return h('div', { 'data-msg-id': m.id },
       m.partialText && h('details', { class: 'partial-reply', open: '' },
         h('summary', '', icon('spark', 13), h('span', '', '中断前に受信した内容（未完了）'),
@@ -102,7 +113,7 @@ function messageView(ctx, m) {
       h('div', 'journal' + (m.failed ? ' failure' : ''),
         icon(m.failed ? 'info' : 'check'), h('span', '', m.text),
         lastUser && button('入力欄に戻す', 'undo', () => ctx.fill(lastUser.text), 'text-btn'),
-        stamps), changedFilesCard(ctx, m.proposals));
+        stamps), changedFilesCard(ctx, m.proposals, changesById));
   }
   const showPitch = m.kind === 'shots' && m.matchHash === t.matchKey && t.match?.shots.some(shot => shot.id === m.focus);
   const refs = m.report;
@@ -120,7 +131,7 @@ function messageView(ctx, m) {
     '検証結果を読み、修正箇所と再検証の手順を整理してください。'), 'text-btn'),
     m.check.kind === 'tests' && button('再実行', 'play', ctx.tests, 'text-btn', { disabled: t.archived || !!t.running }))),
   m.plan && planDetails(ctx, m),
-  changedFilesCard(ctx, m.proposals),
+  changedFilesCard(ctx, m.proposals, changesById),
   refs && h('div', 'result', h('div', 'meta', icon('shield'), '照合済み', h('code', '', refs.run_sha256.slice(0, 12)),
     tool('実行記録のハッシュをコピー', 'copy', () => copy(refs.run_sha256))),
     h('code', 'result-path', refs.directory),
@@ -169,7 +180,8 @@ export function activeRun(r) {
 
 export function timeline(ctx) {
   const t = ctx.thread();
-  const nodes = t.messages.length ? t.messages.map(m => messageView(ctx, m)) : [welcome(ctx)];
+  const changesById = t.changes.length ? new Map(t.changes.map(c => [c.id, c])) : null;
+  const nodes = t.messages.length ? t.messages.map((m, idx) => messageView(ctx, m, changesById, idx)) : [welcome(ctx)];
   if (t.running) nodes.push(activeRun(t.running));
   if (t.archived) nodes.push(button('このスレッドを復元する', 'restore', () => ctx.action('archive')));
   return nodes;
