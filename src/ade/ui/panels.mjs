@@ -56,10 +56,26 @@ export async function filesPanel(ctx, s, draw) {
         draw();
       } else draw(true);
     }
-    const tabBar = s.openFiles.length > 1 && h('div', 'open-file-tabs',
-      s.openFiles.map(p => h('div', { class: 'open-file-tab' + (p === file.path ? ' active' : '') },
+    const tabBar = s.openFiles.length > 1 && (() => {
+      const bar = h('div', 'open-file-tabs',
+        s.openFiles.map(p => h('div', {
+          class: 'open-file-tab' + (p === file.path ? ' active' : ''),
+          'data-path': p,
+          onauxclick: e => {
+            if (e.button === 1) {
+              e.preventDefault();
+              void closeTab(p, e);
+            }
+          }
+        },
         h('button', { type: 'button', class: 'truncate', title: p, onclick: () => p !== file.path && openTab(p) }, base(p)),
         tool('タブを閉じる', 'close', e => closeTab(p, e), 'tool mini-xs'))));
+      requestAnimationFrame(() => {
+        if (!bar.isConnected) return;
+        bar.querySelector('.open-file-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+      return bar;
+    })();
     async function submit() {
       if (!canChange) return;
       const input = { path: file.path, sha: file.sha, text: s.draft };

@@ -163,9 +163,11 @@ function supportedReviewUrl(value) {
 function matchingReviewBundle(root, parent, team, video, requested) {
   if (!existsSync(parent)) throw new Error('No audited own-team match review is available for this video');
   if (inside(root, parent, 'dir') !== parent) throw new Error('Unsafe report directory');
-  const bundles = requested === undefined
-    ? readdirSync(parent, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => join(parent, entry.name))
-    : [inside(parent, resolve(root, label(requested, 4096)), 'dir')];
+  const bundles = [];
+  if (requested === undefined) {
+    const entries = readdirSync(parent, { withFileTypes: true });
+    for (let i = 0; i < entries.length; i++) if (entries[i].isDirectory()) bundles.push(join(parent, entries[i].name));
+  } else bundles.push(inside(parent, resolve(root, label(requested, 4096)), 'dir'));
   const matches = [];
   for (const bundle of bundles) {
     const manifest = join(bundle, 'report_data.json');
@@ -262,11 +264,19 @@ function playerClips(data, inputRoots, scope) {
   return {
     comments, sha256,
     indices: selected.map(annotationId => {
-      const matches = human.map((row, index) => String(row.id) === annotationId ? index : -1).filter(index => index >= 0);
-      if (matches.length !== 1 || !Number.isFinite(Number(human[matches[0]].time))) {
+      let matchIdx = -1;
+      let matchCount = 0;
+      for (let i = 0; i < human.length; i++) {
+        if (String(human[i].id) === annotationId) {
+          matchIdx = i;
+          matchCount++;
+          if (matchCount > 1) break;
+        }
+      }
+      if (matchCount !== 1 || !Number.isFinite(Number(human[matchIdx].time))) {
         throw new Error('Reviewed annotation has no unique timestamped source');
       }
-      return matches[0] + 1;
+      return matchIdx + 1;
     })
   };
 }
@@ -301,9 +311,11 @@ function planOpponentScouting(options) {
   if (keys.size !== sources.length) throw new Error('Each --video must identify a different match');
   const reportParent = inside(root, 'temp/artifacts/runs/' + name, 'dir');
   if (reportParent !== join(root, 'temp', 'artifacts', 'runs', name)) throw new Error('Unsafe report directory');
-  const bundles = options.reviewBundle === undefined
-    ? readdirSync(reportParent, { withFileTypes: true }).filter(item => item.isDirectory()).map(item => join(reportParent, item.name))
-    : [inside(reportParent, resolve(root, label(options.reviewBundle, 4096)), 'dir')];
+  const bundles = [];
+  if (options.reviewBundle === undefined) {
+    const entries = readdirSync(reportParent, { withFileTypes: true });
+    for (let i = 0; i < entries.length; i++) if (entries[i].isDirectory()) bundles.push(join(reportParent, entries[i].name));
+  } else bundles.push(inside(reportParent, resolve(root, label(options.reviewBundle, 4096)), 'dir'));
   const matches = [];
   for (const bundle of bundles) {
     if (!existsSync(join(bundle, 'scouting_bundle.json'))) continue;

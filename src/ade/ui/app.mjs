@@ -747,6 +747,8 @@ function palette() {
     ['シュートマップ', 'pitch', () => panel.open('pitch'), 'pitch shot xg', 0],
     ['サンプル試合', 'ball', sample, 'sample demo match', 0],
     ['アーカイブを検索', 'archive', () => { archive = true; renderThreads(); }, 'archive search', 0],
+    [thread().archived ? '現在のスレッドを復元' : '現在のスレッドをアーカイブ', thread().archived ? 'restore' : 'archive',
+      () => action('archive'), 'archive restore delete close session thread アーカイブ 復元', 0],
     ['テストを実行', 'play', tests, 'test node run', 0],
     ['実行ログ', 'terminal', logDialog, 'log run history', 0],
     ['スレッドを比較', 'split', compare, 'compare split thread', 0],
@@ -1025,8 +1027,8 @@ function usageDialog() {
       return h('tr', '',
         h('td', 'num', r.turn),
         h('td', 'truncate', r.model.replace('openai/', '')),
-        h('td', 'num', r.input.toLocaleString()),
-        h('td', 'num', r.output.toLocaleString()),
+        h('td', 'num', r.input.toLocaleString('ja-JP')),
+        h('td', 'num', r.output.toLocaleString('ja-JP')),
         h('td', 'num', tps),
         h('td', 'num status-cost', '$' + r.usd.toFixed(4)));
     }))));
@@ -1068,7 +1070,7 @@ function renderStatus() {
         disabled: !!t.running || t.archived })] : []),
     h('span', 'push'),
     ...(tps > 0 ? [h('span', 'num', tps.toLocaleString('ja-JP') + ' tok/s')] : []),
-    ...(usageCount ? [button((totalInput + totalOutput).toLocaleString()
+    ...(usageCount ? [button((totalInput + totalOutput).toLocaleString('ja-JP')
       + (inputMissing || outputMissing ? '+ tokens' : ' tokens'), null, usageDialog, 'footer-item num'),
       h('span', 'num status-cost', costMissing ? '費用未確定' : totalUsd > 0 && totalUsd < 0.0001
         ? '<$0.0001' : '$' + totalUsd.toFixed(4))] : []),

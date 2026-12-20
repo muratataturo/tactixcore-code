@@ -151,7 +151,7 @@ function messageView(ctx, m, changesById, idx) {
   m.kind === 'git' && button('差分を開く', 'diff', () => ctx.open('changes'), 'btn compact'),
   m.kind === 'files' && button('ファイルを開く', 'folder', () => ctx.open('files'), 'btn compact'),
   follow, m.usage && h('span', 'tokens', m.usage.model && m.usage.model.replace('openai/', '') + ' ・ ',
-    ((m.usage.input ?? 0) + (m.usage.output ?? 0)).toLocaleString() + ' tokens')));
+    ((m.usage.input ?? 0) + (m.usage.output ?? 0)).toLocaleString('ja-JP') + ' tokens')));
   return article;
 }
 
