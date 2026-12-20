@@ -4,6 +4,15 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.119.0
+
+- **Strategy Navigator `dev` 選択試合から 1 クリック確認付きで自チーム動画分析（Vertex AI）を開始**:
+  - `src/ade/studio.mjs` にメモリ限定の不透明ターゲット管理（`consumeWithTargets` / `targetKeyFor` / `describeTarget` / `downloadTarget`）を追加し、既存の `StudioDataManager.ensureVideoFile()` 経由で `dev` 動画を `~/.config/tactixcore-code/studio-cache` へ SHA-256 検証付きダウンロード（再利用・進捗通知対応）。Pi やスレッド保存データには生 Studio ID・URL・`asset_id` を一切渡しません。
+  - `src/ade/analysis.mjs` が `studio-cache` 内の検証済みローカル動画ファイルを受け入れ可能に拡張。
+  - `src/ade/host.mjs` に `studioVideoPlan` と `STUDIO_VIDEO_REVIEW_RE` による承認カード生成を追加し、`studio-detail.mjs` の **「動画から自チーム分析」** ボタン、および `dev` 連携スレッド内での「自チーム分析…動画からお願いします。」入力の両方から 1 クリック確認カードを生成して実行可能にしました。
+  - `src/analysis.mjs` が `TACTIXCORE_VERTEX_PYTHON` および `<profile>/vertex-venv/bin/python` を優先検出するように改善（システム Python を汚さない専用 venv 対応）。
+  - 併せて `src/ade/analysis.mjs` が動画レビュー計画でも `spec.game` を保持するように修正（実行時 `STALE_PLAN` 防止）、`src/reports.mjs` の `checkRecord()` に `runner === 'vertex'` の検証を追加（レポート検証時の `INVALID_REPORT` 防止）。
+
 ## 0.118.1
 
 - **Studio 動画ストリーミングのエラー理由を分かりやすく表示**:

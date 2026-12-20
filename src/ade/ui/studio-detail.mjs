@@ -239,6 +239,17 @@ export function detailView(ctx, s, nav, back, refresh) {
       if (fresh()) refresh();
     }
   }
+  async function startVideoReview(row) {
+    const targetVideo = row.videos?.find(v => v.playback);
+    if (!targetVideo || !fresh()) return;
+    const library = { ...nav, selection: [...nav.selection], data: { ...data, ticket: null },
+      detail: { ...detail }, retry: null };
+    try {
+      await ctx.startStudioVideo({ team: team.key, game: row.game.key, video: targetVideo.playback }, library);
+    } catch (error) {
+      notify(error.display ?? '動画分析計画を作成できませんでした。', true);
+    }
+  }
   async function plan(row) {
     const yes = !Object.keys(s.plan).length || await ask({ title: '分析条件を入れ替えますか？',
       submit: '入れ替える', detail: '入力中の条件を消去して、選んだ試合の ID を設定します。' });
@@ -268,11 +279,15 @@ export function detailView(ctx, s, nav, back, refresh) {
       area.replaceChildren(sections[section](row, detail, (...args) => reviewVideo(ctx, team, row.game, ...args)));
     }
     show(detail.section || '注釈');
+    const canQuickReview = row.game.kind !== 'enemy' && row.game.kind !== 'individual'
+      && Boolean(row.videos?.some(v => v.playback)) && Boolean(ctx.info().vertex?.available) && !ctx.info().offline;
     body.replaceChildren(h('h3', 'sn-name', row.game.name),
       h('small', 'sn-identity', row.game.id + ' ・ 映像 ' + row.game.videos + ' 本'),
       ...(row.missing.length ? [h('p', 'callout', '一部の項目を取得できませんでした。上部の再読み込みから再試行できます。')] : []),
-      phaseBars(row), tabs, area, h('div', 'actions', button('分析条件に反映', 'chart', () => plan(row), 'btn compact'),
-        h('small', '', 'チームと試合の ID を設定します。')));
+      phaseBars(row), tabs, area, h('div', 'actions',
+        canQuickReview && button('動画から自チーム分析', 'play', () => startVideoReview(row), 'btn primary compact'),
+        button('分析条件に反映', 'chart', () => plan(row), 'btn compact'),
+        h('small', '', canQuickReview ? '承認カードを作成し、確認後に動画取得と Vertex AI 分析を開始します。' : 'チームと試合の ID を設定します。')));
   }
   choose(detail.index ?? 0);
   return h('div', '',

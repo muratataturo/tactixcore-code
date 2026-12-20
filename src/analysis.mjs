@@ -407,7 +407,11 @@ function planVertexReview(skill, options) {
   const location = label(options.vertexLocation ?? options.env?.GOOGLE_CLOUD_LOCATION ?? detectedVertex?.location ?? 'global', 60);
   const engine = fileURLToPath(new URL('../runtime/vertex-review/', import.meta.url));
   const entrypoint = inside(engine, 'scripts/vertex_review.py', 'file');
+  const envPython = options.env?.TACTIXCORE_VERTEX_PYTHON;
+  const profileVenvPython = options.env ? join(profileDirectory(options.env), 'vertex-venv', 'bin', 'python') : null;
   const pythonCandidates = [
+    ...(envPython ? [envPython] : []),
+    ...(profileVenvPython ? [profileVenvPython] : []),
     join(root, 'dataset_collector/ownteam_analysis_adk/.venv/bin/python'),
     join(root, 'dataset_collector/opponent_analysis_adk/.venv/bin/python'),
     'python3'

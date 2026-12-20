@@ -7,12 +7,17 @@ import { inspectPlayground } from '../doctor.mjs';
 import { ensure, line, AdeError } from './errors.mjs';
 import { allowedText } from './workspace.mjs';
 
-function local(root, input) {
-  const path = realpathSync(resolve(root, line(input, 4096)));
-  const rel = relative(root, path);
-  ensure(rel && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel), 'OUTSIDE_PROJECT',
-    '分析用の作業領域に含まれるファイルを指定してください。');
-  return path;
+function local(roots, input) {
+  const list = Array.isArray(roots) ? roots : [roots];
+  const raw = line(input, 4096);
+  const resolved = isAbsolute(raw) ? realpathSync(raw) : realpathSync(resolve(list[0], raw));
+  for (let i = 0; i < list.length; i++) {
+    let base;
+    try { base = realpathSync(list[i]); } catch { continue; }
+    const rel = relative(base, resolved);
+    if (rel && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)) return resolved;
+  }
+  ensure(false, 'OUTSIDE_PROJECT', '分析用の作業領域に含まれるファイルを指定してください。');
 }
 
 const manifests = ['soccer-ownteam', 'soccer-opponent', 'soccer-player'];
@@ -31,6 +36,7 @@ function inputs(form) {
     spec.game = line(game, 80);
     spec.input = line(input, 1024);
   } else {
+    if (game) spec.game = line(game, 80);
     ensure(Array.isArray(videos) && videos.length && videos.length <= (skill === reviews[0] ? 1 : 3),
       'VIDEO_COUNT', '対象映像の数を確認してください。');
     spec.videos = videos.map(video => line(video, 2048));
@@ -49,12 +55,13 @@ function inputs(form) {
   return spec;
 }
 
-export function analysisService(root, env, { keyAvailable, offline = false, start, vertexProject, vertexLocation } = {}) {
+export function analysisService(root, env, { keyAvailable, offline = false, start, vertexProject, vertexLocation, studioCacheDir } = {}) {
+  const allowedInputRoots = studioCacheDir ? [root, studioCacheDir] : [root];
   function review(form) {
     const spec = inputs(form);
     try {
       const videos = spec.videos?.map(url => {
-        if (!/^https:\/\//i.test(url)) return local(root, url);
+        if (!/^https:\/\//i.test(url)) return local(allowedInputRoots, url);
         const source = new URL(url);
         ensure(!source.username && !source.password, 'MEDIA_URL');
         return url;
@@ -63,7 +70,7 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
       // planner chooses the engine and constructs its argument array.
       const isVertex = spec.runner === 'vertex';
       const plan = planAnalysis(spec.skill === reviews[0] ? 'soccer-ownteam' : spec.skill, {
-        playground: root, env, team: spec.team, game: spec.game, opponent: spec.opponent, player: spec.player,
+        playground: root, env, studioCacheDir, team: spec.team, game: spec.game, opponent: spec.opponent, player: spec.player,
         input: spec.input && local(root, spec.input), video: videos?.[0], videos,
         reviewBundle: !isVertex && spec.bundle ? local(root, spec.bundle) : undefined,
         ...(isVertex ? {
