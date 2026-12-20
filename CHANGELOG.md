@@ -4,6 +4,12 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.118.1
+
+- **Studio 動画ストリーミングのエラー理由を分かりやすく表示**:
+  - `src/ade/studio-media.mjs` が `503 monthly_cost_quote_expired` / `429 monthly_cost_limit` / `409 monthly_batch_ledger_changed` / `409 monthly_execution_not_funded` / `429 monthly_state_capacity` や `401`・`403`・`429`・`503` を汎用 `STUDIO_MEDIA`（502）へ潰さず、静的な日本語メッセージ付き `AdeError` へ変換するようにしました（エラー本文の読み込みは 4 KiB 上限で、超過時は `chunks.length = 0` で破棄し、上流の任意文字列はそのまま返しません）。
+  - `src/ade/studio.mjs` の `stop` 応答と `src/ade/ui/studio-detail.mjs` の `player.onerror` を連携させ、`<video>` 再生失敗時でも実際の理由をステータス欄へ表示できるようにしました。
+
 ## 0.118.0
 
 - **動画ファイル（MP4 / MOV / WebM）アップロード UI & Studio 引き継ぎ改善**:

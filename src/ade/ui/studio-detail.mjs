@@ -15,7 +15,7 @@ function reviewVideo(ctx, team, game, video, events, chosen) {
   const player = h('video', { controls: '', playsinline: '', preload: 'metadata', controlslist: 'nodownload',
     'aria-label': '試合映像', hidden: true });
   const note = h('p', { class: 'muted', role: 'status' }, '映像を選択してください。');
-  const stop = handle => ctx.query('studio', { action: 'stop', handle }).catch(() => {});
+  const stop = handle => ctx.query('studio', { action: 'stop', handle }).catch(() => null);
   let link, grant, current = chosen, generation = 0;
   function release() {
     generation++;
@@ -58,8 +58,19 @@ function reviewVideo(ctx, team, game, video, events, chosen) {
     };
     player.onerror = () => {
       if (run !== generation) return;
+      const failedGrant = grant;
+      grant = undefined;
       release();
+      const expected = generation;
       note.textContent = '映像を再生できません。接続やファイル形式を確認して読み込み直してください。';
+      if (failedGrant) {
+        stop(failedGrant).then(res => {
+          const message = res?.error?.message;
+          if (typeof message === 'string' && message && expected === generation && player.isConnected && $('dialog').open) {
+            note.textContent = message;
+          }
+        });
+      }
     };
     player.src = src;
   }

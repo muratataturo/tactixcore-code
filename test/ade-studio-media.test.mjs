@@ -148,3 +148,53 @@ test('the loopback media route requires its own cookie and exposes only the requ
   assert(cookie.endsWith('Max-Age=0'));
   assert.equal((await request()).status, 410);
 });
+
+test('known backend media error codes are mapped without leaking raw upstream text and returned by stop', async t => {
+  let reply = () => new Response('ok');
+  const c = await host(t, { respond(name, args, res) {
+    if (name === 'range') return reply(res);
+  } });
+  const cases = [
+    [503, { error: 'monthly_cost_quote_expired', secret: 'LEAK_TOKEN' }, 'STUDIO_MEDIA_EXPIRED', 'monthly_cost_quote_expired'],
+    [429, { error: 'monthly_cost_limit' }, 'STUDIO_MEDIA_LIMIT', 'monthly_cost_limit'],
+    [409, { error: 'monthly_batch_ledger_changed' }, 'STUDIO_MEDIA_CONFIG', '一致していません'],
+    [409, { error: 'monthly_execution_not_funded' }, 'STUDIO_MEDIA_CONFIG', '実行予算確認'],
+    [429, { error: 'monthly_state_capacity' }, 'STUDIO_MEDIA_LIMIT', '容量上限'],
+    [401, { error: 'unknown_secret_detail' }, 'STUDIO_LOGIN', 'ログインし直して'],
+    [403, { error: 'unknown_secret_detail' }, 'STUDIO_DENIED', 'アクセス権'],
+    [503, { error: 'raw_upstream_secret' }, 'STUDIO_UNAVAILABLE', '一時的に利用できません']
+  ];
+  for (const [status, body, code, snippet] of cases) {
+    const { handle } = await c.query('play', c.params);
+    reply = () => new Response(JSON.stringify(body), {
+      status, headers: { 'Content-Type': 'application/json' }
+    });
+    await assert.rejects(c.read(handle), error => {
+      assert.equal(error.code, code);
+      assert.equal(error.status, status);
+      assert(error.message.includes(snippet));
+      assert(!error.message.includes('LEAK_TOKEN'));
+      assert(!error.message.includes('raw_upstream_secret'));
+      assert(!error.message.includes('unknown_secret_detail'));
+      return true;
+    });
+    const stopped = await c.query('stop', { handle });
+    assert.equal(stopped.error?.code, code);
+    assert(stopped.error?.message.includes(snippet));
+  }
+  const { handle: oversizedHandle } = await c.query('play', c.params);
+  reply = () => new Response(JSON.stringify({ error: 'monthly_cost_quote_expired', pad: 'x'.repeat(5000) }), {
+    status: 503, headers: { 'Content-Type': 'application/json' }
+  });
+  await assert.rejects(c.read(oversizedHandle), { code: 'STUDIO_UNAVAILABLE', status: 503 });
+  assert.equal((await c.query('stop', { handle: oversizedHandle })).error?.code, 'STUDIO_UNAVAILABLE');
+
+  const { handle: recoveredHandle } = await c.query('play', c.params);
+  reply = () => new Response(JSON.stringify({ error: 'monthly_cost_quote_expired' }), {
+    status: 503, headers: { 'Content-Type': 'application/json' }
+  });
+  await assert.rejects(c.read(recoveredHandle), { code: 'STUDIO_MEDIA_EXPIRED' });
+  reply = res => res;
+  assert.equal((await c.read(recoveredHandle, 'bytes=0-3')).bytes.toString(), '0123');
+  assert.deepEqual(await c.query('stop', { handle: recoveredHandle }), {});
+});

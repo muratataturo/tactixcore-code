@@ -115,7 +115,10 @@ export function studioService(profile, { enabled, transport, opener }) {
     if (action === 'status') return state;
     if (action === 'login') return signIn(input.confirm);
     if (action === 'cancel') { login?.abort(); return { cancelled: true }; }
-    if (action === 'stop') { media.stop(input.handle); return {}; }
+    if (action === 'stop') {
+      const error = media.stop(input.handle);
+      return error ? { error } : {};
+    }
     if (!state.connected) throw authError();
     ensure(!login && active < 4, 'STUDIO_BUSY', 'dev の処理が進行中です。少し待って再試行してください。', 429);
     const identity = session;
