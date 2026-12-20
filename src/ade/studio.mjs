@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { StudioOAuthClient, StudioMCPClient, studioProfile } from '../studio-mcp.mjs';
+import { StudioOAuthClient, StudioMCPClient, StudioDataManager, studioProfile } from '../studio-mcp.mjs';
 import { digest } from '../analysis-plan.mjs';
 import { AdeError, ensure } from './errors.mjs';
 import { teamList, gameList, verifyTarget, videoView, eventView, resultView, tally, studioBrief } from './studio-view.mjs';
@@ -19,18 +19,23 @@ const fields = {
 // or path. Every selectable key comes from the current dev identity's catalog.
 export function studioService(profile, { enabled, transport, opener }) {
   const lifetime = new AbortController();
+  const downloads = new Set();
   function fetchDev(url, options) {
     const target = new URL(url);
+    const isDownload = options.method === 'GET' && downloads.has(target.pathname);
     ensure(target.origin === origin && !target.username && !target.password && !target.search && !target.hash
       && ((options.method === 'POST' && ['/auth/requests', '/auth/token', '/mcp/studio/'].includes(target.pathname))
-        || (options.method === 'GET' && media.permits(target.pathname))));
-    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(40000), ...(options.signal ? [options.signal] : [])]);
+        || (options.method === 'GET' && (media.permits(target.pathname) || isDownload))));
+    const base = isDownload && options.signal ? [lifetime.signal, options.signal]
+      : [lifetime.signal, AbortSignal.timeout(40000), ...(options.signal ? [options.signal] : [])];
+    const signal = AbortSignal.any(base);
     return (transport ?? globalThis.fetch)(url, { ...options, signal, redirect: 'error' });
   }
   const oauth = enabled && new StudioOAuthClient(profile, { fetchImpl: fetchDev });
   const api = enabled && new StudioMCPClient(oauth);
   const media = studioMedia((path, options) => oauth.authorizedFetch(origin, path, options), () => status().connected);
   const briefs = new Map();
+  const videoTargets = new Map();
   let session = '', teams = new Map(), login, active = 0, generation = 0;
 
   function reset(identity) {
@@ -38,8 +43,20 @@ export function studioService(profile, { enabled, transport, opener }) {
     session = identity;
     teams = new Map();
     briefs.clear();
+    videoTargets.clear();
+    downloads.clear();
     media.clear();
     api?.initializedOrigins?.clear();
+  }
+  function rememberTarget(identity, team, game, source, video) {
+    const targetKey = digest(JSON.stringify([identity, team.key, game.key, source.id, source.asset]));
+    videoTargets.delete(targetKey);
+    if (videoTargets.size >= 64) videoTargets.delete(videoTargets.keys().next().value);
+    videoTargets.set(targetKey, {
+      targetKey, identity, team, game, source,
+      video: { name: video.name, seconds: video.seconds, bytes: video.bytes }
+    });
+    return targetKey;
   }
   function status() {
     if (!enabled) return { enabled: false };
@@ -182,13 +199,25 @@ export function studioService(profile, { enabled, transport, opener }) {
       if (teams.get(team.key) !== entry || entry.games !== games) throw changed();
       const summary = studioBrief(rows);
       for (const game of selection) entry.sources.set(game.key, sources.get(game.key) ?? new Map());
+      const targetKeys = [];
+      for (const row of rows) {
+        const gameSources = sources.get(row.game.key);
+        if (!gameSources || !row.videos) continue;
+        for (const v of row.videos) {
+          if (!v.playback) continue;
+          const src = gameSources.get(v.playback);
+          if (!src) continue;
+          targetKeys.push(rememberTarget(identity, team, row.game, src, v));
+          break;
+        }
+      }
       const ticket = randomUUID(), at = Date.now();
       const brief = { summary, at, sha: digest(summary), team: team.name, games: rows.map(r => r.game.name) };
       for (const [k, saved] of briefs) {
         if (at - saved.brief.at > 15 * 60000) briefs.delete(k);
       }
       if (briefs.size >= 32) briefs.delete(briefs.keys().next().value);
-      briefs.set(ticket, { brief, entry, games });
+      briefs.set(ticket, { brief, entry, games, targetKeys });
       return { rows, summary, ticket, at };
     } catch (error) {
       if (error instanceof AdeError) throw error;
@@ -199,12 +228,56 @@ export function studioService(profile, { enabled, transport, opener }) {
     } finally { active--; }
   }
 
-  function consume(ticket) {
+  function consumeEntry(ticket) {
     const saved = briefs.get(ticket);
     if (!status().connected || !saved || Date.now() - saved.brief.at > 15 * 60000 ||
       teams.get(saved.entry.team.key) !== saved.entry || saved.games !== saved.entry.games) throw changed();
     briefs.delete(ticket);
-    return saved.brief;
+    return saved;
   }
-  return { query, status, consume, range: media.range, close() { lifetime.abort(); reset(''); } };
+  function consume(ticket) { return consumeEntry(ticket).brief; }
+  function consumeWithTargets(ticket) {
+    const saved = consumeEntry(ticket);
+    return { brief: saved.brief, targetKeys: saved.targetKeys ?? [] };
+  }
+  function targetKeyFor(teamKey, gameKey, videoKey) {
+    if (!status().connected) throw authError();
+    const entry = teams.get(teamKey);
+    const game = entry?.games.get(gameKey);
+    const source = entry?.sources.get(gameKey)?.get(videoKey);
+    if (!entry || !game || !source) throw changed();
+    return rememberTarget(session, entry.team, game, source, { name: source.asset, seconds: null, bytes: source.size });
+  }
+  function describeTarget(key) {
+    if (!status().connected) throw authError();
+    const item = videoTargets.get(key);
+    if (!item || item.identity !== session) throw changed();
+    return {
+      teamId: item.team.id, teamName: item.team.name,
+      gameId: item.game.id, gameName: item.game.name, gameKind: item.game.kind,
+      videoName: item.video.name, videoBytes: item.video.bytes, videoSeconds: item.video.seconds
+    };
+  }
+  async function downloadTarget(key, { signal, onProgress } = {}) {
+    if (!status().connected) throw authError();
+    const item = videoTargets.get(key);
+    if (!item || item.identity !== session) throw changed();
+    const manager = new StudioDataManager(profile, { oauth, mcp: api });
+    downloads.add(item.source.path);
+    try {
+      const result = await manager.ensureVideoFile({
+        environment, origin,
+        team_id: item.team.id, game_id: item.game.workspace, workspace_id: item.game.workspace,
+        account_id: item.team.account, video_id: item.source.id, asset_id: item.source.asset,
+        signal, onProgress
+      });
+      ensure(result?.path && result.sha256 === item.source.hash && result.size_bytes === item.source.size,
+        'STUDIO_MEDIA', '取得した動画ファイルを照合できませんでした。', 502);
+      return { path: result.path, sha256: result.sha256, size_bytes: result.size_bytes, source: result.source };
+    } finally {
+      downloads.delete(item.source.path);
+    }
+  }
+  return { query, status, consume, consumeWithTargets, targetKeyFor, describeTarget, downloadTarget,
+    range: media.range, close() { lifetime.abort(); reset(''); } };
 }

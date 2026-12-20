@@ -116,7 +116,8 @@ export function createHost(options) {
   const testsEnabled = !offline && options.allowTests === true;
   const analysis = analysisService(field, env, {
     keyAvailable: !!key && !offline, offline, start: analysisStart,
-    vertexProject: options.vertexProject, vertexLocation: options.vertexLocation
+    vertexProject: options.vertexProject, vertexLocation: options.vertexLocation,
+    studioCacheDir: join(profile, 'studio-cache')
   });
   const match = matchPath ? matchForFile(main.read(matchPath)) : demo ? matchData(example) : null;
   const inside = (base, path) => {
@@ -147,6 +148,51 @@ export function createHost(options) {
   const store = openStore(profile, main.root, field);
   const jobs = new Map();
   const queues = new Map();
+  const studioThreadTargets = new Map();
+  const STUDIO_VIDEO_REVIEW_RE = /(?:自チーム分析|own-team-match-review|(?:動画|映像).*(?:分析|レポート|review|report)|(?:分析|レポート).*(?:動画|映像))/i;
+
+  function buildStudioVideoPlan(targetKey, { model = 'gemini-4-neon', thinkingLevel = 'low' } = {}) {
+    ensure(!offline, 'OFFLINE', 'オフラインでは動画分析を起動できません。', 403);
+    const auth = getVertexAuth();
+    ensure(auth.available, 'NO_VERTEX_AUTH', auth.reason || 'Vertex AI の認証を設定してください（gcloud auth application-default login）。');
+    const info = studio.describeTarget(targetKey);
+    const skill = 'own-team-match-review';
+    const spec = {
+      skill,
+      team: info.teamId,
+      game: info.gameId,
+      videos: [info.videoName],
+      runner: 'vertex',
+      allowVertexMedia: true,
+      model,
+      thinkingLevel,
+      teamName: info.teamName
+    };
+    const planSha = digest(JSON.stringify({
+      schema: 'studio-video-review/v1',
+      skill,
+      team_id: info.teamId,
+      game_id: info.gameId,
+      video_name: info.videoName,
+      video_bytes: info.videoBytes,
+      target_key: targetKey,
+      runner: 'vertex',
+      model,
+      thinkingLevel,
+      code_version: pkg.version
+    }));
+    return {
+      studioTarget: targetKey,
+      spec,
+      fields: {
+        team_id: info.teamId,
+        game_ids: [info.gameId],
+        coverage: `vertex-${model}-${thinkingLevel}`,
+        code_version: pkg.version,
+        plan_sha256: planSha
+      }
+    };
+  }
   const signal = new EventEmitter();
   signal.setMaxListeners(40);
   let cursor = 0;
@@ -463,6 +509,40 @@ export function createHost(options) {
     const user = message('user', text, { model: isLocal ? 'local' : provider.id, mode, skill: input.skill, studioSha,
       attachments: attachments.map(({ path, sha }) => ({ path, sha })) });
     t.messages.push(user);
+    if (!isCommand && t.studio && STUDIO_VIDEO_REVIEW_RE.test(text)) {
+      const activeVertex = vertexAuth ?? getVertexAuth();
+      const boundKeys = studioThreadTargets.get(t.id);
+      if (boundKeys?.length && !offline && activeVertex.available) {
+        let plan;
+        try {
+          plan = buildStudioVideoPlan(boundKeys[0]);
+        } catch (error) {
+          t.messages.push(message('assistant', error instanceof AdeError ? error.message
+            : '選択中の試合情報を再取得してください。チームパネル（/dev）から「動画から自チーム分析」を実行できます。', { via: 'local' }));
+          save(t);
+          return {};
+        }
+        t.messages.push(message('assistant',
+          '選択中の試合の動画から自チーム分析（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
+          { plan, via: 'local', model: 'dev 動画分析' }));
+        save(t);
+        return {};
+      }
+      if (!offline && !activeVertex.available) {
+        t.messages.push(message('assistant',
+          'Vertex AI の認証が見つかりません。`gcloud auth application-default login` で認証してから再試行してください。',
+          { via: 'local' }));
+        save(t);
+        return {};
+      }
+      if (!boundKeys?.length) {
+        t.messages.push(message('assistant',
+          'このスレッドには現在 `dev` の動画取得セッションが紐づいていません（再起動・ログアウト後や映像未登録の試合）。チームパネル（/dev）で試合を選び直し、**「動画から自チーム分析」** を押してください。',
+          { via: 'local' }));
+        save(t);
+        return {};
+      }
+    }
     return running(t, isLocal ? 'ローカル処理' : provider.name, async context => {
       if (isLocal) return { ...localReply(text, { match: t.match, workspace: work, analysis, ...context }), via: 'local', parent: user.id };
       const { runPiTurn } = await import('./pi.mjs');
@@ -577,14 +657,31 @@ export function createHost(options) {
     if (op === 'studio') return studio.query(input);
     if (op === 'studioStart') {
       ensure(input.confirm === true, 'STUDIO_CONFIRM', '端末に保存する集計を確認してください。');
-      const brief = studio.consume(input.ticket);
+      const { brief, targetKeys } = studio.consumeWithTargets(input.ticket);
       const next = newThread('dev ・ ' + brief.games.length + '試合の分析');
       next.studio = brief;
       const defaultModel = defaultAiModelId({ openRouterAvailable: !!key && !offline, vertex: publicVertexStatus(getVertexAuth()) });
       if (defaultModel !== 'local') next.model = defaultModel;
       next.messages.push(message('assistant', brief.summary, { via: 'local', kind: 'studio', model: 'dev 集計' }));
+      const saved = save(next);
+      if (targetKeys.length) studioThreadTargets.set(saved.id, targetKeys);
       // Do not inherit --match data, demo shots, file permissions or Pi history.
-      return { id: save(next).id };
+      return { id: saved.id };
+    }
+    if (op === 'studioVideoPlan') {
+      ensure(input.confirm === true, 'STUDIO_CONFIRM', '動画分析計画の作成を確認してください。');
+      const targetKey = studio.targetKeyFor(input.team, input.game, input.video);
+      const info = studio.describeTarget(targetKey);
+      const plan = buildStudioVideoPlan(targetKey);
+      const next = newThread('dev ・ ' + info.gameName.slice(0, 28) + '（自チーム分析）');
+      const defaultModel = defaultAiModelId({ openRouterAvailable: !!key && !offline, vertex: publicVertexStatus(getVertexAuth()) });
+      if (defaultModel !== 'local') next.model = defaultModel;
+      next.messages.push(message('assistant',
+        '選択中の試合の動画から自チーム分析（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
+        { plan, via: 'local', model: 'dev 動画分析' }));
+      const saved = save(next);
+      studioThreadTargets.set(saved.id, [targetKey]);
+      return { id: saved.id };
     }
     if (op === 'vertexStatus') {
       const vertex = publicVertexStatus(getVertexAuth());
@@ -836,8 +933,34 @@ export function createHost(options) {
       ensure(m.plan && !m.started && m.plan.fields.plan_sha256 === input.sha, 'INVALID_PLAN', '実行する計画を再確認してください。', 409);
       m.started = true;
       return running(t, skillNames[m.plan.spec.skill], async ({ signal, progress }) => {
-        progress('実行計画を再照合');
-        const report = await analysis.execute(m.plan, signal);
+        let executablePlan = m.plan;
+        if (m.plan.studioTarget) {
+          let lastPct = -5;
+          progress('dev から動画をキャッシュへ取得');
+          const fetched = await studio.downloadTarget(m.plan.studioTarget, {
+            signal,
+            onProgress: ev => {
+              if (ev?.phase === 'video_cache') {
+                progress('動画キャッシュ再利用');
+              } else if (ev?.phase === 'download' && ev.total > 0) {
+                const pct = Math.min(100, Math.round((ev.completed / ev.total) * 100));
+                if (pct >= lastPct + 5 || pct === 100) {
+                  lastPct = pct;
+                  progress('動画を取得中', pct + '%');
+                }
+              }
+            }
+          });
+          progress('実行計画を照合');
+          executablePlan = analysis.plan({
+            ...m.plan.spec,
+            videos: [fetched.path],
+            allowVertexMedia: true
+          });
+        } else {
+          progress('実行計画を再照合');
+        }
+        const report = await analysis.execute(executablePlan, signal);
         progress('成果物と根拠を照合', report.run_sha256.slice(0, 12));
         return { via: 'local', text: '分析を完了し、レポートと根拠を照合しました。', report };
       });

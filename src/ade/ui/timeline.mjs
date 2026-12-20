@@ -19,10 +19,14 @@ function planDetails(ctx, m) {
     ['選手', f.player_id], ['入力', spec.input ?? spec.videos?.join('\n')], ['監査素材', spec.bundle],
     ['エンジン', f.coverage || 'ADK'], ['Code', f.code_version]];
   const ready = !ctx.info().offline && !m.started && !ctx.thread().running && !ctx.thread().archived;
+  const isStudioVideo = Boolean(m.plan.studioTarget);
   async function run() {
     const confirmed = await ask({ title: 'この計画を実行しますか？', detail: [
-      h('b', '', f.team_id + ' ／ ' + f.game_ids.join('、')), h('p', '', '信頼できる分析用の作業領域でのみ実行してください。Python が起動し、エンジンによっては外部への送信と費用が発生します。'),
-      h('code', '', value)], submit: '照合して実行' });
+      h('b', '', f.team_id + ' ／ ' + f.game_ids.join('、')),
+      h('p', '', isStudioVideo
+        ? 'dev から動画をローカルキャッシュ（studio-cache）へ取得し、Vertex AI へ送信してレポートを生成します（費用が発生します）。'
+        : '信頼できる分析用の作業領域でのみ実行してください。Python が起動し、エンジンによっては外部への送信と費用が発生します。'),
+      h('code', '', value)], submit: isStudioVideo ? '動画取得して実行' : '照合して実行' });
     if (confirmed) await ctx.action('execute', { message: m.id, sha: value });
   }
   const dlNodes = [];
@@ -32,7 +36,10 @@ function planDetails(ctx, m) {
   }
   return h('div', 'plan-card', h('dl', '', dlNodes),
   h('div', 'plan-hash', icon('shield'), 'SHA-256', h('code', '', value.slice(0, 14) + '…'), tool('計画のハッシュをコピー', 'copy', () => copy(value))),
-  h('div', 'actions', button('計画を編集', 'edit', () => ctx.open('analysis', { plan: { ...spec, video: spec.videos?.join('\n') } })),
+  h('div', 'actions', button('計画を編集', 'edit', () => ctx.open('analysis', {
+    plan: isStudioVideo ? { skill: spec.skill, team: spec.team, game: spec.game, runner: spec.runner, model: spec.model, thinkingLevel: spec.thinkingLevel }
+      : { ...spec, video: spec.videos?.join('\n') }
+  })),
     button(m.started ? '実行受付済み' : ctx.info().offline ? 'オフライン' : '分析を実行', 'play', run, 'btn primary', { disabled: !ready })));
 }
 

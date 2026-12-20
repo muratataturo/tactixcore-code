@@ -89,8 +89,10 @@ function checkRecord(run) {
     && (skill_id === 'soccer-player' ? id(player_id) : player_id === undefined));
   // Limit reads to the native filenames for this adapter, even if a local
   // manifest and its checksum have both been rewritten.
-  if (scouting || runner === 'antigravity') {
+  if (scouting || runner === 'antigravity' || runner === 'vertex') {
     requireCheck(scouting ? runner === 'workspace-skill' && coverage === 'opponent-scouting'
+      : runner === 'vertex' ? ['soccer-ownteam', 'soccer-opponent', 'soccer-player', 'coach-training-review'].includes(skill_id)
+        && /^vertex-gemini-[a-z0-9.-]+-(?:minimal|low|medium|high)$/.test(coverage ?? '')
       : skill_id === 'soccer-ownteam' && ['sampled-video', 'comprehensive-review'].includes(coverage));
     requireCheck(report === join('engine', 'index.html') && evidence === join('engine', 'evidence.json'));
   } else {

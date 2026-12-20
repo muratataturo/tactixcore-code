@@ -75,6 +75,16 @@ const ctx = {
       $('timeline').scrollTop = 0;
     } finally { pending = false; }
   },
+  startStudioVideo: async (params, library) => {
+    if (pending || switching) fail('前の操作の完了をお待ちください。');
+    pending = true;
+    try {
+      const { id } = await api('studioVideoPlan', { ...params, confirm: true });
+      await switchTo(id, true, { tab: 'studio', library });
+      const tl = $('timeline');
+      tl.scrollTop = tl.scrollHeight;
+    } finally { pending = false; }
+  },
   swap: async id => {
     const other = thread().id;
     await switchTo(id);
