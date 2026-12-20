@@ -914,8 +914,13 @@ def run_single_clip_audit(
         )
         parts = [
             types.Part.from_text(text=prompt_prefix + f"\n[CLIP {clip['id']} | 時刻 {clip['mmss']} | 長さ {clip['duration_sec']}秒]"),
+            types.Part.from_text(text="素材1: 音声付き動画クリップ（3fps・フルフレーム）"),
             types.Part.from_bytes(data=Path(clip["proxy_path"]).read_bytes(), mime_type="video/mp4"),
         ]
+        proof_p = Path(clip["proof_path"]) if clip.get("proof_path") else None
+        if proof_p and proof_p.is_file():
+            parts.append(types.Part.from_text(text="素材2: ネイティブ1080p 4パネル本人確認ズーム証拠画像（背番号・ボール直接関与・結果を必ずこちらで確定すること）"))
+            parts.append(types.Part.from_bytes(data=proof_p.read_bytes(), mime_type="image/jpeg"))
         parsed, meta = call_vertex_json(client, model, thinking_level, parts, schema)
         parsed["clip_id"] = clip["id"]
         meta["clip_id"] = clip["id"]
@@ -1023,6 +1028,7 @@ def main() -> int:
     ap.add_argument("--vertex-location", default=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"))
     ap.add_argument("--vertex-account", default=os.environ.get("GOOGLE_CLOUD_ACCOUNT"))
     ap.add_argument("--clips-dir", default=None)
+    ap.add_argument("--proofs-dir", default=None, help="Optional directory containing 1080p 4-panel zoomed player identity proof JPEGs (<clip_id>_proof.jpg)")
     ap.add_argument("--clips-spec", default=None)
     ap.add_argument("--base-bundle", default=None)
     ap.add_argument("--playground-root", default=None)
@@ -1057,9 +1063,46 @@ def main() -> int:
     elif args.mode == "player":
         player_label = args.player_name or args.team_name
         kit_desc = args.player_kit or args.own_kit
+        # Attach native-1080p 4-panel zoomed identity proof JPEGs when available (auto-generate fallback strip if absent)
+        proofs_out = run_dir / "proofs"
+        proofs_out.mkdir(parents=True, exist_ok=True)
+        src_proofs = Path(args.proofs_dir).resolve() if args.proofs_dir else (Path(args.base_bundle).resolve() / "proofs" if args.base_bundle else None)
+        for c in clips:
+            cid = c["id"]
+            dst_p = proofs_out / f"{cid}_proof.jpg"
+            cand = (src_proofs / f"{cid}_proof.jpg") if src_proofs else None
+            if cand and cand.is_file():
+                if dst_p.is_symlink():
+                    dst_p.unlink()
+                if not dst_p.exists():
+                    dst_p.symlink_to(cand)
+            elif not dst_p.exists():
+                # Auto-generate 2x2 high-res strip from original clip MP4 so player identity is never 480p-only
+                c_src = run_dir / "clips" / f"{cid}.mp4"
+                if c_src.is_file():
+                    try:
+                        import cv2, numpy as np
+                        cap = cv2.VideoCapture(str(c_src))
+                        dur = max(1.0, float(c.get("duration_sec") or 10.0))
+                        tiles = []
+                        for frac in (0.25, 0.42, 0.58, 0.78):
+                            cap.set(cv2.CAP_PROP_POS_MSEC, dur * frac * 1000.0)
+                            ok, frm = cap.read()
+                            if not ok or frm is None:
+                                frm = np.zeros((540, 960, 3), dtype=np.uint8)
+                            tiles.append(cv2.resize(frm, (960, 540), interpolation=cv2.INTER_AREA))
+                        cap.release()
+                        sheet = np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])])
+                        cv2.imwrite(str(dst_p), sheet, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+                    except Exception:
+                        pass
+            if dst_p.is_file():
+                c["proof_path"] = str(dst_p)
         audit_prompt = (
             f"あなたはサッカーの個人成長分析アナリスト（結果主義の厳格評価）です。対象選手は「{player_label}」（{kit_desc}）です。\n"
-            "添付のフルフレーム動画（3fps・音声付き）のみを根拠に、このクリップにおける対象選手の観察事実と **結果ベースの厳格な評価** をJSONで返してください。\n"
+            "添付のフルフレーム動画（3fps・音声付き）と **素材2: ネイティブ1080p 4パネル本人確認ズーム画像** の両方を根拠に、"
+            "対象選手本人のプレーを特定し、**結果ベースの厳格な評価** をJSONで返してください。\n"
+            "- **重要**: 動画内の別の味方選手（背番号やスパイクが異なる選手）のゴールや好プレーと絶対に取り違えない。必ず素材2の本人確認フレームで対象選手と直接ボール関与・結末を確定すること。\n"
             "- **polarity（超厳格・過大評価禁止）**:\n"
             "  - **growth（改善・課題）**: 最終タッチが大きくラインを割った／パスが相手に渡り攻撃が終わった／無理なロングボールや危険なバックパスになった／ドリブル突破を止められた／1対1でかわされた／寄せが遅くシュートや前進を許した／ボールを失った／ルーズボールに反応できなかった場面は、走力や意欲があっても **必ず growth** にする。\n"
             "  - **strength（強み・成功）**: 実際にボールを保持・前進させて決定機や有効なパス・シュート・クロスに繋げた、あるいは実際にボール奪取・確実な守備阻止を完了させた場面のみ **strength** にする。\n"

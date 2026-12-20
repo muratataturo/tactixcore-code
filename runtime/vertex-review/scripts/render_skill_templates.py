@@ -208,6 +208,13 @@ def render_official_player_html(
     out = out.replace("Bay Area Surf", team_name)
     out = out.replace("Mustangs", "対戦相手")
     out = out.replace("白#24", player_name)
+    if 'rel="icon"' not in out:
+        out = out.replace("<meta charset=\"utf-8\"/>", "<meta charset=\"utf-8\"/>\n<link rel=\"icon\" href=\"data:,\"/>", 1)
+    # Null-safe guards for any empty array when 3D bundle is omitted
+    out = out.replace("var cur3dId = SCENES_3D[0].id;", "var cur3dId = (SCENES_3D[0] || {}).id || '';")
+    out = out.replace("var curLabId = LAB_SCENES[0].id;", "var curLabId = (LAB_SCENES[0] || {}).id || '';")
+    out = out.replace("var curPatId = PATTERNS[0].id;", "var curPatId = (PATTERNS[0] || {}).id || '';")
+    out = out.replace("var curLinkId = LINKAGE_NODES[0].id;", "var curLinkId = (LINKAGE_NODES[0] || {}).id || '';")
     out = out.replace("__CLIPS__", json.dumps(clips_js, ensure_ascii=False))
     out = out.replace("__SCENES_3D__", json.dumps(scenes_3d, ensure_ascii=False))
     out = out.replace("__LAB_SCENES__", json.dumps(lab_scenes, ensure_ascii=False))
