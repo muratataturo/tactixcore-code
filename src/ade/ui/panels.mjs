@@ -35,12 +35,20 @@ export async function filesPanel(ctx, s, draw) {
       s.preview = true;
       draw();
     }
-    function closeTab(path, e) {
+    async function closeTab(path, e) {
       e.stopPropagation();
+      if (file.path === path && s.draft !== undefined && s.draft !== file.text && !await ask({
+        title: '未提案の編集を破棄しますか？', detail: file.path, submit: '破棄して閉じる'
+      })) return;
       s.openFiles = s.openFiles.filter(p => p !== path);
       if (file.path === path) {
-        if (s.openFiles.length) return openTab(s.openFiles.at(-1));
         s.draft = undefined;
+        if (s.openFiles.length) {
+          s.file = await ctx.query('file', { path: s.openFiles.at(-1) });
+          s.preview = true;
+          draw();
+          return;
+        }
         s.file = null;
         draw();
       } else draw(true);
