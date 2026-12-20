@@ -909,15 +909,20 @@ function renderThreads() {
 }
 function usageDialog() {
   const t = thread();
-  const rows = t.messages.filter(m => m.usage).map((m, idx) => ({
-    turn: idx + 1,
-    at: m.at,
-    model: m.usage.model || m.model || 'Pi',
-    input: m.usage.input ?? 0,
-    output: m.usage.output ?? 0,
-    usd: m.usage.usd ?? 0,
-    elapsed: m.elapsed ?? 0
-  }));
+  const rows = [];
+  for (let i = 0; i < t.messages.length; i++) {
+    const m = t.messages[i];
+    if (!m.usage) continue;
+    rows.push({
+      turn: rows.length + 1,
+      at: m.at,
+      model: m.usage.model || m.model || 'Pi',
+      input: m.usage.input ?? 0,
+      output: m.usage.output ?? 0,
+      usd: m.usage.usd ?? 0,
+      elapsed: m.elapsed ?? 0
+    });
+  }
   const box = h('div', 'dialog-body');
   modal('トークン・費用の内訳', box);
   if (!rows.length) {
@@ -940,29 +945,43 @@ function usageDialog() {
 
 function renderStatus() {
   const t = thread();
-  const jobs = state.threads.filter(i => i.running);
-  const usage = t.messages.filter(m => m.usage).map(m => m.usage);
-  if (t.running?.usage) usage.push(t.running.usage);
-  const total = key => usage.reduce((n, u) => n + (u[key] || 0), 0);
+  let jobCount = 0;
+  for (let i = 0; i < state.threads.length; i++) if (state.threads[i].running) jobCount++;
+  let totalInput = 0, totalOutput = 0, totalUsd = 0, inputMissing = 0, outputMissing = 0, costMissing = 0, usageCount = 0;
+  const addUsage = u => {
+    usageCount++;
+    totalInput += u.input || 0;
+    totalOutput += u.output || 0;
+    totalUsd += u.usd || 0;
+    inputMissing += u.inputMissing || 0;
+    outputMissing += u.outputMissing || 0;
+    costMissing += u.costMissing || 0;
+  };
+  let lastTimed = null;
+  for (let i = 0; i < t.messages.length; i++) {
+    const m = t.messages[i];
+    if (!m.usage) continue;
+    addUsage(m.usage);
+    if (m.elapsed > 300 && m.usage.output > 0) lastTimed = m;
+  }
+  if (t.running?.usage) addUsage(t.running.usage);
   const liveElapsed = t.running?.usage ? Date.now() - t.running.at : 0;
-  const lastTimed = t.running?.usage && liveElapsed >= 300
-    ? { output: t.running.usage.output ?? 0, elapsed: liveElapsed }
-    : t.messages.findLast(m => m.usage && m.elapsed > 300 && m.usage.output > 0);
+  if (t.running?.usage && liveElapsed >= 300) lastTimed = { output: t.running.usage.output ?? 0, elapsed: liveElapsed };
   const tps = lastTimed ? Math.round(((lastTimed.usage?.output ?? lastTimed.output) * 1000) / lastTimed.elapsed) : 0;
   $('status').replaceChildren(h('span', 'connected' + (online ? '' : ' down'), h('i'), online ? 'ローカル接続' : '再接続中'),
     button(t.branch ?? state.git?.branch ?? info.project, state.git ? 'branch' : 'folder',
       () => panel.open(state.git ? 'changes' : 'files'), 'footer-item'),
-    button(jobs.length ? jobs.length + ' 件を実行中' : '実行ログ', 'terminal', logDialog, 'footer-item'),
+    button(jobCount ? jobCount + ' 件を実行中' : '実行ログ', 'terminal', logDialog, 'footer-item'),
     ...(t.storage?.pct >= 50 ? [button('容量 ' + t.storage.pct + '%', 'layers',
       () => ctx.sendLocal('/compact'),
       'footer-item ' + (t.storage.pct >= 80 ? 'storage-warn' : ''),
       { title: 'クリックすると古い履歴を要約圧縮（/compact）します', disabled: !!t.running || t.archived })] : []),
     h('span', 'push'),
     ...(tps > 0 ? [h('span', 'num', tps + ' tok/s')] : []),
-    ...(usage.length ? [button((total('input') + total('output')).toLocaleString()
-      + (total('inputMissing') || total('outputMissing') ? '+ tokens' : ' tokens'), null, usageDialog, 'footer-item num'),
-      h('span', 'num status-cost', total('costMissing') ? '費用未確定' : total('usd') > 0 && total('usd') < 0.0001
-        ? '<$0.0001' : '$' + total('usd').toFixed(4))] : []),
+    ...(usageCount ? [button((totalInput + totalOutput).toLocaleString()
+      + (inputMissing || outputMissing ? '+ tokens' : ' tokens'), null, usageDialog, 'footer-item num'),
+      h('span', 'num status-cost', costMissing ? '費用未確定' : totalUsd > 0 && totalUsd < 0.0001
+        ? '<$0.0001' : '$' + totalUsd.toFixed(4))] : []),
     h('span', 'status-version', 'v' + info.version));
 }
 function logDialog() {
