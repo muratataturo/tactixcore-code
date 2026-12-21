@@ -10,6 +10,7 @@ import { profileDirectory } from './profile.mjs';
 import { Trace } from './telemetry.mjs';
 import { checkPlan } from './analysis-plan.mjs';
 import { loadVideoSkillRegistry } from './video-skills.mjs';
+import { loadSportProfileRegistry } from './sport-profiles.mjs';
 import { artifactDigest, encodeReport } from './reports.mjs';
 import { detectVertexAuth } from './ade/vertex-auth.mjs';
 
@@ -435,9 +436,12 @@ function planVertexReview(skill, options) {
     '--allow-vertex-media',
     '--run-dir', output
   ];
+  const sportRegistry = loadSportProfileRegistry({ playgroundRoot: root });
+  const sportProfile = sportRegistry.byId.get(spec.sport ?? 'soccer');
   if (spec.promptFile) args.push('--prompt-file', spec.promptFile);
   if (spec.schemaFile) args.push('--schema-file', spec.schemaFile);
   if (spec.templateFile) args.push('--template-file', spec.templateFile);
+  if (sportProfile?.profileFile) args.push('--sport-profile-file', sportProfile.profileFile);
   if (options.vertexAccount) args.push('--vertex-account', label(options.vertexAccount, 120));
   if (options.playerName) args.push('--player-name', label(options.playerName, 120));
   if (options.playerKit) args.push('--player-kit', label(options.playerKit, 160));
@@ -472,7 +476,8 @@ function planVertexReview(skill, options) {
     ...(options.opponentKit ? { opponentKit: options.opponentKit } : {}),
     ...(maxClips !== undefined ? { maxClips } : {}),
     ...(rerenderFrom ? { rerenderFrom } : {}),
-    ...(seededAnnosJson ? { seededAnnosJson } : {})
+    ...(seededAnnosJson ? { seededAnnosJson } : {}),
+    ...(sportProfile?.profileFile ? { sportProfileSha256: fileSha256(sportProfile.profileFile) } : {})
   })).digest('hex');
   return {
     skill: spec.outSkill,

@@ -4,6 +4,14 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.124.0
+
+- **Step C: Sport Profile プラグイン化（マルチスポーツのコート／ピッチ図・座標・注釈スキーマ）**:
+  - `src/sport-profiles.mjs` を新設し、組み込み 5 プロファイル（`soccer` / `basketball` / `futsal` / `volleyball` / `general`）および `<playground>/.agents/sports/<id>/sport.json`（`tactixcore-sport-profile/v1`）の動的検出（シンボリックリンク・サイズ超過・ID 不一致・組み込み上書き拒否、SVG パス/HEX 色バリデーション）を一元化。
+  - `src/ade/match.mjs`・`src/ade/local.mjs`・`src/ade/checks.mjs`・`src/ade/host.mjs` を後方互換を維持したまま `sport` / 複数区分（`Q1..Q4`、`Set 1..3` 等）/ スポーツ別 `outcomes`・`coordMax` に対応。
+  - `src/ade/ui/pitch.mjs`・`src/ade/ui/annotate.mjs` を動的 Sport Profile 描画へ対応（スポーツごとのコート線・背景色・注釈キャンバス背景・区分ボタン・指標ラベルを自動切替、CSP 準拠）。
+  - `runtime/vertex-review/scripts/render_vertex_report.py`・`vertex_review.py`・`src/analysis.mjs` に `--sport-profile-file` と `_render_sport_court_svg()` を追加し、汎用レポート HTML にスポーツ別コート／フィールド SVG オーバーレイと座標イベントプロットを自動出力。
+
 ## 0.123.0
 
 - **Step A + Step B: 単一 `Video Skill Registry` 化 & `.agents/skills/*/skill.json` 動的ディスカバリ＋汎用 HTML レンダラー**:

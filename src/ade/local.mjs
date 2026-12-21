@@ -2,20 +2,23 @@ import { matchReport } from './match.mjs';
 import { ensure } from './errors.mjs';
 import { digest } from '../analysis-plan.mjs';
 import { BUILTIN_VIDEO_SKILLS } from '../video-skills.mjs';
+import { loadSportProfileRegistry } from '../sport-profiles.mjs';
 
 export const skillNames = {
   'soccer-ownteam': '自チーム分析', 'soccer-opponent': '対戦相手分析', 'soccer-player': '選手分析',
   ...Object.fromEntries(BUILTIN_VIDEO_SKILLS.map(s => [s.id, s.label]))
 };
 
-export function matchAnswer(match, half = 0, player) {
+export function matchAnswer(match, half = 0, player, { registry } = {}) {
+  const sportRegistry = registry ?? loadSportProfileRegistry();
+  const profile = sportRegistry.resolve(match?.sport ?? 'soccer');
   ensure(match, 'NO_MATCH', 'シュート記録を読み込むか、サンプル試合を開いてください。');
   const shots = match.shots.filter(s => !player || s.player === player);
   ensure(shots.length, 'NO_PLAYER', '記録にある選手を指定してください。');
   const selected = half ? shots.filter(s => s.half === half) : shots;
   let best = selected[0];
   for (let i = 1; i < selected.length; i++) if (selected[i].xg > best.xg) best = selected[i];
-  const text = matchReport({ ...match, shots }, half, player);
+  const text = matchReport({ ...match, shots }, half, player, { registry: sportRegistry });
   const first = { attempts: 0, xg: 0 }, second = { attempts: 0, xg: 0 };
   for (let i = 0; i < shots.length; i++) {
     const s = shots[i];
@@ -24,9 +27,9 @@ export function matchAnswer(match, half = 0, player) {
     bucket.xg += s.xg;
   }
   const delta = Number((second.xg - first.xg).toFixed(2));
-  const summary = !half && first.attempts && second.attempts
-    ? '1本あたりの xG は前半の **' + (first.xg / first.attempts).toFixed(2) + '** から後半の **'
-      + (second.xg / second.attempts).toFixed(2) + '** へ。合計 xG の前後半差は '
+  const summary = !half && profile.periods.length === 2 && first.attempts && second.attempts
+    ? '1本あたりの ' + profile.metricLabel + ' は' + profile.periods[0] + 'の **' + (first.xg / first.attempts).toFixed(2) + '** から' + profile.periods[1] + 'の **'
+      + (second.xg / second.attempts).toFixed(2) + '** へ。合計 ' + profile.metricLabel + ' の差は '
       + (delta >= 0 ? '+' : '') + delta.toFixed(2) + ' です。' : '';
   return { text: [text, summary].filter(Boolean).join('\n\n'), focus: best?.id,
     half, player, matchHash: digest(JSON.stringify(match)), kind: 'shots' };
@@ -81,7 +84,8 @@ export function localReply(prompt, { match, workspace, analysis, progress }) {
       }
     }
     const player = command === '/match' ? args.slice(1).join(' ') : mentioned.length === 1 ? mentioned[0] : '';
-    return matchAnswer(match, half, player || undefined);
+    const registry = workspace?.root ? loadSportProfileRegistry({ playgroundRoot: workspace.root }) : undefined;
+    return matchAnswer(match, half, player || undefined, { registry });
   }
   ensure(command === '/help', 'LOCAL_ONLY',
     'ローカルでは /help で使える操作を確認できます。自由な質問は Pi を選択してください。');

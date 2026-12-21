@@ -250,11 +250,13 @@ export function detailView(ctx, s, nav, back, refresh) {
         { id: 'player-individual-analysis', sport: 'soccer', mode: 'player', shortLabel: '選手個人分析', defaultForKinds: ['individual'], fields: ['teamName', 'ownKit', 'opponentName', 'opponentKit', 'playerName', 'playerKit'] },
         { id: 'coach-training-review', sport: 'soccer', mode: 'coach', shortLabel: 'コーチ練習レビュー', defaultForKinds: [], fields: ['teamName', 'ownKit'] }
       ];
+    const sportProfiles = Array.isArray(ctx.info().sportProfiles) ? ctx.info().sportProfiles : [];
+    const sportLabel = id => sportProfiles.find(p => p.id === id)?.label ?? id;
     const defaultSkill = (registryList.find(s => Array.isArray(s.defaultForKinds) && s.defaultForKinds.includes(row.game.kind))
       ?? registryList[0]).id;
     const skillSel = select('分析スキル', registryList.map(s => ({
       value: s.id,
-      text: (s.shortLabel || s.label || s.id) + (s.custom ? '（' + s.sport + '・カスタム）' : '（' + s.id + '）')
+      text: (s.shortLabel || s.label || s.id) + (s.custom ? '（' + sportLabel(s.sport) + '・カスタム）' : '（' + s.id + '）')
     })), defaultSkill, () => syncFields());
     const teamNameIn = h('input', { type: 'text', value: team.name, maxlength: 80, placeholder: '自チーム名' });
     const ownKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 青・水色ユニフォーム（必須推奨）' });
