@@ -42,7 +42,7 @@ function drawLabel(ctx, x, y, text, color) {
   ctx.restore();
 }
 
-async function svgToBitmap(svgEl) {
+async function svgToBitmap(svgEl, background = '#17493e') {
   const clone = svgEl.cloneNode(true);
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   const vb = svgEl.viewBox?.baseVal;
@@ -55,7 +55,8 @@ async function svgToBitmap(svgEl) {
   bg.setAttribute('y', String(vb?.y || 0));
   bg.setAttribute('width', String(w));
   bg.setAttribute('height', String(hgt));
-  bg.setAttribute('fill', '#17493e');
+  const safeBg = /^#[0-9a-fA-F]{3,8}$/.test(background) ? background : '#17493e';
+  bg.setAttribute('fill', safeBg);
   clone.prepend(bg);
   const xml = new XMLSerializer().serializeToString(clone);
   const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
@@ -68,7 +69,7 @@ async function svgToBitmap(svgEl) {
   return { img, width: Math.min(760, Math.round(w)), height: Math.min(500, Math.round(hgt)) };
 }
 
-export async function openAnnotator(ctx, { source, title, caption = '' }) {
+export async function openAnnotator(ctx, { source, title, caption = '', background }) {
   let width = 720, height = 420;
   let drawBase;
   if (source instanceof HTMLVideoElement) {
@@ -81,7 +82,7 @@ export async function openAnnotator(ctx, { source, title, caption = '' }) {
     height = Math.max(180, Math.round(source.videoHeight * scale));
     drawBase = c => c.drawImage(source, 0, 0, width, height);
   } else if (source instanceof SVGElement) {
-    const bmp = await svgToBitmap(source);
+    const bmp = await svgToBitmap(source, background);
     width = bmp.width;
     height = bmp.height;
     drawBase = c => c.drawImage(bmp.img, 0, 0, width, height);

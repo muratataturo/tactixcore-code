@@ -5,6 +5,7 @@ import { join, dirname, delimiter } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { digest } from '../analysis-plan.mjs';
 import { matchData } from './match.mjs';
+import { loadSportProfileRegistry } from '../sport-profiles.mjs';
 import { allowedText } from './workspace.mjs';
 import { safeGitEnv, sliceUtf8Tail, flattenRetainedSlice } from './text.mjs';
 import { ensure, AdeError } from './errors.mjs';
@@ -94,7 +95,7 @@ export async function checkFile({ path, text }, { signal, progress, root }) {
   } else {
     try {
       const data = JSON.parse(text);
-      if (data?.schema === 'tactixcore-shots/v1') matchData(data);
+      if (data?.schema === 'tactixcore-shots/v1') matchData(data, { registry: loadSportProfileRegistry({ playgroundRoot: root }) });
       resultData = { passed: true, code: 0, output: '' };
     } catch (error) {
       resultData = { passed: false, code: 1, output: error instanceof SyntaxError ? clean(error.message, root)

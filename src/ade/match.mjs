@@ -1,5 +1,6 @@
 import { ensure, line } from './errors.mjs';
 import { allowedText } from './workspace.mjs';
+import { loadSportProfileRegistry } from '../sport-profiles.mjs';
 
 export const example = {
   schema: 'tactixcore-shots/v1', team: 'North FC', opponent: 'Bay United', sample: true,
@@ -20,6 +21,7 @@ export const example = {
 };
 
 export const outcomes = { goal: 'ゴール', saved: 'セーブ', blocked: 'ブロック', off: '枠外' };
+const defaultSportRegistry = loadSportProfileRegistry();
 
 function name(value) {
   const label = line(value, 60).replace(/\s+/g, ' ');
@@ -32,53 +34,73 @@ function coordinate(value, limit = 100) {
   return value;
 }
 
-export function matchData(data) {
+export function matchData(data, { registry = defaultSportRegistry } = {}) {
   ensure(data?.schema === 'tactixcore-shots/v1' && Array.isArray(data.shots) && data.shots.length && data.shots.length <= 300,
     'BAD_MATCH', 'tactixcore-shots/v1 形式のシュート記録を選んでください。');
+  const sport = data.sport === undefined ? 'soccer' : (typeof data.sport === 'string' && registry.byId.has(data.sport) ? data.sport : null);
+  ensure(sport !== null, 'BAD_MATCH', '未対応のスポーツ種別です。');
+  const profile = registry.resolve(sport);
+  const allowedOutcomes = new Set(profile.outcomes.map(o => o.id));
+  const maxPeriods = Math.max(2, profile.periods.length);
+  const xLimit = profile.coordMax?.x ?? 100;
+  const yLimit = profile.coordMax?.y ?? 100;
+  const splitMin = profile.periodSplitMinute ?? 45;
   const shots = data.shots.map((shot, i) => {
     ensure(shot && typeof shot === 'object', 'BAD_SHOT');
-    const { minute, half, player, result, x, y, xg, fromX, fromY, videoSeconds } = shot;
+    const { minute, half, period, player, result, x, y, xg, fromX, fromY, videoSeconds } = shot;
+    const chosenPeriod = period ?? half;
+    const validPeriod = chosenPeriod === undefined || (Number.isInteger(chosenPeriod) && chosenPeriod >= 1 && chosenPeriod <= maxPeriods);
     ensure(Number.isInteger(minute) && minute >= 0 && minute <= 150 && typeof result === 'string'
-      && Object.hasOwn(outcomes, result) && [1, 2, undefined].includes(half), 'BAD_SHOT');
-    const origin = fromX === undefined && fromY === undefined ? {} : { fromX: coordinate(fromX), fromY: coordinate(fromY) };
+      && allowedOutcomes.has(result) && validPeriod, 'BAD_SHOT');
+    const origin = fromX === undefined && fromY === undefined ? {} : { fromX: coordinate(fromX, xLimit), fromY: coordinate(fromY, yLimit) };
     const timing = videoSeconds === undefined ? {} : { videoSeconds: coordinate(videoSeconds, 86400) };
-    return { id: i + 1, minute, half: half ?? (minute > 45 ? 2 : 1), player: name(player), x: coordinate(x),
-      y: coordinate(y), xg: coordinate(xg, 1), result, ...origin, ...timing };
+    const resolvedPeriod = chosenPeriod ?? Math.min(maxPeriods, Math.floor(Math.max(0, minute - 1) / splitMin) + 1);
+    return { id: i + 1, minute, half: resolvedPeriod, player: name(player), x: coordinate(x, xLimit),
+      y: coordinate(y, yLimit), xg: coordinate(xg, sport === 'soccer' ? 1 : 10), result, ...origin, ...timing };
   }).sort((a, b) => a.half - b.half || a.minute - b.minute);
-  return { team: name(data.team), opponent: name(data.opponent), sample: data.sample === true, shots };
+  return { ...(sport !== 'soccer' ? { sport } : {}), team: name(data.team), opponent: name(data.opponent), sample: data.sample === true, shots };
 }
 
-export function metrics(shots) {
+export function metrics(shots, profile = defaultSportRegistry.resolve('soccer')) {
+  const omap = new Map(profile.outcomes.map(o => [o.id, o]));
   let goals = 0, onTarget = 0, xgSum = 0;
   for (let i = 0; i < shots.length; i++) {
     const s = shots[i];
-    if (s.result === 'goal') { goals++; onTarget++; }
-    else if (s.result === 'saved') onTarget++;
+    const info = omap.get(s.result);
+    if (info?.isScore) { goals++; onTarget++; }
+    else if (info?.isTarget) onTarget++;
     xgSum += s.xg;
   }
   return { attempts: shots.length, goals, onTarget, xg: xgSum.toFixed(2) };
 }
 
-export function matchReport(match, half = 0, player) {
+export function matchReport(match, half = 0, player, { registry = defaultSportRegistry } = {}) {
+  const profile = registry.resolve(match?.sport ?? 'soccer');
+  const omap = new Map(profile.outcomes.map(o => [o.id, o]));
   const shots = half ? match.shots.filter(s => s.half === half) : match.shots;
-  if (!shots.length) return '指定した時間帯にはシュートが記録されていません。';
-  const title = ['試合全体', '前半', '後半'][half];
-  const totals = metrics(shots);
+  if (!shots.length) return '指定した時間帯には' + profile.eventLabel + 'が記録されていません。';
+  const periodLabels = profile.periods;
+  const title = half ? (periodLabels[half - 1] ?? ('P' + half)) : '試合全体';
+  const totals = metrics(shots, profile);
   let best = shots[0];
   for (let i = 1; i < shots.length; i++) if (shots[i].xg > best.xg) best = shots[i];
+  const scoreLabel = profile.outcomes.find(o => o.isScore)?.label ?? '得点';
+  const targetLabel = profile.id === 'soccer' ? '枠内' : (profile.outcomes.find(o => o.isTarget && !o.isScore)?.label ?? '有効');
   const rows = [];
-  for (let period = 1; period <= 2; period++) {
+  for (let period = 1; period <= periodLabels.length; period++) {
     if (half && period !== half) continue;
     const periodShots = [];
     for (let i = 0; i < shots.length; i++) if (shots[i].half === period) periodShots.push(shots[i]);
-    const m = metrics(periodShots);
-    rows.push('| ' + (period === 1 ? '前半' : '後半') + ' | ' + m.attempts + ' | ' + m.onTarget + ' | ' + m.goals + ' | ' + m.xg + ' |');
+    if (!periodShots.length && periodLabels.length > 2) continue;
+    const m = metrics(periodShots, profile);
+    rows.push('| ' + periodLabels[period - 1] + ' | ' + m.attempts + ' | ' + m.onTarget + ' | ' + m.goals + ' | ' + m.xg + ' |');
   }
+  const bestOutcome = omap.get(best.result)?.label ?? best.result;
   return [
-    '### ' + match.team + (player ? ' ・ ' + player : '') + ' のシュート分析',
-    title + 'でシュートは **' + totals.attempts + '本**、枠内' + totals.onTarget + '本、' +
-      totals.goals + '得点。合計 xG は **' + totals.xg + '** です。',
-    ['| 時間帯 | 本数 | 枠内 | 得点 | xG |', '| --- | ---: | ---: | ---: | ---: |', ...rows].join('\n'),
-    '最も xG が高かったのは **' + best.minute + '分の' + best.player + '** のシュート（xG ' + best.xg.toFixed(2) + '）。結果は' + outcomes[best.result] + 'です。'
+    '### ' + match.team + (player ? ' ・ ' + player : '') + ' の' + profile.eventLabel + '分析',
+    title + 'で' + profile.eventLabel + 'は **' + totals.attempts + '本**、' + targetLabel + totals.onTarget + '本、' +
+      totals.goals + scoreLabel + '。合計 ' + profile.metricLabel + ' は **' + totals.xg + '** です。',
+    ['| 時間帯 | 本数 | ' + targetLabel + ' | ' + scoreLabel + ' | ' + profile.metricLabel + ' |', '| --- | ---: | ---: | ---: | ---: |', ...rows].join('\n'),
+    '最も ' + profile.metricLabel + ' が高かったのは **' + best.minute + '分の' + best.player + '** の' + profile.eventLabel + '（' + profile.metricLabel + ' ' + best.xg.toFixed(2) + '）。結果は' + bestOutcome + 'です。'
   ].join('\n\n');
 }

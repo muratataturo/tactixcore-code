@@ -1147,6 +1147,7 @@ def main() -> int:
     ap.add_argument("--prompt-file", default=None)
     ap.add_argument("--schema-file", default=None)
     ap.add_argument("--template-file", default=None)
+    ap.add_argument("--sport-profile-file", default=None)
     ap.add_argument("--team-id", required=True)
     ap.add_argument("--team-name", required=True)
     ap.add_argument("--own-kit", required=True)
@@ -1582,7 +1583,13 @@ def main() -> int:
             safe_json = json.dumps(parsed, ensure_ascii=False).replace("</", "<\\/")
             html_out = tpl.replace("__REPORT_DATA_JSON__", safe_json)
         else:
-            html_out = render_generic_html(parsed, clips, meta, cost_info=cost_info)
+            sport_profile = None
+            if args.sport_profile_file and Path(args.sport_profile_file).is_file():
+                try:
+                    sport_profile = json.loads(Path(args.sport_profile_file).read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    sport_profile = None
+            html_out = render_generic_html(parsed, clips, meta, cost_info=cost_info, sport_profile=sport_profile)
     else:
         if (playground_root / ".agents/skills/coach-training-review/scripts/build_training_report.py").is_file():
             html_out = render_official_coach_html(playground_root, parsed, clips, meta, roster_players=roster_players, initial_annotations=seeded_annos, has_base_3d=has_base_3d, cost_info=cost_info, run_dir=run_dir)

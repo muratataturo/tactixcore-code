@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'no
 import pkg from '../../package.json' with { type: 'json' };
 import { digest } from '../analysis-plan.mjs';
 import { loadVideoSkillRegistry } from '../video-skills.mjs';
+import { loadSportProfileRegistry } from '../sport-profiles.mjs';
 import { reviewCandidates } from '../improve.mjs';
 import { openStore, newThread, message } from './store.mjs';
 import { openWorkspace, checkout, changes, allowedText, isCheckout, inspectWorktree, removeWorktree } from './workspace.mjs';
@@ -87,8 +88,8 @@ function byId(items, id) {
   return selected;
 }
 
-function matchForFile(file) {
-  try { return matchData(JSON.parse(file.text)); }
+function matchForFile(file, registry) {
+  try { return matchData(JSON.parse(file.text), registry ? { registry } : undefined); }
   catch { ensure(false, 'BAD_MATCH', 'tactixcore-shots/v1 形式の JSON ファイルを選んでください。'); }
 }
 
@@ -120,7 +121,8 @@ export function createHost(options) {
     vertexProject: options.vertexProject, vertexLocation: options.vertexLocation,
     studioCacheDir: join(profile, 'studio-cache')
   });
-  const match = matchPath ? matchForFile(main.read(matchPath)) : demo ? matchData(example) : null;
+  const getSportRegistry = () => loadSportProfileRegistry({ playgroundRoot: field });
+  const match = matchPath ? matchForFile(main.read(matchPath), getSportRegistry()) : demo ? matchData(example) : null;
   const inside = (base, path) => {
     const rel = relative(base, path);
     return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
@@ -609,8 +611,8 @@ export function createHost(options) {
     else if (op === 'match') {
       const file = workspace(t).read(input.path);
       ensure(file.sha === input.sha, 'STALE_FILE', 'ファイルが更新されました。開き直してください。', 409);
-      t.match = matchForFile(file);
-      t.messages.push(message('system', t.match.team + ' と ' + t.match.opponent + ' のシュート記録を読み込みました。'));
+      t.match = matchForFile(file, getSportRegistry());
+      t.messages.push(message('system', t.match.team + ' と ' + t.match.opponent + ' の記録を読み込みました。'));
     } else if (op === 'draft' || op === 'reportDraft') {
       let { path, text, sha } = input;
       const work = workspace(t);
@@ -756,6 +758,7 @@ export function createHost(options) {
         providerAvailable: isProviderAvailable(vertex),
         models, thinkingLevels, skills: { ...skillNames, ...getVideoRegistry().skillNamesMap },
         videoSkills: getVideoRegistry().publicSkills,
+        sportProfiles: getSportRegistry().publicProfiles,
         agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name), commandPresets
       };
     }
