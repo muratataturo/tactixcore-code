@@ -11,6 +11,7 @@ import { Type } from 'typebox';
 import { getCapabilities, resetCapabilitiesCache } from '@earendil-works/pi-tui';
 import { bundledSkills, readBundledSkill } from './analysis-cli.mjs';
 import { planAnalysis, executeAnalysis } from './analysis.mjs';
+import { loadVideoSkillRegistry } from './video-skills.mjs';
 import { describePlan } from './analysis-plan.mjs';
 import { createOpenRouterRuntime, defaultOutputTokens, openRouterStream, resolveRoute, responseOutcome } from './pi.mjs';
 import { detectVertexAuth } from './ade/vertex-auth.mjs';
@@ -185,16 +186,12 @@ export async function openInteractivePi({
     }) : [];
     const studio = new StudioDataManager(profile);
     const studioTool = createStudioTool(studio);
+    const videoRegistry = loadVideoSkillRegistry({ playgroundRoot: env.TACTIXCORE_PLAYGROUND || workspace });
     const videoReviewTool = {
       name: 'run_video_review', label: '動画分析レポート作成',
-      description: 'Plan and (after explicit user confirmation) execute a Vertex AI soccer video review report (own-team-match-review, opponent-scouting-gameplan, player-individual-analysis, or coach-training-review).',
+      description: 'Plan and (after explicit user confirmation) execute a Vertex AI video review report using registered skills (' + videoRegistry.skills.map(s => s.id).join(', ') + ').',
       parameters: Type.Object({
-        skill: Type.Union([
-          Type.Literal('own-team-match-review'),
-          Type.Literal('opponent-scouting-gameplan'),
-          Type.Literal('player-individual-analysis'),
-          Type.Literal('coach-training-review')
-        ]),
+        skill: Type.Union(videoRegistry.skills.map(s => Type.Literal(s.id))),
         teamId: Type.String({ minLength: 1, maxLength: 80 }),
         video: Type.String({ minLength: 1, maxLength: 2048 }),
         opponentId: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),

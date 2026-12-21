@@ -4,6 +4,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { digest, isDigest, planDigest, verifiedSchema } from './analysis-plan.mjs';
+import { isValidVideoSkillId } from './video-skills.mjs';
 
 export const reportsUsage = 'tactixcore-code reports verify --directory DIR [--expected-run-sha256 HEX]';
 const runName = 'tactixcore-run.json';
@@ -68,6 +69,8 @@ function checkRecord(run) {
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(value);
   const { team_id, match_id, game_ids, skill_id, opponent_id, player_id, runner, coverage } = fields;
   const scouting = skill_id === 'opponent-scouting-gameplan';
+  const customVertex = runner === 'vertex' && isValidVideoSkillId(skill_id)
+    && !['soccer-ownteam', 'soccer-opponent', 'soccer-player', 'coach-training-review'].includes(skill_id);
   const revision = fields.skill_revision;
   if ((scouting && runner !== 'vertex') || coverage === 'comprehensive-review') {
     requireCheck(revision && Object.keys(revision).length === 5
@@ -85,8 +88,8 @@ function checkRecord(run) {
     && [fields.manifest_sha256, fields.engine_entrypoint_sha256, fields.bindings_sha256, report_sha256, evidence_sha256].every(isDigest));
   requireCheck(id(team_id) && id(match_id) && Array.isArray(game_ids) && game_ids.length > 0 && game_ids.length <= 3
     && game_ids.every(id) && new Set(game_ids).size === game_ids.length && (scouting || isDeepStrictEqual(game_ids, [match_id]))
-    && (scouting || skill_id === 'soccer-opponent' ? id(opponent_id) : opponent_id === undefined)
-    && (skill_id === 'soccer-player' ? id(player_id) : player_id === undefined));
+    && (scouting || skill_id === 'soccer-opponent' ? id(opponent_id) : (customVertex ? (opponent_id === undefined || id(opponent_id)) : opponent_id === undefined))
+    && (skill_id === 'soccer-player' ? id(player_id) : (customVertex ? (player_id === undefined || id(player_id)) : player_id === undefined)));
   // Limit reads to the native filenames for this adapter, even if a local
   // manifest and its checksum have both been rewritten.
   if (scouting || runner === 'antigravity' || runner === 'vertex') {
@@ -94,7 +97,7 @@ function checkRecord(run) {
       ? (runner === 'vertex'
         ? /^vertex-gemini-[a-z0-9.-]+-(?:minimal|low|medium|high)$/.test(coverage ?? '')
         : runner === 'workspace-skill' && coverage === 'opponent-scouting')
-      : runner === 'vertex' ? ['soccer-ownteam', 'soccer-opponent', 'soccer-player', 'coach-training-review'].includes(skill_id)
+      : runner === 'vertex' ? (['soccer-ownteam', 'soccer-opponent', 'soccer-player', 'coach-training-review'].includes(skill_id) || isValidVideoSkillId(skill_id))
         && /^vertex-gemini-[a-z0-9.-]+-(?:minimal|low|medium|high)$/.test(coverage ?? '')
       : skill_id === 'soccer-ownteam' && ['sampled-video', 'comprehensive-review'].includes(coverage));
     requireCheck(report === join('engine', 'index.html') && evidence === join('engine', 'evidence.json'));

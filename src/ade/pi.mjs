@@ -10,6 +10,7 @@ import { Trace } from '../telemetry.mjs';
 import { createUsageLedger } from '../usage.mjs';
 import { digest } from '../analysis-plan.mjs';
 import { readBundledSkill } from '../analysis-cli.mjs';
+import { loadVideoSkillRegistry } from '../video-skills.mjs';
 import { ensure, AdeError } from './errors.mjs';
 import { allowedText } from './workspace.mjs';
 
@@ -17,12 +18,11 @@ const result = text => ({ content: [{ type: 'text', text }], details: {} });
 const path = Type.String({ minLength: 1, maxLength: 600 });
 const maxContext = 64000;
 
-const VIDEO_REQUEST_RE = /(?:動画|映像|レポート|review|report|own-team|自チーム|敵チーム|相手分析|スカウティング|選手分析|個人分析|コーチ|練習)/i;
-
 function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVideoReview, seen, consumeSteers, skill, prompt }) {
+  const registry = loadVideoSkillRegistry({ playgroundRoot: workspace?.root });
   const wantsVideoTool = Boolean(planVideoReview && (
-    ['own-team-match-review', 'opponent-scouting-gameplan', 'player-individual-analysis', 'coach-training-review', 'soccer-ownteam'].includes(skill)
-    || VIDEO_REQUEST_RE.test(prompt || '')
+    registry.resolveSkill(skill) !== null
+    || registry.matchesVideoPromptTool(prompt || '')
   ));
   if (mode === 'ask' && !wantsVideoTool) return [];
   const withSteers = text => {
@@ -73,12 +73,7 @@ function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVid
     name: 'plan_video_review', label: '動画分析計画を作成',
     description: 'Create a verified, pending video match review plan card in the chat timeline for explicit human approval before executing Vertex AI analysis. Never executes or uploads video by itself.',
     parameters: Type.Object({
-      skill: Type.Union([
-        Type.Literal('own-team-match-review'),
-        Type.Literal('opponent-scouting-gameplan'),
-        Type.Literal('player-individual-analysis'),
-        Type.Literal('coach-training-review')
-      ]),
+      skill: Type.Union(registry.skills.map(s => Type.Literal(s.id))),
       team: Type.String({ minLength: 1, maxLength: 80 }),
       video: Type.String({ minLength: 1, maxLength: 2048 }),
       opponent: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),

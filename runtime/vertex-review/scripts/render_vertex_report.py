@@ -669,6 +669,102 @@ def render_own_team_html(
     return out
 
 
+def render_generic_html(
+    data: dict[str, Any],
+    clips: list[dict[str, Any]],
+    meta: dict[str, Any],
+    cost_info: dict[str, Any] | None = None,
+) -> str:
+    """Sport- and schema-agnostic standalone HTML renderer for dynamically discovered custom video skills."""
+    title = esc(data.get("title") or meta.get("skill_id") or meta.get("team_name") or "動画分析レポート")
+    summary = esc(data.get("summary") or "")
+    sport_lbl = esc(meta.get("sport") or "general")
+    skill_lbl = esc(meta.get("skill_id") or meta.get("mode") or "custom")
+    team_lbl = esc(meta.get("team_name") or meta.get("team_id") or "")
+    model_lbl = esc(meta.get("model_version") or meta.get("model") or "vertex")
+    think_lbl = esc(meta.get("thinking_level") or "medium")
+    wall_lbl = esc(meta.get("wall_sec") if meta.get("wall_sec") is not None else "—")
+
+    def render_value(val: Any) -> str:
+        if isinstance(val, dict):
+            rows = "".join(f"<dt>{esc(k)}</dt><dd>{render_value(v)}</dd>" for k, v in val.items())
+            return f"<dl class=kv>{rows}</dl>"
+        if isinstance(val, list):
+            if not val:
+                return '<p class="empty">なし</p>'
+            cards = []
+            for idx, it in enumerate(val, 1):
+                if isinstance(it, dict):
+                    hd = esc(it.get("title") or it.get("name") or it.get("label") or it.get("id") or f"項目 {idx}")
+                    body_rows = "".join(
+                        f"<p><strong>{esc(k)}:</strong> {esc(v) if not isinstance(v, (dict, list)) else esc(json.dumps(v, ensure_ascii=False))}</p>"
+                        for k, v in it.items() if k not in ("title", "name", "label", "id") and v not in (None, "", [], {})
+                    )
+                    cards.append(f'<div class="card"><h3>{hd}</h3>{body_rows}</div>')
+                else:
+                    cards.append(f'<div class="card"><p>{esc(it)}</p></div>')
+            return f'<div class="grid">{"".join(cards)}</div>'
+        return f"<span>{esc(val)}</span>"
+
+    clip_cards = []
+    audits = data.get("clip_audits") if isinstance(data.get("clip_audits"), list) else []
+    for c in clips:
+        cid = esc(c.get("id", ""))
+        ts = esc(c.get("mmss") or "00:00")
+        cfile = esc(c.get("file") or f"clips/{c.get('id', '')}.mp4")
+        poster = esc(c.get("poster") or f"thumbs/{c.get('id', '')}.jpg")
+        audit = next((a for a in audits if isinstance(a, dict) and a.get("clip_id") == c.get("id")), {})
+        obs = esc(audit.get("observation") or audit.get("summary") or "")
+        clip_cards.append(
+            f'<article class="clip-card">'
+            f'<video controls preload="metadata" poster="{poster}" src="{cfile}"></video>'
+            f'<div class="clip-meta"><span class="badge">{cid}</span> <strong>{ts}</strong></div>'
+            f'{f"<p>{obs}</p>" if obs else ""}'
+            f'</article>'
+        )
+
+    extra_sections = []
+    reserved = {"title", "summary", "clip_audits"}
+    for key, val in data.items():
+        if key in reserved or val in (None, "", [], {}):
+            continue
+        extra_sections.append(f'<section><h2>{esc(key)}</h2>{render_value(val)}</section>')
+
+    cost_txt = ""
+    if isinstance(cost_info, dict) and cost_info.get("estimated"):
+        cost_txt = f' · 推定費用 ${esc(cost_info.get("total_usd"))}（約 ¥{esc(cost_info.get("total_jpy"))}）'
+
+    return f"""<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<style>
+:root{{--bg:#0d1713;--panel:#15251e;--line:#243d32;--fg:#eef4f1;--muted:#a4b7ae;--accent:#d3ff4d;--green:#205d43}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}}
+header{{padding:22px 24px;border-bottom:1px solid var(--line);background:#101d18}}
+header h1{{margin:0 0 6px;font-size:20px}}header p{{margin:0;color:var(--muted);font-size:12.5px}}
+main{{max-width:1180px;margin:0 auto;padding:20px 24px 48px}}
+section{{margin-bottom:28px}}h2{{font-size:16px;margin:0 0 12px;border-left:3px solid var(--accent);padding-left:10px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}}
+.card,.clip-card{{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}}
+.card h3{{margin:0 0 6px;font-size:15px}}.card p,.clip-card p{{margin:6px 0}}
+.kv{{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}}.kv dt{{color:var(--muted);font-weight:600}}.kv dd{{margin:0}}
+.badge{{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--green);color:var(--accent);font-weight:700;font-size:11.5px}}
+.clip-card video{{width:100%;border-radius:8px;background:#000;aspect-ratio:16/9}}
+.clip-meta{{display:flex;gap:8px;align-items:center;margin-top:8px}}.empty{{color:var(--muted)}}
+</style></head><body>
+<header>
+  <h1>{title}</h1>
+  <p>スポーツ: {sport_lbl} · スキル: {skill_lbl} · 対象: {team_lbl} · モデル: {model_lbl} ({think_lbl}) · 応答 {wall_lbl}s{cost_txt}</p>
+</header>
+<main>
+  {f'<section><h2>サマリー</h2><div class="card"><p>{summary}</p></div></section>' if summary else ''}
+  <section><h2>映像クリップ ({len(clips)})</h2><div class="grid">{"".join(clip_cards) or '<p class="empty">クリップなし</p>'}</div></section>
+  {"".join(extra_sections)}
+</main>
+{SN_LOADING_UX_SNIPPET}
+</body></html>"""
+
+
 def _render_opponent_fallback_html(
     data: dict[str, Any],
     clips: list[dict[str, Any]],

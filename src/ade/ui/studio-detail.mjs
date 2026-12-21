@@ -242,15 +242,20 @@ export function detailView(ctx, s, nav, back, refresh) {
   async function startVideoReview(row) {
     const targetVideo = row.videos?.find(v => v.playback);
     if (!targetVideo || !fresh()) return;
-    const defaultSkill = row.game.kind === 'enemy' ? 'opponent-scouting-gameplan'
-      : row.game.kind === 'individual' ? 'player-individual-analysis'
-      : 'own-team-match-review';
-    const skillSel = select('分析スキル', [
-      { value: 'own-team-match-review', text: '自チーム分析（own-team-match-review）' },
-      { value: 'opponent-scouting-gameplan', text: '敵チーム分析・スカウティング（opponent-scouting-gameplan）' },
-      { value: 'player-individual-analysis', text: '選手個人分析（player-individual-analysis）' },
-      { value: 'coach-training-review', text: 'コーチ練習レビュー（coach-training-review）' }
-    ], defaultSkill, () => syncFields());
+    const registryList = Array.isArray(ctx.info().videoSkills) && ctx.info().videoSkills.length
+      ? ctx.info().videoSkills
+      : [
+        { id: 'own-team-match-review', sport: 'soccer', mode: 'own', shortLabel: '自チーム分析', defaultForKinds: ['own', 'other'], fields: ['teamName', 'ownKit', 'opponentName', 'opponentKit'] },
+        { id: 'opponent-scouting-gameplan', sport: 'soccer', mode: 'opponent', shortLabel: '敵チーム分析・スカウティング', defaultForKinds: ['enemy'], fields: ['teamName', 'ownKit', 'opponentName', 'opponentKit'] },
+        { id: 'player-individual-analysis', sport: 'soccer', mode: 'player', shortLabel: '選手個人分析', defaultForKinds: ['individual'], fields: ['teamName', 'ownKit', 'opponentName', 'opponentKit', 'playerName', 'playerKit'] },
+        { id: 'coach-training-review', sport: 'soccer', mode: 'coach', shortLabel: 'コーチ練習レビュー', defaultForKinds: [], fields: ['teamName', 'ownKit'] }
+      ];
+    const defaultSkill = (registryList.find(s => Array.isArray(s.defaultForKinds) && s.defaultForKinds.includes(row.game.kind))
+      ?? registryList[0]).id;
+    const skillSel = select('分析スキル', registryList.map(s => ({
+      value: s.id,
+      text: (s.shortLabel || s.label || s.id) + (s.custom ? '（' + s.sport + '・カスタム）' : '（' + s.id + '）')
+    })), defaultSkill, () => syncFields());
     const teamNameIn = h('input', { type: 'text', value: team.name, maxlength: 80, placeholder: '自チーム名' });
     const ownKitIn = h('input', { type: 'text', value: '', maxlength: 120, placeholder: '例: 青・水色ユニフォーム（必須推奨）' });
     const oppNameIn = h('input', { type: 'text', value: '', maxlength: 80, placeholder: '例: 対戦相手名（任意）' });
@@ -262,13 +267,12 @@ export function detailView(ctx, s, nav, back, refresh) {
     const oppNameRow = h('label', '', '相手チーム名', oppNameIn);
     const oppKitRow = h('label', '', '相手ユニフォーム色', oppKitIn);
     const syncFields = () => {
-      const sk = skillSel.value;
-      const isPlayer = sk === 'player-individual-analysis';
-      const isCoach = sk === 'coach-training-review';
-      playerNameRow.hidden = !isPlayer;
-      playerKitRow.hidden = !isPlayer;
-      oppNameRow.hidden = isCoach;
-      oppKitRow.hidden = isCoach;
+      const chosen = registryList.find(s => s.id === skillSel.value) ?? registryList[0];
+      const fset = new Set(Array.isArray(chosen?.fields) ? chosen.fields : ['teamName', 'ownKit']);
+      playerNameRow.hidden = !fset.has('playerName');
+      playerKitRow.hidden = !fset.has('playerKit');
+      oppNameRow.hidden = !fset.has('opponentName');
+      oppKitRow.hidden = !fset.has('opponentKit');
     };
     syncFields();
     const thinkSel = select('推論レベル', [
