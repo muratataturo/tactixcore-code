@@ -4,6 +4,7 @@ import { planAnalysis, executeAnalysis } from '../analysis.mjs';
 import { describePlan, digest } from '../analysis-plan.mjs';
 import { verifyReport } from '../reports.mjs';
 import { inspectPlayground } from '../doctor.mjs';
+import { loadVideoSkillRegistry } from '../video-skills.mjs';
 import { ensure, line, AdeError } from './errors.mjs';
 import { allowedText } from './workspace.mjs';
 
@@ -21,26 +22,27 @@ function local(roots, input) {
 }
 
 const manifests = ['soccer-ownteam', 'soccer-opponent', 'soccer-player'];
-const reviews = ['own-team-match-review', 'opponent-scouting-gameplan', 'player-individual-analysis', 'coach-training-review'];
 const vertexModels = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'];
 const vertexThinking = ['low', 'medium', 'high'];
 
-function inputs(form) {
+function inputs(form, registry) {
   const { skill, team, game, opponent, player, input, videos, bundle,
     runner, model, thinkingLevel, allowVertexMedia, teamName, ownKit,
     opponentName, opponentKit, playerName, playerKit, maxClips, clipsSpec, useAnnotations,
     rerenderFrom, seededAnnosJson } = form ?? {};
-  ensure([...manifests, ...reviews].includes(skill));
+  const videoSkill = registry.byId.get(skill) ?? null;
+  ensure(manifests.includes(skill) || Boolean(videoSkill));
   const spec = { skill, team: line(team, 80) };
-  if (skill === 'soccer-opponent' || skill === reviews[1]) spec.opponent = line(opponent, 80);
+  if (skill === 'soccer-opponent' || videoSkill?.mode === 'opponent') spec.opponent = line(opponent, 80);
   if (skill === 'soccer-player') spec.player = line(player, 80);
-  if (skill === reviews[2] && player) spec.player = line(player, 80);
+  if (videoSkill?.mode === 'player' && player) spec.player = line(player, 80);
   if (manifests.includes(skill)) {
     spec.game = line(game, 80);
     spec.input = line(input, 1024);
   } else {
     if (game) spec.game = line(game, 80);
-    ensure(Array.isArray(videos) && videos.length && videos.length <= (skill === reviews[0] ? 1 : 3),
+    const maxV = videoSkill?.maxVideos ?? 1;
+    ensure(Array.isArray(videos) && videos.length && videos.length <= maxV,
       'VIDEO_COUNT', '対象映像の数を確認してください。');
     spec.videos = videos.map(video => line(video, 2048));
     if (bundle) spec.bundle = line(bundle, 1024);
@@ -74,7 +76,8 @@ function inputs(form) {
 export function analysisService(root, env, { keyAvailable, offline = false, start, vertexProject, vertexLocation, studioCacheDir } = {}) {
   const allowedInputRoots = studioCacheDir ? [root, studioCacheDir] : [root];
   function review(form) {
-    const spec = inputs(form);
+    const registry = loadVideoSkillRegistry({ playgroundRoot: root });
+    const spec = inputs(form, registry);
     try {
       const videos = spec.videos?.map(url => {
         if (!/^https:\/\//i.test(url)) return local(allowedInputRoots, url);
@@ -85,7 +88,7 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
       // Project-relative options are resolved here. Only the existing Code
       // planner chooses the engine and constructs its argument array.
       const isVertex = spec.runner === 'vertex';
-      const plan = planAnalysis(spec.skill === reviews[0] ? 'soccer-ownteam' : spec.skill, {
+      const plan = planAnalysis(spec.skill === 'own-team-match-review' ? 'soccer-ownteam' : spec.skill, {
         playground: root, env, studioCacheDir, team: spec.team, game: spec.game, opponent: spec.opponent, player: spec.player,
         input: spec.input && local(root, spec.input), video: videos?.[0], videos,
         reviewBundle: !isVertex && spec.bundle ? local(root, spec.bundle) : undefined,

@@ -1,11 +1,11 @@
 import { matchReport } from './match.mjs';
 import { ensure } from './errors.mjs';
 import { digest } from '../analysis-plan.mjs';
+import { BUILTIN_VIDEO_SKILLS } from '../video-skills.mjs';
 
 export const skillNames = {
   'soccer-ownteam': '自チーム分析', 'soccer-opponent': '対戦相手分析', 'soccer-player': '選手分析',
-  'own-team-match-review': '自チーム映像レビュー', 'opponent-scouting-gameplan': '対戦相手スカウティング',
-  'player-individual-analysis': '選手個人映像分析', 'coach-training-review': 'コーチ練習映像レビュー'
+  ...Object.fromEntries(BUILTIN_VIDEO_SKILLS.map(s => [s.id, s.label]))
 };
 
 export function matchAnswer(match, half = 0, player) {

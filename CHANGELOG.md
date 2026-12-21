@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.123.0
+
+- **Step A + Step B: 単一 `Video Skill Registry` 化 & `.agents/skills/*/skill.json` 動的ディスカバリ＋汎用 HTML レンダラー**:
+  - `src/video-skills.mjs` を新設し、組み込み 4 スキル定義および `<playground>/.agents/skills/<id>/skill.json`（シンボリックリンク・サイズ超過・トラバーサル拒否、組み込み上書き防止）の動的検出を一元化。
+  - `src/analysis.mjs` / `src/reports.mjs` / `src/ade/local.mjs` / `src/ade/analysis.mjs` / `src/ade/host.mjs` / `src/ade/pi.mjs` / `src/ade/ui/studio-detail.mjs` / `src/interactive.mjs` がすべて `src/video-skills.mjs` を参照するよう統一（スキル追加時の複数箇所修正を撤廃）。
+  - `runtime/vertex-review/scripts/vertex_review.py` に `custom` モード（`--skill-id` / `--sport` / `--prompt-file` / `--schema-file` / `--template-file`）と、`render_vertex_report.py` にスポーツ・スキーマ非依存の自己完結 `render_generic_html()` を追加。
+
 ## 0.122.1
 
 - **「動画から分析」ボタン押下時の `TypeError`（接続確認トースト誤表示）を修正**: `src/ade/ui/studio-detail.mjs` のモーダル内 `select()` 呼び出しが `render.mjs` の引数シグネチャ `(label, options[{value, text}], value, onchange)` と一致していなかったため開く際に例外が発生していました。全 3 箇所（分析スキル・推論レベル・最大クリップ数）を正しい形式へ修正し、`render.mjs` の `select()` も `onchange` 省略に対応しました。

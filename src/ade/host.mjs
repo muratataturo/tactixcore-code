@@ -4,6 +4,7 @@ import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'nod
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import pkg from '../../package.json' with { type: 'json' };
 import { digest } from '../analysis-plan.mjs';
+import { loadVideoSkillRegistry } from '../video-skills.mjs';
 import { reviewCandidates } from '../improve.mjs';
 import { openStore, newThread, message } from './store.mjs';
 import { openWorkspace, checkout, changes, allowedText, isCheckout, inspectWorktree, removeWorktree } from './workspace.mjs';
@@ -149,28 +150,17 @@ export function createHost(options) {
   const jobs = new Map();
   const queues = new Map();
   const studioThreadTargets = new Map();
-  const STUDIO_VIDEO_REVIEW_RE = /(?:自チーム分析|敵チーム分析|相手チーム分析|相手分析|スカウティング|選手個人分析|選手分析|個人分析|コーチ練習|練習レビュー|トレーニングレビュー|own-team-match-review|opponent-scouting-gameplan|player-individual-analysis|coach-training-review|(?:動画|映像).*(?:分析|レポート|review|report)|(?:分析|レポート).*(?:動画|映像))/i;
-  const STUDIO_VIDEO_SKILLS = ['own-team-match-review', 'opponent-scouting-gameplan', 'player-individual-analysis', 'coach-training-review'];
-
-  function detectStudioVideoSkill(text, gameKind) {
-    if (/(?:敵チーム分析|相手チーム分析|相手分析|スカウティング|opponent-scouting-gameplan)/i.test(text)) return 'opponent-scouting-gameplan';
-    if (/(?:選手個人分析|選手分析|個人分析|player-individual-analysis)/i.test(text)) return 'player-individual-analysis';
-    if (/(?:コーチ練習|練習レビュー|トレーニングレビュー|coach-training-review)/i.test(text)) return 'coach-training-review';
-    if (/(?:自チーム分析|own-team-match-review)/i.test(text)) return 'own-team-match-review';
-    if (gameKind === 'enemy') return 'opponent-scouting-gameplan';
-    if (gameKind === 'individual') return 'player-individual-analysis';
-    return 'own-team-match-review';
-  }
+  const getVideoRegistry = () => loadVideoSkillRegistry({ playgroundRoot: field });
+  const skillLabel = id => getVideoRegistry().byId.get(id)?.label ?? skillNames[id] ?? id;
 
   function buildStudioVideoPlan(targetKey, opts = {}) {
     ensure(!offline, 'OFFLINE', 'オフラインでは動画分析を起動できません。', 403);
     const auth = getVertexAuth();
     ensure(auth.available, 'NO_VERTEX_AUTH', auth.reason || 'Vertex AI の認証を設定してください（gcloud auth application-default login）。');
+    const registry = getVideoRegistry();
     const info = studio.describeTarget(targetKey);
-    const defaultSkill = info.gameKind === 'enemy' ? 'opponent-scouting-gameplan'
-      : info.gameKind === 'individual' ? 'player-individual-analysis'
-      : 'own-team-match-review';
-    const skill = STUDIO_VIDEO_SKILLS.includes(opts.skill) ? opts.skill : defaultSkill;
+    const skillObj = registry.byId.get(opts.skill) ?? registry.defaultSkillForKind(info.gameKind);
+    const skill = skillObj.id;
     const model = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'].includes(opts.model)
       ? opts.model : 'gemini-4-neon';
     const thinkingLevel = ['low', 'medium', 'high'].includes(opts.thinkingLevel) ? opts.thinkingLevel : 'medium';
@@ -185,8 +175,8 @@ export function createHost(options) {
     const opponentKit = cleanOpt(opts.opponentKit, 120);
     const playerName = cleanOpt(opts.playerName, 80);
     const playerKit = cleanOpt(opts.playerKit, 120);
-    const opponent = skill === 'opponent-scouting-gameplan' ? cleanId(opts.opponent, 'opponent') : undefined;
-    const player = skill === 'player-individual-analysis' ? cleanId(opts.player, 'player') : undefined;
+    const opponent = skillObj.mode === 'opponent' ? cleanId(opts.opponent, 'opponent') : undefined;
+    const player = skillObj.mode === 'player' ? cleanId(opts.player, 'player') : undefined;
     const spec = {
       skill,
       team: info.teamId,
@@ -560,14 +550,14 @@ export function createHost(options) {
     const user = message('user', text, { model: isLocal ? 'local' : provider.id, mode, skill: input.skill, studioSha,
       attachments: attachments.map(({ path, sha }) => ({ path, sha })) });
     t.messages.push(user);
-    if (!isCommand && t.studio && STUDIO_VIDEO_REVIEW_RE.test(text)) {
+    if (!isCommand && t.studio && getVideoRegistry().matchesVideoRequest(text)) {
       const activeVertex = vertexAuth ?? getVertexAuth();
       const boundKeys = studioThreadTargets.get(t.id);
       if (boundKeys?.length && !offline && activeVertex.available) {
         let plan;
         try {
           const info = studio.describeTarget(boundKeys[0]);
-          const chosenSkill = detectStudioVideoSkill(text, info.gameKind);
+          const chosenSkill = getVideoRegistry().detectSkill(text, info.gameKind);
           plan = buildStudioVideoPlan(boundKeys[0], { skill: chosenSkill });
         } catch (error) {
           t.messages.push(message('assistant', error instanceof AdeError ? error.message
@@ -576,7 +566,7 @@ export function createHost(options) {
           return {};
         }
         t.messages.push(message('assistant',
-          '選択中の試合の動画から **' + skillNames[plan.spec.skill] + '**（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
+          '選択中の試合の動画から **' + skillLabel(plan.spec.skill) + '**（Vertex AI）の承認カードを作成しました。カードの **分析を実行** を押すと、`dev` から動画をローカルキャッシュ（`studio-cache`）へ取得してレポート生成を開始します（この時点ではダウンロード・外部送信・課金は発生しません）。',
           { plan, via: 'local', model: 'dev 動画分析' }));
         save(t);
         return {};
@@ -739,7 +729,7 @@ export function createHost(options) {
         maxClips: input.maxClips,
         useAnnotations: input.useAnnotations
       });
-      const labelName = skillNames[plan.spec.skill] ?? '動画分析';
+      const labelName = skillLabel(plan.spec.skill);
       const next = newThread('dev ・ ' + info.gameName.slice(0, 24) + '（' + labelName + '）');
       const defaultModel = defaultAiModelId({ openRouterAvailable: !!key && !offline, vertex: publicVertexStatus(getVertexAuth()) });
       if (defaultModel !== 'local') next.model = defaultModel;
@@ -764,7 +754,8 @@ export function createHost(options) {
         openRouterAvailable: !!key && !offline,
         vertex,
         providerAvailable: isProviderAvailable(vertex),
-        models, thinkingLevels, skills: skillNames,
+        models, thinkingLevels, skills: { ...skillNames, ...getVideoRegistry().skillNamesMap },
+        videoSkills: getVideoRegistry().publicSkills,
         agents: externalAgents, pipelines, relatedRepos: relatedRepos.map(r => r.name), commandPresets
       };
     }
@@ -1013,7 +1004,7 @@ export function createHost(options) {
       const prevFailed = m.failed;
       delete m.failed;
       m.started = true;
-      return running(t, skillNames[m.plan.spec.skill], async ({ signal, progress }) => {
+      return running(t, skillLabel(m.plan.spec.skill), async ({ signal, progress }) => {
         try {
           let executablePlan = m.plan;
           let videoPath = m.plan.spec.videos?.[0];

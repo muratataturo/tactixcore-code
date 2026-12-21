@@ -19,7 +19,7 @@ from google import genai
 from google.genai import types
 from google.oauth2.credentials import Credentials
 
-from render_vertex_report import estimate_vertex_cost, mmss, render_opponent_html, render_own_team_html
+from render_vertex_report import estimate_vertex_cost, mmss, render_generic_html, render_opponent_html, render_own_team_html
 from render_player_and_coach import render_coach_html, render_player_html
 from render_skill_templates import render_official_coach_html, render_official_player_html
 from generate_space_annotations import generate_space_annotations
@@ -1103,9 +1103,50 @@ def load_personalization_and_memory(
     return result
 
 
+CUSTOM_REVIEW_SCHEMA = {
+    "type": "OBJECT",
+    "required": ["title", "summary", "key_findings", "clip_audits", "next_actions", "limitations"],
+    "properties": {
+        "title": {"type": "STRING"},
+        "summary": {"type": "STRING"},
+        "key_findings": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["title", "detail"],
+                "properties": {
+                    "title": {"type": "STRING"},
+                    "detail": {"type": "STRING"},
+                    "clip_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+            },
+        },
+        "clip_audits": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["clip_id", "timestamp_mmss", "observation"],
+                "properties": {
+                    "clip_id": {"type": "STRING"},
+                    "timestamp_mmss": {"type": "STRING"},
+                    "observation": {"type": "STRING"},
+                },
+            },
+        },
+        "next_actions": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "limitations": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--mode", choices=["own", "opponent", "player", "coach"], required=True)
+    ap.add_argument("--mode", choices=["own", "opponent", "player", "coach", "custom"], required=True)
+    ap.add_argument("--skill-id", default="")
+    ap.add_argument("--sport", default="soccer")
+    ap.add_argument("--prompt-file", default=None)
+    ap.add_argument("--schema-file", default=None)
+    ap.add_argument("--template-file", default=None)
     ap.add_argument("--team-id", required=True)
     ap.add_argument("--team-name", required=True)
     ap.add_argument("--own-kit", required=True)
@@ -1386,6 +1427,32 @@ def main() -> int:
                 f"- 次のクリップIDをすべて1件ずつ clip_audits に返すこと: {clip_ids_str}"
             )
             schema = OWN_TEAM_SCHEMA
+        elif args.mode == "custom":
+            if args.prompt_file and Path(args.prompt_file).is_file():
+                base_prompt = Path(args.prompt_file).read_text(encoding="utf-8")
+                prompt = (
+                    f"{base_prompt}\n\n"
+                    f"- スポーツ/種別: {args.sport}\n"
+                    f"- 対象チーム: {args.team_name}（{args.own_kit}）\n"
+                    f"- 相手チーム: {args.opponent_name}（{args.opponent_kit}）\n"
+                    f"- 対象選手: {args.player_name}（{args.player_kit}）\n"
+                    f"- クリップID: {clip_ids_str}\n"
+                    "与えられたクリップに映っている事象のみを根拠にし、未視聴区間は断定しないでください。"
+                )
+            else:
+                prompt = (
+                    f"あなたは{args.sport}の専門アナリストです。以下の動画クリップだけを根拠に、"
+                    f"スキル「{args.skill_id or 'custom'}」の分析レポート JSON を日本語で作成してください。\n"
+                    f"- 対象チーム: {args.team_name}（{args.own_kit}）\n"
+                    f"- 相手チーム: {args.opponent_name}（{args.opponent_kit}）\n"
+                    f"- 対象選手: {args.player_name}（{args.player_kit}）\n"
+                    "- 与えられたクリップに実際に映っている・聞こえる事象だけを記述し、未視聴時間の事象は推測・断定せず limitations に明記する。\n"
+                    f"- 次のクリップIDをすべて1件ずつ clip_audits に返すこと: {clip_ids_str}"
+                )
+            if args.schema_file and Path(args.schema_file).is_file():
+                schema = json.loads(Path(args.schema_file).read_text(encoding="utf-8"))
+            else:
+                schema = CUSTOM_REVIEW_SCHEMA
         else:
             prompt = (
                 "あなたは対戦相手スカウティング専門の高校サッカー戦術アナリストです。以下の試合クリップ動画（音声付き・3fpsプロキシ）だけを根拠に、"
@@ -1448,6 +1515,8 @@ def main() -> int:
 
     meta = {
         "mode": args.mode,
+        "skill_id": args.skill_id or args.mode,
+        "sport": args.sport,
         "team_id": args.team_id,
         "team_name": args.team_name,
         "player_name": args.player_name,
@@ -1507,6 +1576,13 @@ def main() -> int:
             html_out = render_official_player_html(playground_root, parsed, clips, meta, initial_annotations=seeded_annos, has_base_3d=has_base_3d, run_dir=run_dir, highlight_url=args.highlight_url, cost_info=cost_info)
         else:
             html_out = render_player_html(parsed, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
+    elif args.mode == "custom":
+        if args.template_file and Path(args.template_file).is_file():
+            tpl = Path(args.template_file).read_text(encoding="utf-8")
+            safe_json = json.dumps(parsed, ensure_ascii=False).replace("</", "<\\/")
+            html_out = tpl.replace("__REPORT_DATA_JSON__", safe_json)
+        else:
+            html_out = render_generic_html(parsed, clips, meta, cost_info=cost_info)
     else:
         if (playground_root / ".agents/skills/coach-training-review/scripts/build_training_report.py").is_file():
             html_out = render_official_coach_html(playground_root, parsed, clips, meta, roster_players=roster_players, initial_annotations=seeded_annos, has_base_3d=has_base_3d, cost_info=cost_info, run_dir=run_dir)

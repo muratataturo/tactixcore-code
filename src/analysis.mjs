@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { profileDirectory } from './profile.mjs';
 import { Trace } from './telemetry.mjs';
 import { checkPlan } from './analysis-plan.mjs';
+import { loadVideoSkillRegistry } from './video-skills.mjs';
 import { artifactDigest, encodeReport } from './reports.mjs';
 import { detectVertexAuth } from './ade/vertex-auth.mjs';
 
@@ -353,22 +354,17 @@ const ALLOWED_THINKING_LEVELS = ['low', 'medium', 'high'];
 const ALLOWED_PREPROCESS_MODES = ['horizon', 'proxy'];
 const ALLOWED_HYBRID_RULES = ['a', 'b'];
 
-const VERTEX_SKILL_MODES = {
-  'soccer-ownteam': { mode: 'own', reportFamily: 'own-team-match-review', outSkill: 'soccer-ownteam' },
-  'own-team-match-review': { mode: 'own', reportFamily: 'own-team-match-review', outSkill: 'soccer-ownteam' },
-  'opponent-scouting-gameplan': { mode: 'opponent', reportFamily: 'opponent-scouting-gameplan', outSkill: 'opponent-scouting-gameplan' },
-  'soccer-player': { mode: 'player', reportFamily: 'player-individual-analysis', outSkill: 'soccer-player' },
-  'player-individual-analysis': { mode: 'player', reportFamily: 'player-individual-analysis', outSkill: 'soccer-player' },
-  'coach-training-review': { mode: 'coach', reportFamily: 'coach-training-review', outSkill: 'coach-training-review' },
-};
-
 function planVertexReview(skill, options) {
-  const spec = VERTEX_SKILL_MODES[skill];
+  const root = realpathSync(options.playground);
+  const registry = loadVideoSkillRegistry({ playgroundRoot: root });
+  const spec = registry.resolveSkill(skill);
+  if (!spec) {
+    throw new Error(`Unsupported Vertex review skill: ${skill}`);
+  }
   const mode = spec.mode;
   if (options.allowVertexMedia !== true) {
     throw new Error('Pass --allow-vertex-media to authorize sending match clips to Vertex AI');
   }
-  const root = realpathSync(options.playground);
   const team = id(options.team);
   const opponentId = mode === 'opponent' ? id(options.opponent) : undefined;
   const playerId = mode === 'player' && options.player ? id(options.player) : undefined;
@@ -423,6 +419,8 @@ function planVertexReview(skill, options) {
   const args = [
     entrypoint,
     '--mode', mode,
+    '--skill-id', spec.id,
+    '--sport', spec.sport ?? 'soccer',
     '--team-id', team,
     '--team-name', label(options.teamName ?? team),
     '--own-kit', label(options.ownKit ?? '自チームのユニフォーム指定なし'),
@@ -437,6 +435,9 @@ function planVertexReview(skill, options) {
     '--allow-vertex-media',
     '--run-dir', output
   ];
+  if (spec.promptFile) args.push('--prompt-file', spec.promptFile);
+  if (spec.schemaFile) args.push('--schema-file', spec.schemaFile);
+  if (spec.templateFile) args.push('--template-file', spec.templateFile);
   if (options.vertexAccount) args.push('--vertex-account', label(options.vertexAccount, 120));
   if (options.playerName) args.push('--player-name', label(options.playerName, 120));
   if (options.playerKit) args.push('--player-kit', label(options.playerKit, 160));
@@ -465,7 +466,7 @@ function planVertexReview(skill, options) {
   if (options.matchVideo) args.push('--match-video', realpathSync(resolve(options.matchVideo)));
   if (options.auditConcurrency) args.push('--audit-concurrency', String(Math.max(1, Math.min(8, Number(options.auditConcurrency) || 4))));
   const manifestSha256 = createHash('sha256').update(JSON.stringify({
-    schema: 'vertex-review-plan/v2', skill, mode, team, opponentId, game, video, model, thinkingLevel, preprocessMode, project, location,
+    schema: 'vertex-review-plan/v2', skill, skill_id: spec.id, sport: spec.sport, mode, team, opponentId, game, video, model, thinkingLevel, preprocessMode, project, location,
     ...(options.ownKit ? { ownKit: options.ownKit } : {}),
     ...(options.opponentName ? { opponentName: options.opponentName } : {}),
     ...(options.opponentKit ? { opponentKit: options.opponentKit } : {}),
@@ -483,8 +484,9 @@ function planVertexReview(skill, options) {
 }
 
 export function planAnalysis(skill, options) {
-  if (options.runner === 'vertex' && Object.hasOwn(VERTEX_SKILL_MODES, skill)) {
-    return planVertexReview(skill, options);
+  if (options.runner === 'vertex') {
+    const registry = options.playground ? loadVideoSkillRegistry({ playgroundRoot: realpathSync(options.playground) }) : loadVideoSkillRegistry();
+    if (registry.resolveSkill(skill)) return planVertexReview(skill, options);
   }
   if ((options.opponent !== undefined && !['soccer-opponent', 'opponent-scouting-gameplan'].includes(skill))
     || (options.player !== undefined && skill !== 'soccer-player')) {
