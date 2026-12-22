@@ -4,6 +4,14 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.129.0
+
+- **最新競合 PR（2026-12-22 午後）反映バッチ**:
+  - `src/ade/server.mjs`: SSE `streamEvents()` に `safeWrite()` 失敗時即切断と 30 分上限 `maxLife` タイマーを追加し、サスペンドされたクライアントによるソケット保持を防止（`hermes-agent#174432`）。
+  - `src/ade/ui/app.mjs`: `renderStatus()` に `lastStatusSig` 差分ガードを追加し、変更のないフレームでのフッター DOM 再構築を排除（`orca#77086`）。
+  - `src/ade/ui/text.mjs`: 単一行チャンクの `diffInlineLines()` で不要な `.split('\n')` を回避（`orca#77036`）。
+  - `src/ade/ui/styles.css`: `.choice .icon` / `.thread-item .icon` を `unicode-bidi: isolate` で保護し、RTL 名前の前でも先頭アイコン・接頭辞を安定表示（`t3code#62873`）。
+
 ## 0.128.0
 
 - **兄弟展開スイープ（`PATH` サニタイズ統一 & キュー再描画ガード）**:

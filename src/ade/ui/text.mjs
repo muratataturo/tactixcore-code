@@ -350,8 +350,8 @@ export function formatBytesJa(n) {
 export function diffInlineLines(oldText, newText) {
   if (typeof oldText !== 'string' || typeof newText !== 'string' || oldText === newText) return null;
   if (!oldText.length || !newText.length || oldText.length > 4000 || newText.length > 4000) return null;
-  const oldLines = oldText.endsWith('\n') ? oldText.slice(0, -1).split('\n') : oldText.split('\n');
-  const newLines = newText.endsWith('\n') ? newText.slice(0, -1).split('\n') : newText.split('\n');
+  const oldLines = oldText.includes('\n') ? (oldText.endsWith('\n') ? oldText.slice(0, -1).split('\n') : oldText.split('\n')) : [oldText];
+  const newLines = newText.includes('\n') ? (newText.endsWith('\n') ? newText.slice(0, -1).split('\n') : newText.split('\n')) : [newText];
   if (oldLines.length !== newLines.length || oldLines.length > 60) return null;
   const left = [];
   const right = [];

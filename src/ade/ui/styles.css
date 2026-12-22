@@ -127,6 +127,7 @@ pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; lin
 .new-thread, .nav-item, .thread-item, .choice, .starter {
   display: flex; width: 100%; align-items: center; text-align: left; gap: 10px; min-width: 0; unicode-bidi: plaintext;
 }
+.choice .icon, .thread-item .icon { flex-shrink: 0; unicode-bidi: isolate; }
 .new-thread, .nav-item { padding: 0 12px; height: 36px; font-size: 13px; }
 .new-thread { background: #1c302d; color: white; font-weight: 540; height: 38px; border-radius: 9px; }
 .new-thread:hover { background: #25453c; }
