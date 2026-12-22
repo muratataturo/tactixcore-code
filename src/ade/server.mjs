@@ -251,7 +251,10 @@ export async function startAde(options) {
           && fields.cookie?.split(/;\s*/).some(c => authorized(c, Buffer.from(reportCookie(handle)))),
         'DENIED', 'レポートを開き直してください。', 403);
         const resolved = host.resolveReportArtifact(handle, relPath);
-        ensure(resolved, 'NOT_FOUND', '成果物が見つかりません。', 404);
+        if (!resolved) {
+          res.writeHead(404, { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'text/plain; charset=utf-8' });
+          return res.end('Artifact not found');
+        }
         const ext = extname(resolved.path).toLowerCase();
         const contentType = REPORT_MIME[ext];
         ensure(contentType, 'DENIED', '許可されていない形式です。', 403);

@@ -265,6 +265,32 @@ def render_own_team_html(
                 "cameraReview": False,
             })
 
+    if not rep3d_js:
+        scenes_json_path = run_dir / "blender_3d/reconstruction/viewer/assets/scenes.json"
+        if scenes_json_path.is_file():
+            try:
+                loaded_3d = json.loads(scenes_json_path.read_text(encoding="utf-8"))
+                for sc in (loaded_3d.get("scenes") or []):
+                    if isinstance(sc, dict) and sc.get("id"):
+                        rep3d_js.append({
+                            "id": sc["id"],
+                            "clipId": sc.get("clipId") or sc["id"],
+                            "shortLabel": sc.get("shortLabel") or sc["id"],
+                            "phase": sc.get("phase") or "戦術局面",
+                            "time": sc.get("time") or "00:00",
+                            "dur": sc.get("dur") or "16秒",
+                            "title": sc.get("title") or sc["id"],
+                            "desc": sc.get("desc") or "",
+                            "actors": sc.get("actors") or 0,
+                            "residual": sc.get("residual") or "Vertex AI 推定",
+                            "ball": sc.get("ball") or "映像併用推奨",
+                            "ballWarn": bool(sc.get("ballWarn")),
+                            "isDef": bool(sc.get("isDef")),
+                            "cameraReview": False,
+                        })
+            except Exception:
+                pass
+
     # Shots & Excluded (avoid forbidden word '非シュート' in visible HTML!)
     shots_js = []
     excluded_js = []
@@ -582,8 +608,10 @@ def render_own_team_html(
     default_scene = rep3d_js[0]["id"] if rep3d_js else default_clip
     spatial_note = (
         f"代表{len(rep3d_js)}シーンのローカル校正済み3D・Tactical Labを埋め込み表示しています。右上の切替ボタンで「3D空間」と「Tactical Lab」を往復できます。"
-        if rep3d_js else
-        "この Vertex AI 単独実行では3D再構成/Tactical Labは未生成です（ローカルIPPE/Blender校正済みバンドルを --base-bundle で指定すると3D空間・Tactical Labがここに表示されます）。"
+        if (rep3d_js and has_base_3d) else
+        (f"Vertex AI 推定座標ベースの 3D空間・Tactical Lab（全{len(rep3d_js)}シーン）を自動生成して埋め込み表示しています。右上の切替ボタンで「3D空間」と「Tactical Lab」を往復できます（ローカル校正済み Blender バンドルは --base-bundle で置換可能）。"
+         if rep3d_js else
+         "3D空間・Tactical Labの生成データが見つかりませんでした。再レンダリングを実行してください。")
     )
     replacements = {
         "@@PAGE_TITLE@@": f"{meta['team_name']} 試合分析レポート · vs {meta['opponent_name']} (Vertex AI {meta['model']}) | Strategy Navigator",
@@ -1337,7 +1365,8 @@ def render_opponent_html(
         f'<div class="card" style="background:#161b17;color:#f1f5f1;"><div class="card-label" style="color:#9eb0a2;">合言葉 {i+1}</div><div style="font-size:15px;font-weight:600;margin-top:4px;">{esc(k)}</div></div>'
         for i, k in enumerate((data.get("coaching_keywords") or [])[:3])
     )
-    stage_iframe_src = f"blender_3d/reconstruction/viewer/index.html?clip={scenes_3d[0]['id']}&amp;scene={scenes_3d[0]['id']}" if has_base_3d else "about:blank"
+    has_any_3d = has_base_3d or (run_dir / "blender_3d/reconstruction/viewer/index.html").is_file()
+    stage_iframe_src = f"blender_3d/reconstruction/viewer/index.html?clip={scenes_3d[0]['id']}&amp;scene={scenes_3d[0]['id']}" if has_any_3d else "about:blank"
 
     body_html = f"""<!doctype html>
 <html lang="ja">
@@ -1447,7 +1476,7 @@ def render_opponent_html(
         <span id="scene-caption" style="font-size:13px;color:var(--text-2);"></span>
         <a id="open-stage-ext" href="{stage_iframe_src}" target="_blank" class="btn btn-sm">別タブで開く</a>
       </div>
-      {"<iframe id='stage-iframe' src='" + stage_iframe_src + "' style='width:100%;height:560px;border:1px solid var(--border);border-radius:8px;background:#0d120e;'></iframe>" if has_base_3d else "<div style='padding:24px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text-2);font-size:13px;'>Vertex AI 単独生成のため3D再構成/Tactical Labは未生成です。ローカル校正済みバンドルを <code>--base-bundle</code> で指定するとここに3D空間・Tactical Labが表示されます。<iframe id='stage-iframe' src='about:blank' style='display:none;'></iframe></div>"}
+      {"<iframe id='stage-iframe' src='" + stage_iframe_src + "' style='width:100%;height:560px;border:1px solid var(--border);border-radius:8px;background:#0d120e;'></iframe>" if has_any_3d else "<div style='padding:24px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text-2);font-size:13px;'>3D空間・Tactical Labデータが見つかりませんでした。再レンダリングを実行してください。<iframe id='stage-iframe' src='about:blank' style='display:none;'></iframe></div>"}
     </div>
   </section>
 
