@@ -39,7 +39,15 @@ export function inspector(ctx) {
     }
     if (refresh) await draw();
   }
-  if (ctx.info().studio.enabled) window.addEventListener('focus', () => checkStudio().catch(() => {}));
+  // Throttle idle focus checks and skip hidden tabs (orca #77211).
+  let lastStudioCheckAt = 0;
+  if (ctx.info().studio.enabled) {
+    window.addEventListener('focus', () => {
+      if (document.hidden || Date.now() - lastStudioCheckAt < 15_000) return;
+      lastStudioCheckAt = Date.now();
+      checkStudio().catch(() => {});
+    });
+  }
   function current() {
     const t = ctx.thread();
     if (!states.has(t.id)) {

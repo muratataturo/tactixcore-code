@@ -1270,11 +1270,12 @@ function setup() {
   narrow.addEventListener('change', () => { view = 'chat'; layout(); });
   document.addEventListener('keydown', e => {
     if (e.isComposing || switching || $('dialog').open) return;
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); quickOpenFile(); }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); void goToLineDialog(); }
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) { e.preventDefault(); copyActiveSurface(); }
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFindBar(); }
+    // Match physical key codes alongside key characters for non-Latin layouts (t3code #62925).
+    if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) { e.preventDefault(); palette(); }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key.toLowerCase() === 'p' || e.code === 'KeyP')) { e.preventDefault(); quickOpenFile(); }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key.toLowerCase() === 'g' || e.code === 'KeyG')) { e.preventDefault(); void goToLineDialog(); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC') && !window.getSelection()?.toString()) { e.preventDefault(); copyActiveSurface(); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key.toLowerCase() === 'f' || e.code === 'KeyF')) { e.preventDefault(); openFindBar(); }
     if (e.key === '?' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); shortcutsDialog(); }
     if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Backquote' || e.key === '`')) { e.preventDefault(); switchToPrevious().catch(showError); }
     if (e.altKey && (e.code === 'KeyN' || e.key === 'n')) { e.preventDefault(); newDialog(); }
@@ -1295,7 +1296,7 @@ function setup() {
     void refresh(thread().id, true).catch(() => {});
   });
   setInterval(() => {
-    if ($('timer') && thread().running) $('timer').textContent = duration(Date.now() - thread().running.at);
+    if (!document.hidden && $('timer') && thread().running) $('timer').textContent = duration(Date.now() - thread().running.at);
   }, 1000);
 }
 

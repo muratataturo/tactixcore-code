@@ -374,18 +374,20 @@ export async function changesPanel(ctx, s, draw) {
   const thread = ctx.thread();
   if (s.reviews) return reviewPanel(ctx, s, draw);
   if (s.allDiffs) {
-    const { items } = await ctx.query('allDiffs');
+    const { items, truncated = false, omittedCount = 0 } = await ctx.query('allDiffs');
     const disabled = thread.archived || !!thread.running;
+    const totalPending = items.length + omittedCount;
     const totalAdd = items.reduce((n, c) => n + c.added, 0);
     const totalDel = items.reduce((n, c) => n + c.removed, 0);
     return h('div', 'file-page',
       h('div', 'subnav',
         tool('変更一覧に戻る', 'back', () => { s.allDiffs = false; draw(); }),
-        h('b', '', 'まとめて差分表示（' + items.length + ' 件）'),
+        h('b', '', 'まとめて差分表示（' + items.length + (truncated ? ' / ' + totalPending : '') + ' 件）'),
         h('span', 'push'),
         h('span', 'positive', '+' + totalAdd),
         h('span', 'negative', '−' + totalDel)),
       h('div', 'combined-diff-scroll',
+        truncated && h('div', 'callout', '表示上限に達したため、残り ' + omittedCount + ' 件の差分は省略しています。個別の変更から確認してください。'),
         items.length
           ? items.map(item => {
             const { lines } = diffView(item.parts);
@@ -399,10 +401,10 @@ export async function changesPanel(ctx, s, draw) {
               lines);
           })
           : empty('確認待ちの変更案はありません', 'ファイルを編集するか、Pi の変更提案を作成するとまとめてレビューできます。')),
-      items.length > 0 && h('div', 'bottom-bar',
+      totalPending > 0 && h('div', 'bottom-bar',
         button('すべて却下', 'close', async () => { await ctx.action('rejectAll'); s.allDiffs = false; draw(); }, 'btn', { disabled }),
         h('span', 'push'),
-        button('すべて反映 (' + items.length + ')', 'check', async () => { await ctx.action('approveAll'); s.allDiffs = false; draw(); }, 'btn primary', { disabled })));
+        button('すべて反映 (' + totalPending + ')', 'check', async () => { await ctx.action('approveAll'); s.allDiffs = false; draw(); }, 'btn primary', { disabled })));
   }
   if (s.change || s.gitPath) {
     const diff = s.change ? await ctx.query('diff', { change: s.change }) : await ctx.query('gitDiff', { path: s.gitPath });

@@ -24,6 +24,7 @@ import { commandPresets, runTerminalCommand, createProcessManager } from './term
 import { fetchBranchPrStatus } from './pr.mjs';
 
 // Idle-evicting diff stats cache (matching Orca #63841 SettledDiffCache).
+const MAX_ALL_DIFFS_BYTES = 2 * 1024 * 1024;
 const EMPTY_QUEUE = Object.freeze([]);
 const diffStatsCache = new Map();
 const DIFF_CACHE_IDLE_MS = 10 * 60_000;
@@ -820,11 +821,25 @@ export function createHost(options) {
       case 'git': return workspace(t).status();
       case 'prStatus': return fetchBranchPrStatus(workspace(t).root, { offline, demo, env });
       case 'allDiffs': {
+        // Stop generating combined diffs once the byte budget is spent (t3code #62969).
+        const requested = Number(input?.maxBytes);
+        const budget = Number.isFinite(requested) && requested > 0
+          ? Math.min(Math.floor(requested), MAX_ALL_DIFFS_BYTES)
+          : MAX_ALL_DIFFS_BYTES;
+        const pendingChanges = t.changes.filter(ch => ch.status === 'pending');
         const items = [];
-        for (const c of t.changes.filter(ch => ch.status === 'pending')) {
-          items.push({ ...summarize(c), parts: changes(c.before, c.after) });
+        let spent = 0;
+        let truncated = false;
+        for (const c of pendingChanges) {
+          if (spent >= budget) { truncated = true; break; }
+          const parts = changes(c.before, c.after);
+          let bytes = 0;
+          for (const p of parts) bytes += Buffer.byteLength(p.text);
+          if (items.length > 0 && spent + bytes > budget) { truncated = true; break; }
+          items.push({ ...summarize(c), parts });
+          spent += bytes;
         }
-        return { items };
+        return { items, truncated, omittedCount: pendingChanges.length - items.length };
       }
       case 'gitDiff': return workspace(t).gitDiff(input.path);
       case 'prDraft': {
