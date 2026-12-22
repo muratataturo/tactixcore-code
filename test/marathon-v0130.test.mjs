@@ -49,6 +49,7 @@ test('v0.130.0: non-Latin keyboard code fallbacks, hidden-tab throttling, and ze
   assert.match(inspector, /document\.hidden \|\| Date\.now\(\) - lastStudioCheckAt < 15_000/);
 
   const source = readFileSync(new URL('../src/ade/ui/source.mjs', import.meta.url), 'utf8');
+  assert.match(source, /e\.code === 'KeyS'/);
   assert.doesNotMatch(source, /Array\.from\(/);
   const countLinesFn = source.match(/function countSplitLines[\s\S]*?\n\}/)?.[0];
   const gutterFn = source.match(/function gutter[\s\S]*?\n\}/)?.[0];

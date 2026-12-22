@@ -82,7 +82,7 @@ export function editor(text, onInput, submit) {
     oninput: changed, onkeyup: locate, onclick: locate, onselect: locate,
     onkeydown: e => {
       if (e.isComposing) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); submit().catch(showError); }
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) { e.preventDefault(); submit().catch(showError); }
       if (e.key === 'Escape') tabMovesFocus = true;
       if (e.key === 'Tab' && !tabMovesFocus) {
         e.preventDefault();

@@ -10,7 +10,7 @@
   - `src/ade/host.mjs` / `src/ade/ui/panels.mjs`: `allDiffs` に合計バイト上限（`MAX_ALL_DIFFS_BYTES = 2 MiB`）を導入し、上限到達時に差分生成を打ち切って `{ items, truncated, omittedCount }` を返し、UI に省略件数の警告を表示しつつ「すべて反映」の件数を全未承認件数に整合（`t3code#62969`）。
   - `src/ade/ui/app.mjs`: `K` / `P` / `G` / `C` / `F` ショートカットに `e.code` フォールバックを追加し、非ラテン配列でも動作するよう改善（`t3code#62925`）。あわせてタイマー更新 `setInterval` に `!document.hidden` ガードを追加（`orca#77211`）。
   - `src/ade/ui/inspector.mjs`: ウィンドウ `focus` 時の `checkStudio()` を非表示タブ除外・15 秒間隔スロットルに変更し、不要な再確認を削減（`orca#77211`）。
-  - `src/ade/ui/source.mjs`: `gutter()` を中間配列・クロージャなしの `for` ループ生成に置換。
+  - `src/ade/ui/source.mjs`: `gutter()` を中間配列・クロージャなしの `for` ループ生成に置換し、`Cmd/Ctrl+S` 保存ショートカットに `e.code === 'KeyS'` フォールバックを追加（`t3code#62925`）。
 
 ## 0.129.0
 
