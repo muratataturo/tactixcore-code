@@ -4,6 +4,15 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.126.0
+
+- **競合最新 PR 反映マラソン Batch 2（R126–R150: `t3code` / `orca` / `hermes-agent` / `pi`）**:
+  - `src/ade/studio-media.mjs`: HTTP `502` / `504` の明示エラーマップ（`hermes-agent#174206`）、`Buffer.concat` 直後のチャンク解放（`orca#76694`）、`length <= 0` 事前検証および `counted` ガードによる `active` 負値防止（`t3code#62630` / `#62651`）。
+  - `src/video-skills.mjs` & `src/sport-profiles.mjs`: パスを含まない単一マニフェスト要約 API（`describeManifest()` / `describeProfile()`、`hermes-agent#174349`）。
+  - `src/ade/models.mjs`: `MODEL_IDS` / `isSupportedModelId()` 単一ソース検証（`pi#13372`）。
+  - `src/ade/ui/panels.mjs`: マルチスポーツ表記統一（`コート / ピッチで開く`、`試合記録を切り替えますか？`、`orca#76658`）。
+  - `src/ade/ui/enhancements.css`: `.combined-diff-scroll` に `scrollbar-gutter: stable`（`pi#13391`）。
+
 ## 0.125.0
 
 - **競合最新 PR 反映マラソン Batch 1（R101–R125: `t3code` / `orca` / `hermes-agent` / `pi`）**:

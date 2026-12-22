@@ -360,7 +360,7 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 }
 
 /* Combined diff view & PR status card (orca #64541 / t3code #60001) */
-.combined-diff-scroll { flex: 1 1 auto; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.combined-diff-scroll { flex: 1 1 auto; overflow-y: auto; scrollbar-gutter: stable; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .combined-section { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--paper); }
 .combined-section > summary {
   display: flex;

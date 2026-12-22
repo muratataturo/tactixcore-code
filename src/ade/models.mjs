@@ -53,3 +53,5 @@ export const thinkingLevels = [
 ];
 
 export const THINKING_LEVEL_IDS = new Set(thinkingLevels.map(level => level.id));
+export const MODEL_IDS = new Set(models.map(model => model.id));
+export const isSupportedModelId = id => typeof id === 'string' && MODEL_IDS.has(id);

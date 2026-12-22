@@ -268,6 +268,26 @@ export function loadVideoSkillRegistry({ playgroundRoot } = {}) {
     custom: !s.builtin
   }));
 
+  // Single authoritative summary of what a skill manifest declares without leaking local paths (hermes-agent #174349).
+  function describeManifest(id) {
+    const s = resolveSkill(id);
+    if (!s) return null;
+    return Object.freeze({
+      id: s.id,
+      sport: s.sport,
+      mode: s.mode,
+      label: s.label,
+      shortLabel: s.shortLabel,
+      maxVideos: s.maxVideos,
+      requiredIds: [...s.requiredIds],
+      fields: [...s.fields],
+      custom: !s.builtin,
+      hasPromptFile: Boolean(s.promptFile),
+      hasSchemaFile: Boolean(s.schemaFile),
+      hasTemplateFile: Boolean(s.templateFile)
+    });
+  }
+
   return {
     skills,
     byId,
@@ -275,6 +295,7 @@ export function loadVideoSkillRegistry({ playgroundRoot } = {}) {
     skillNamesMap,
     publicSkills,
     resolveSkill,
+    describeManifest,
     defaultSkillForKind,
     detectSkill,
     matchesVideoRequest,
