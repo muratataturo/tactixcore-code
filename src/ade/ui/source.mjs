@@ -35,7 +35,10 @@ function tokens(file) {
 
 function gutter(text) {
   const length = countSplitLines(text);
-  return length > 8000 ? '' : Array.from({ length }, (_, i) => i + 1).join('\n');
+  if (length <= 0 || length > 8000) return '';
+  let out = '1';
+  for (let i = 2; i <= length; i++) out += '\n' + i;
+  return out;
 }
 
 export function source(file, targetLine) {
