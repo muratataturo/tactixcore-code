@@ -304,7 +304,7 @@ function toggleSidebar() {
     storageSet('localStorage', 'ade.sidebar', collapsed ? 'closed' : 'open');
   }
   layout();
-  if (anchor) requestAnimationFrame(() => restoreScrollAnchor(anchor));
+  if (anchor && !document.hidden) requestAnimationFrame(() => restoreScrollAnchor(anchor));
 }
 
 async function switchTo(id, internal = false, viewState) {
@@ -1000,14 +1000,21 @@ function renderLineage() {
   bar.replaceChildren(...nodes);
 }
 
+let lastBgSig = '';
 function renderBgWork() {
   const host = $('bg-work');
   if (!host) return;
   const active = state.threads.filter(item => item.running);
   if (!active.length) {
+    lastBgSig = '';
     if (host.childNodes.length) host.replaceChildren();
     return;
   }
+  const curId = thread().id;
+  const sig = curId + '|' + active.map(i => i.id + ':' + (i.title ?? '')).join('|');
+  // Skip rebuilding the inline <details> on unchanged poll frames (hermes-agent #174195).
+  if (sig === lastBgSig && host.childNodes.length) return;
+  lastBgSig = sig;
   const wasOpen = host.querySelector('details')?.open ?? false;
   const details = h('details', { class: 'inline-bg-work', open: wasOpen ? '' : null },
     h('summary', '', h('span', 'spinner'), h('b', '', active.length + ' 件のバックグラウンド処理が進行中'),
@@ -1016,13 +1023,15 @@ function renderBgWork() {
       icon(item.branch ? 'branch' : 'activity', 13),
       h('span', 'truncate', item.title),
       h('span', 'push'),
-      item.id !== thread().id
+      item.id !== curId
         ? button('開く', 'right', () => switchTo(item.id), 'text-btn')
         : h('small', '', '表示中')))));
   host.replaceChildren(details);
 }
 
+let lastThreadsSig = '';
 function renderThreads() {
+  const curId = thread().id;
   const q = normalizeSearchText(threadQuery);
   const baseList = state.threads.filter(t => t.archived === archive);
   const list = baseList.filter(t => {
@@ -1034,6 +1043,10 @@ function renderThreads() {
     }
     return true;
   });
+  const sig = JSON.stringify([archive, threadGroup, q, curId, list.map(t => [t.id, t.revision, t.title, t.pinned, t.running, t.pending, t.studioTeam, t.studioGame, t.branch, t.repo, t.updated])]);
+  // Avoid idle full-sidebar DOM repaints when poll data is unchanged (hermes-agent #174195).
+  if (sig === lastThreadsSig && $('threads').childNodes.length) return;
+  lastThreadsSig = sig;
   const byId = new Map(list.map(t => [t.id, t]));
   const childrenMap = new Map();
   const roots = [];
@@ -1076,7 +1089,15 @@ function renderThreads() {
   h('span', 'truncate', t.title, (t.studioTeam || t.repo) && h('small', 'truncate', t.studioTeam ? t.studioTeam + ' ／ ' + t.studioGame : t.repo)),
   t.pending > 0 && h('span', { class: 'counter', title: '確認待ちの変更案' }, t.pending),
   h('small', '', t.running ? '実行中' : (Date.now() - t.updated < 86400000 ? time(t.updated) : new Date(t.updated).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }))))));
-  if (!list.length) tree.append(h('p', 'muted', archive && q ? '一致するアーカイブがありません。' : 'スレッドがありません。'));
+  if (!list.length) {
+    tree.append(h('p', 'muted', archive && q ? '一致するアーカイブがありません。'
+      : (!archive && threadGroup !== 'all') ? 'このフィルタに一致するスレッドはありません。'
+      : 'スレッドがありません。'));
+    // Offer one-click filter reset when a group/search filter hides all threads (orca #76655).
+    if ((!archive && threadGroup !== 'all') || q) {
+      tree.append(button('フィルタを解除', 'refresh', () => { threadGroup = 'all'; threadQuery = ''; renderThreads(); }, 'text-btn'));
+    }
+  }
   $('utility').replaceChildren(button('スレッドを比較', 'split', compare, 'nav-item'),
     button(archive ? 'スレッドに戻る' : 'アーカイブ', archive ? 'back' : 'archive',
     () => { archive = !archive; threadQuery = ''; renderThreads(); }, 'nav-item'), button('設定', 'settings', settings, 'nav-item'));

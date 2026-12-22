@@ -392,24 +392,43 @@ function parseCustomSportManifest(dirName, dirPath) {
   });
 }
 
+const customSportCache = new Map();
+
 export function discoverCustomSportProfiles(playgroundRoot) {
   if (typeof playgroundRoot !== 'string' || !playgroundRoot) return [];
   const sportsRoot = join(playgroundRoot, '.agents', 'sports');
-  if (!existsSync(sportsRoot)) return [];
+  if (!existsSync(sportsRoot)) { customSportCache.delete(playgroundRoot); return []; }
   let rootStat;
   try { rootStat = lstatSync(sportsRoot); } catch { return []; }
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return [];
   const builtinIds = new Set(BUILTIN_SPORT_PROFILES.map(p => p.id));
-  const found = [];
   let entries = [];
   try { entries = readdirSync(sportsRoot).sort(); } catch { return []; }
+  const sigParts = [String(rootStat.mtimeMs)];
+  const candidateDirs = [];
   for (let i = 0; i < entries.length; i++) {
     const name = entries[i];
     if (!isValidSportId(name) || builtinIds.has(name)) continue;
-    const profile = parseCustomSportManifest(name, join(sportsRoot, name));
+    const dirPath = join(sportsRoot, name);
+    try {
+      const ds = lstatSync(dirPath);
+      const ms = lstatSync(join(dirPath, 'sport.json'));
+      sigParts.push(`${name}:${ds.mtimeMs}:${ms.mtimeMs}:${ms.size}:${ms.ino}`);
+      candidateDirs.push([name, dirPath]);
+    } catch { /* missing or unreadable manifest */ }
+  }
+  const sig = sigParts.join('|');
+  const cached = customSportCache.get(playgroundRoot);
+  if (cached && cached.sig === sig) return cached.items;
+  const found = [];
+  for (let i = 0; i < candidateDirs.length; i++) {
+    const [name, dirPath] = candidateDirs[i];
+    const profile = parseCustomSportManifest(name, dirPath);
     if (profile) found.push(profile);
     if (found.length >= MAX_CUSTOM_PROFILES) break;
   }
+  if (customSportCache.size >= 16) customSportCache.delete(customSportCache.keys().next().value);
+  customSportCache.set(playgroundRoot, { sig, items: found });
   return found;
 }
 
