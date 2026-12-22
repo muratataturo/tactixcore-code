@@ -184,6 +184,7 @@ function messageView(ctx, m, changesById, idx) {
     tool('実行記録のハッシュをコピー', 'copy', () => copy(refs.run_sha256))),
     h('code', 'result-path', refs.directory),
     h('div', 'actions', button('レポート', 'file', () => ctx.open('analysis', { report: m.id, part: 'report' })),
+      button('成果物・GCS', 'download', () => ctx.open('analysis', { report: m.id, part: 'artifacts' })),
       button('根拠', 'code', () => ctx.open('analysis', { report: m.id, part: 'evidence' })))),
   h('div', 'answer-actions', showPitch && [
     button(t.match.shots.find(shot => shot.id === m.focus).minute + '分の場面', 'pitch', () => ctx.open('pitch', {
