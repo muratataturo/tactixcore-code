@@ -12,6 +12,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,59 @@ SPACE_ANNO_SCHEMA = {
         },
     },
 }
+
+
+SPACE_MAX_OUTPUT_TOKENS = 16384
+
+
+def _request_space_json(
+    client: Any,
+    model: str,
+    prompt: str,
+    img_bytes: bytes,
+    thinking_level: str,
+    max_attempts: int = 2,
+) -> tuple[dict[str, Any], dict[str, int], float]:
+    """Request space annotation JSON with generous output budget (thinking tokens share
+    max_output_tokens) and fall back to LOW thinking on truncation or malformed JSON."""
+    t0 = time.perf_counter()
+    last_err: Exception | None = None
+    for attempt in range(max_attempts):
+        eff_level = thinking_level if attempt == 0 else "low"
+        level_enum = getattr(types.ThinkingLevel, eff_level.upper())
+        try:
+            resp = client.models.generate_content(
+                model=model,
+                contents=[types.Content(role="user", parts=[
+                    types.Part.from_text(text=prompt),
+                    types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
+                ])],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=SPACE_ANNO_SCHEMA,
+                    temperature=0.2,
+                    max_output_tokens=SPACE_MAX_OUTPUT_TOKENS,
+                    thinking_config=types.ThinkingConfig(thinking_level=level_enum),
+                ),
+            )
+            cand = resp.candidates[0] if getattr(resp, "candidates", None) else None
+            finish = str(getattr(cand, "finish_reason", "UNKNOWN"))
+            if "MAX_TOKENS" in finish:
+                raise ValueError(f"Output truncated (finish_reason={finish})")
+            parsed = json.loads(resp.text or "{}")
+            um = getattr(resp, "usage_metadata", None)
+            usage = {
+                "prompt_tokens": int(getattr(um, "prompt_token_count", 0) or 0),
+                "candidates_tokens": int(getattr(um, "candidates_token_count", 0) or 0),
+                "thoughts_tokens": int(getattr(um, "thoughts_token_count", 0) or 0),
+                "total_tokens": int(getattr(um, "total_token_count", 0) or 0),
+            }
+            return parsed, usage, round(time.perf_counter() - t0, 2)
+        except Exception as exc:
+            last_err = exc
+            if attempt + 1 < max_attempts:
+                time.sleep(1.5)
+    raise RuntimeError(f"Space annotation request failed after {max_attempts} attempts: {last_err}")
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -227,31 +281,13 @@ def generate_space_annotations(
             "- 矢印 (arrow_from_x, arrow_from_y) -> (arrow_to_x, arrow_to_y) はボール保持者や選手位置からそのスペースへ向かう実在方向にする。\n"
             "- label は12文字以内の自然な日本語（clip_01等の内部ID禁止）。space/share/play も実映像に即した簡潔な指導用日本語で書く。"
         )
-        t0 = time.perf_counter()
-        level_enum = getattr(types.ThinkingLevel, thinking_level.upper())
-        resp = client.models.generate_content(
+        parsed, usage, wall = _request_space_json(
+            client=client,
             model=model,
-            contents=[types.Content(role="user", parts=[
-                types.Part.from_text(text=prompt),
-                types.Part.from_bytes(data=strip_jpg.read_bytes(), mime_type="image/jpeg"),
-            ])],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=SPACE_ANNO_SCHEMA,
-                temperature=0.2,
-                max_output_tokens=4096,
-                thinking_config=types.ThinkingConfig(thinking_level=level_enum),
-            ),
+            prompt=prompt,
+            img_bytes=strip_jpg.read_bytes(),
+            thinking_level=thinking_level,
         )
-        wall = round(time.perf_counter() - t0, 2)
-        parsed = json.loads(resp.text or "{}")
-        um = resp.usage_metadata
-        usage = {
-            "prompt_tokens": int(getattr(um, "prompt_token_count", 0) or 0),
-            "candidates_tokens": int(getattr(um, "candidates_token_count", 0) or 0),
-            "thoughts_tokens": int(getattr(um, "thoughts_token_count", 0) or 0),
-            "total_tokens": int(getattr(um, "total_token_count", 0) or 0),
-        }
 
         idx = max(0, min(len(timestamps) - 1, int(parsed.get("best_frame_idx", 2))))
         time_sec = float(timestamps[idx])
@@ -316,17 +352,29 @@ def generate_space_annotations(
 
     t_all = time.perf_counter()
     annos: list[dict[str, Any]] = []
+    skipped_clips: list[dict[str, str]] = []
     tot_usage = {"prompt_tokens": 0, "candidates_tokens": 0, "thoughts_tokens": 0, "total_tokens": 0}
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
-        for a, u, _w in ex.map(_one, selected):
+        fut_to_cid = {ex.submit(_one, clip): clip.get("id", "unknown") for clip in selected}
+        for fut in concurrent.futures.as_completed(fut_to_cid):
+            cid = fut_to_cid[fut]
+            try:
+                a, u, _w = fut.result()
+            except Exception as exc:
+                reason = f"{type(exc).__name__}: {str(exc)[:200]}"
+                print(f"[space-annos] skipped {cid}: {reason}", file=sys.stderr)
+                skipped_clips.append({"clipId": str(cid), "error": reason})
+                continue
             annos.append(a)
             for k in tot_usage:
                 tot_usage[k] += u.get(k, 0)
     annos.sort(key=lambda x: x["clipId"])
+    skipped_clips.sort(key=lambda x: x["clipId"])
     out_json = run_dir / "initial_annotations.json"
     out_json.write_text(json.dumps(annos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     meta = {
         "model": model, "thinking_level": thinking_level, "count": len(annos),
+        "skipped_clips": skipped_clips,
         "wall_sec": round(time.perf_counter() - t_all, 2), "usage": tot_usage,
         "output_json": str(out_json), "verify_dir": str(verify_dir),
     }

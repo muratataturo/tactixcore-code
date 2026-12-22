@@ -215,3 +215,58 @@ print('WIN_OK')
   const out = execFileSync('python3', ['-c', py], { encoding: 'utf8' });
   assert.match(out, /WIN_OK/);
 });
+
+test('generate_space_annotations retries truncated JSON with LOW thinking and skips unrecoverable clips', () => {
+  const py = `
+import ast, json, time
+from pathlib import Path
+from types import SimpleNamespace
+
+src = Path('runtime/vertex-review/scripts/generate_space_annotations.py').read_text(encoding='utf-8')
+mod = ast.parse(src)
+wanted_assign = [n for n in mod.body if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') in ('SPACE_MAX_OUTPUT_TOKENS', 'SPACE_ANNO_SCHEMA') for t in n.targets)]
+wanted_fn = [n for n in mod.body if isinstance(n, ast.FunctionDef) and n.name == '_request_space_json']
+
+calls = []
+class FakeTypes:
+    ThinkingLevel = SimpleNamespace(LOW='LOW', MEDIUM='MEDIUM', HIGH='HIGH')
+    class Content:
+        def __init__(self, role, parts): pass
+    class Part:
+        @staticmethod
+        def from_text(text): return text
+        @staticmethod
+        def from_bytes(data, mime_type): return data
+    class ThinkingConfig:
+        def __init__(self, thinking_level): self.thinking_level = thinking_level
+    class GenerateContentConfig:
+        def __init__(self, **kw): self.__dict__.update(kw)
+
+class FakeModels:
+    def generate_content(self, model, contents, config):
+        calls.append((config.thinking_config.thinking_level, config.max_output_tokens))
+        if len(calls) == 1:
+            return SimpleNamespace(
+                text='{"best_frame_idx": 1, "note": "unterminated',
+                candidates=[SimpleNamespace(finish_reason='FinishReason.MAX_TOKENS')],
+                usage_metadata=None,
+            )
+        return SimpleNamespace(
+            text=json.dumps({'best_frame_idx': 2, 'best_time_sec': 3.0, 'note': 'ok', 'spaces': []}),
+            candidates=[SimpleNamespace(finish_reason='FinishReason.STOP')],
+            usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=20, thoughts_token_count=5, total_token_count=35),
+        )
+
+ns = {'Any': object, 'json': json, 'time': SimpleNamespace(perf_counter=lambda: 1.0, sleep=lambda _: None), 'types': FakeTypes}
+exec(compile(ast.Module(body=wanted_assign + wanted_fn, type_ignores=[]), 'gsa', 'exec'), ns)
+assert ns['SPACE_MAX_OUTPUT_TOKENS'] >= 16384
+parsed, usage, _ = ns['_request_space_json'](SimpleNamespace(models=FakeModels()), 'gemini-4-neon', 'p', b'img', 'medium')
+assert parsed['best_frame_idx'] == 2
+assert usage['total_tokens'] == 35
+assert calls == [('MEDIUM', 16384), ('LOW', 16384)], calls
+assert 'skipped_clips' in src and 'as_completed' in src
+print('GSA_RETRY_OK')
+`;
+  const out = execFileSync('python3', ['-c', py], { encoding: 'utf8' });
+  assert.match(out, /GSA_RETRY_OK/);
+});
