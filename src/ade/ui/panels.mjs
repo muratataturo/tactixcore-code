@@ -632,25 +632,131 @@ const missing = { adk_entrypoint: '分析モジュール', adk_python: 'Python �
 
 export async function analysisPanel(ctx, s, draw) {
   if (s.report) {
-    const part = s.part;
-    const back = () => { s.report = null; draw(); };
-    let body, sourcePath;
+    const part = s.part || 'report';
+    const back = () => { s.report = null; s.gcsPlan = null; s.gcsReceipt = null; draw(); };
+    const formatSize = bytes => bytes >= 1024 * 1024
+      ? (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+      : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' B';
+    let body, sourcePath, artifact = null;
     try {
-      const { text, path } = await ctx.query('report', { message: s.report, part });
-      sourcePath = path;
-      if (part === 'report') body = readingView(text);
-      else {
-        let value = text;
-        try { value = JSON.stringify(JSON.parse(text), null, 2); } catch { /* plain evidence */ }
-        body = h('pre', 'raw', value);
+      if (!s.artifact || s.artifact.messageId !== s.report) {
+        const info = await ctx.query('reportArtifact', { message: s.report });
+        s.artifact = { messageId: s.report, ...info };
+      }
+      artifact = s.artifact;
+    } catch { artifact = null; }
+    const isHtml = Boolean(artifact?.isHtml);
+    try {
+      if (part === 'artifacts') {
+        const gcsStatus = await ctx.query('gcsPublishStatus');
+        const gcsForm = (s.gcsForm ||= { bucket: gcsStatus.defaultBucket || '', title: '', allowNewTeam: false, allowNewMatch: false });
+        const planInfo = s.gcsPlan && s.gcsPlan.messageId === s.report ? s.gcsPlan : null;
+        const receiptInfo = s.gcsReceipt && s.gcsReceipt.messageId === s.report ? s.gcsReceipt : null;
+        const fileRows = (artifact?.files || []).map(f => h('div', 'artifact-row',
+          icon(f.isEntry ? 'spark' : 'file', 14),
+          h('span', 'artifact-name', f.name),
+          h('span', 'muted tiny mono', formatSize(f.size)),
+          h('span', 'push'),
+          f.isEntry && h('a', { class: 'text-btn', href: f.url, target: '_blank', rel: 'noopener noreferrer' }, '別タブで開く'),
+          h('a', { class: 'btn compact', href: f.downloadUrl, download: f.name }, icon('download', 13), 'ダウンロード')));
+        const gcsCard = h('section', 'gcs-card',
+          h('div', 'line-title', h('h3', '', 'GCS（dev）に反映'), h('span', 'push'),
+            h('span', 'badge' + (gcsStatus.available ? ' good' : ''), gcsStatus.available ? 'dev 連携可' : '未設定')),
+          !gcsStatus.available
+            ? h('p', 'muted tiny', gcsStatus.reason || 'GCS 公開スクリプトが見つかりません。')
+            : h('div', 'gcs-form',
+              h('p', 'muted tiny', '公開計画（読取専用）を作成し、内容確認後に dev バケットへ反映します。prd へは接続しません。'),
+              h('label', 'control', 'GCS バケット（任意・未指定時は既定値）',
+                h('input', {
+                  type: 'text', value: gcsForm.bucket, placeholder: 'your-dev-bucket', spellcheck: 'false',
+                  oninput: e => { gcsForm.bucket = e.target.value; }
+                })),
+              h('label', 'control', '表示タイトル（任意）',
+                h('input', {
+                  type: 'text', value: gcsForm.title, placeholder: '試合分析レポート',
+                  oninput: e => { gcsForm.title = e.target.value; }
+                })),
+              h('div', 'gcs-checks',
+                h('label', 'check-inline',
+                  h('input', { type: 'checkbox', checked: gcsForm.allowNewTeam, onchange: e => { gcsForm.allowNewTeam = e.target.checked; } }),
+                  '新規チーム作成を許可'),
+                h('label', 'check-inline',
+                  h('input', { type: 'checkbox', checked: gcsForm.allowNewMatch, onchange: e => { gcsForm.allowNewMatch = e.target.checked; } }),
+                  '新規試合追加を許可')),
+              h('div', 'actions',
+                button('公開計画を作成（読取専用）', 'shield', async () => {
+                  const res = await ctx.query('gcsPublishPlan', {
+                    message: s.report,
+                    bucket: gcsForm.bucket,
+                    title: gcsForm.title,
+                    allowNewTeam: gcsForm.allowNewTeam,
+                    allowNewMatch: gcsForm.allowNewMatch
+                  });
+                  s.gcsPlan = { messageId: s.report, ...res };
+                  s.gcsReceipt = null;
+                  notify('GCS（dev）公開計画を作成しました');
+                  draw();
+                }, 'btn compact')),
+              planInfo && h('div', 'gcs-plan',
+                h('div', 'meta', icon('shield', 13), h('b', '', '公開計画 '), h('code', '', planInfo.planDigest)),
+                h('p', 'tiny', `環境: ${planInfo.env} ／ バケット: ${planInfo.bucket || '既定'} ／ 版: ${planInfo.version || '自動'} ／ ${planInfo.fileCount} ファイル（${formatSize(planInfo.totalBytes)}）`),
+                (planInfo.requiresNewTeam || planInfo.requiresNewMatch) && h('p', 'tiny muted',
+                  [planInfo.requiresNewTeam && '新規チーム追加', planInfo.requiresNewMatch && '新規試合追加'].filter(Boolean).join('・')),
+                button('dev GCS に反映', 'play', async () => {
+                  const ok = await ask({
+                    title: 'GCS（dev）へ反映しますか？',
+                    detail: [
+                      h('p', '', `バケット: ${planInfo.bucket || '既定'} ／ 版: ${planInfo.version || '自動'} ／ ${planInfo.fileCount} ファイル（${formatSize(planInfo.totalBytes)}）`),
+                      h('code', '', planInfo.planDigest)],
+                    submit: 'dev に反映する'
+                  });
+                  if (!ok) return;
+                  const res = await ctx.query('gcsPublishApply', { planId: planInfo.planId, confirm: true });
+                  s.gcsReceipt = { messageId: s.report, ...res };
+                  s.gcsPlan = null;
+                  notify('GCS（dev）へ反映しました');
+                  draw();
+                }, 'btn primary compact')),
+              receiptInfo && h('div', 'callout', `GCS（dev）反映完了: ${receiptInfo.bucket || '既定'} ／ ${receiptInfo.version || ''}（${receiptInfo.uploadedCount} ファイル・${receiptInfo.receiptDigest}）`)));
+        body = h('div', 'artifacts-view',
+          h('div', 'line-title', h('h3', '', '生成アーティファクト'), h('span', 'push'),
+            artifact && h('span', 'muted tiny', `クリップ ${artifact.mediaCounts.clips} 本 ・ サムネイル ${artifact.mediaCounts.thumbs} 枚`)),
+          fileRows.length ? h('div', 'artifact-list', fileRows) : empty('成果物ファイルが見つかりません', '再照合を試してください。'),
+          gcsCard);
+      } else if (part === 'report' && isHtml && artifact?.entryUrl) {
+        body = h('iframe', {
+          class: 'report-frame',
+          src: artifact.entryUrl,
+          title: 'HTML レポートプレビュー',
+          sandbox: 'allow-scripts allow-same-origin allow-downloads'
+        });
+      } else {
+        const previewPart = part === 'source' ? 'report' : part;
+        const { text, path } = await ctx.query('report', { message: s.report, part: previewPart });
+        sourcePath = path;
+        if (part === 'report') body = readingView(text);
+        else if (part === 'source') body = h('pre', 'raw', text);
+        else {
+          let value = text;
+          try { value = JSON.stringify(JSON.parse(text), null, 2); } catch { /* plain evidence */ }
+          body = h('pre', 'raw', value);
+        }
       }
     } catch (error) { body = h('p', 'callout danger', error.display ?? '成果物を開けません。'); }
+    const entryDownload = artifact?.files?.find(f => f.isEntry);
+    const isFrame = part === 'report' && isHtml && artifact?.entryUrl;
     return h('div', 'file-page', h('div', 'subnav', tool('分析に戻る', 'back', back),
       button('レポート', 'file', () => { s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' }),
-      button('根拠', 'code', () => { s.part = 'evidence'; draw(); }, 'text-btn', { 'aria-pressed': part === 'evidence' }),
-      h('span', 'push'), sourcePath && tool('照合したファイルのパスをコピー', 'copy', () => copy(sourcePath)),
-      tool('再照合', 'refresh', () => draw())),
-    h('div', 'doc-scroll', body), body.tagName !== 'P' && h('div', 'bottom-bar',
+      isHtml && button('ソース', 'code', () => { s.part = 'source'; draw(); }, 'text-btn', { 'aria-pressed': part === 'source' }),
+      button('根拠', 'shield', () => { s.part = 'evidence'; draw(); }, 'text-btn', { 'aria-pressed': part === 'evidence' }),
+      button('成果物・GCS', 'download', () => { s.part = 'artifacts'; draw(); }, 'text-btn', { 'aria-pressed': part === 'artifacts' }),
+      h('span', 'push'),
+      entryDownload && h('a', { class: 'tool', href: entryDownload.url, target: '_blank', rel: 'noopener noreferrer', title: 'レポートを別タブで開く', 'aria-label': 'レポートを別タブで開く' }, icon('right')),
+      entryDownload && h('a', { class: 'tool', href: entryDownload.downloadUrl, download: entryDownload.name, title: 'HTML をダウンロード', 'aria-label': 'HTML をダウンロード' }, icon('download')),
+      sourcePath && tool('照合したファイルのパスをコピー', 'copy', () => copy(sourcePath)),
+      tool('再照合', 'refresh', () => { s.artifact = null; draw(); })),
+    isFrame ? h('div', 'report-frame-wrap', body) : h('div', 'doc-scroll', body),
+    !isFrame && part !== 'artifacts' && body.tagName !== 'P' && h('div', 'bottom-bar',
       button('内容を引用', 'thread', () => ctx.quote(body.innerText, 'この記録から確認できる事実と、検証が必要な点を分けてください。'),
         'btn compact', { disabled: ctx.thread().archived }),
       h('small', 'muted', '先頭3,200文字まで。送信前に確認できます。')));

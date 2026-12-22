@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.133.0
+
+- **HTML/CSS レポートプレビュー・アーティファクトダウンロード・GCS（dev）反映ブリッジ**:
+  - `src/ade/server.mjs` / `src/ade/host.mjs` / `src/ade/analysis.mjs`: 照合済みレポート配下（`index.html`・`report_data.json`・`initial_annotations.json`・`vertex_audit.json`・`evidence.json`・`clips/*.mp4`・`thumbs/*.jpg`）を `HttpOnly; SameSite=Strict` HMAC Cookie 付きの `/report-artifact/<handle>/<relPath>` で安全に配信（`Range` 206 ストリーミング・`?download=1` 添付ダウンロード・パストラバーサル/symlink 遮断・レポート専用 CSP）。本体 ADE の CSP は `frame-src 'self'` 追加のみで厳格維持。
+  - `src/ade/ui/panels.mjs` / `src/ade/ui/timeline.mjs` / `src/ade/ui/enhancements.css`: HTML レポートを `readingView` の生テキストではなく専用 `<iframe>` でそのままリッチ表示し、サブナビから「レポート / ソース / 根拠 / 成果物・GCS」「別タブで開く」「HTML をダウンロード」を 1 クリック操作可能に改善。
+  - `src/ade/gcs-publish.mjs`: `TACTIXCORE_PUBLISHER_ROOT` / 作業領域内の `package_skill_report.py`・`publish_skill_report.py` を用いた `dev` 専用 2 段階公開（読取専用 `plan` → 確認ダイアログ → `apply`）ブリッジを追加（非公開バケット・プロジェクト・アカウントはリポジトリに一切ハードコードしない）。
+
 ## 0.132.0
 
 - **Vertex AI 動画分析完走性の修正**:

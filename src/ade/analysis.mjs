@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { planAnalysis, executeAnalysis } from '../analysis.mjs';
 import { describePlan, digest } from '../analysis-plan.mjs';
 import { verifyReport } from '../reports.mjs';
@@ -187,12 +187,61 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
       throw new AdeError('UNVERIFIED', '保存時の記録と照合できません。変更された成果物は表示しません。', 409);
     }
   }
+  async function inspectArtifacts(report) {
+    try {
+      const directory = local(root, report.directory);
+      const result = await verifyReport(directory, report.run_sha256);
+      const entryPath = local(directory, report.report);
+      const engineDir = dirname(entryPath);
+      const entryFile = basename(entryPath);
+      const isHtml = /\.html?$/i.test(entryFile);
+      const candidates = [entryFile, 'report_data.json', 'initial_annotations.json', 'vertex_audit.json', 'evidence.json'];
+      const seen = new Set();
+      const files = [];
+      for (const name of candidates) {
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const full = join(engineDir, name);
+        try {
+          const st = statSync(full);
+          if (st.isFile()) files.push({ name, size: st.size, isEntry: name === entryFile });
+        } catch { /* optional artifact absent */ }
+      }
+      const countDir = (sub, re) => {
+        try {
+          return readdirSync(join(engineDir, sub)).filter(n => re.test(n)).length;
+        } catch { return 0; }
+      };
+      return {
+        directory,
+        engineDir,
+        entryFile,
+        isHtml,
+        files,
+        mediaCounts: {
+          clips: countDir('clips', /\.mp4$/i),
+          thumbs: countDir('thumbs', /\.(?:jpg|jpeg|png|webp)$/i)
+        },
+        reportMeta: {
+          skill_id: result.skill_id,
+          team_id: result.team_id,
+          match_id: result.match_id,
+          game_ids: result.game_ids,
+          coverage: result.coverage,
+          run_id: result.run_id
+        },
+        verified: result
+      };
+    } catch {
+      throw new AdeError('UNVERIFIED', '保存時の記録と照合できません。変更された成果物は表示しません。', 409);
+    }
+  }
   return {
     diagnose: () => inspectPlayground(root, env, keyAvailable ? 'configured' : 'not_checked'),
     plan: form => {
       const { spec, fields } = review(form);
       return { spec, fields };
     },
-    execute, preview
+    execute, preview, inspectArtifacts
   };
 }

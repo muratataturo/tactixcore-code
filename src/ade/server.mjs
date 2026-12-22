@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createWriteStream, lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { createReadStream, createWriteStream, lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
 import { once } from 'node:events';
 import { createHost } from './host.mjs';
 import { AdeError, ensure, messageFor } from './errors.mjs';
@@ -22,8 +22,25 @@ const assets = new Map([
 const headers = {
   'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
   'Cross-Origin-Resource-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; frame-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()'
+};
+
+const REPORT_CSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
+const REPORT_MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm'
 };
 
 function loadAssets() {
@@ -190,6 +207,7 @@ export async function startAde(options) {
   // approved video to its own path and HttpOnly cookie, independent of that key.
   const mediaKey = randomBytes(32);
   const cookie = handle => 'adeVideo=' + createHmac('sha256', mediaKey).update(handle).digest('base64url');
+  const reportCookie = handle => 'adeReport=' + createHmac('sha256', mediaKey).update('report:' + handle).digest('base64url');
   let address;
   let closing;
   const activeStreams = new Set();
@@ -224,6 +242,49 @@ export async function startAde(options) {
           'Content-Range': 'bytes ' + (bytes ? start + '-' + end : '*') + '/' + size });
         return res.end(bytes);
       }
+      const reportMatch = /^\/report-artifact\/([a-zA-Z0-9_-]{43})\/(.+)$/.exec(urlPath.split('?')[0]);
+      if (req.method === 'GET' && reportMatch) {
+        const [, handle, relPath] = reportMatch;
+        const fields = req.headers;
+        ensure((!fields.origin || fields.origin === 'http://' + address)
+          && (!fields['sec-fetch-site'] || fields['sec-fetch-site'] === 'same-origin' || fields['sec-fetch-site'] === 'none')
+          && fields.cookie?.split(/;\s*/).some(c => authorized(c, Buffer.from(reportCookie(handle)))),
+        'DENIED', 'レポートを開き直してください。', 403);
+        const resolved = host.resolveReportArtifact(handle, relPath);
+        ensure(resolved, 'NOT_FOUND', '成果物が見つかりません。', 404);
+        const ext = extname(resolved.path).toLowerCase();
+        const contentType = REPORT_MIME[ext];
+        ensure(contentType, 'DENIED', '許可されていない形式です。', 403);
+        const parsedUrl = new URL(req.url, 'http://' + address);
+        const download = parsedUrl.searchParams.get('download') === '1';
+        const baseHeaders = {
+          'Cache-Control': 'private, no-store',
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Type': contentType,
+          ...(ext === '.html' || ext === '.htm' ? { 'Content-Security-Policy': REPORT_CSP } : {}),
+          ...(download ? { 'Content-Disposition': `attachment; filename="${basename(resolved.path).replace(/[^A-Za-z0-9._-]/g, '_')}"` } : {})
+        };
+        if (!download && (ext === '.mp4' || ext === '.webm') && fields.range) {
+          const m = /^bytes=(\d*)-(\d*)$/.exec(fields.range);
+          ensure(m, 'BAD_RANGE', '範囲指定を確認してください。', 416);
+          const total = resolved.size;
+          const start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2] || 0));
+          const end = m[1] && m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
+            res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${total}`, 'Content-Length': 0 });
+            return res.end();
+          }
+          res.writeHead(206, { ...baseHeaders, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': end - start + 1 });
+          const stream = createReadStream(resolved.path, { start, end });
+          res.once('close', () => stream.destroy());
+          return stream.pipe(res);
+        }
+        res.writeHead(200, { ...baseHeaders, 'Accept-Ranges': 'bytes', 'Content-Length': resolved.size });
+        const stream = createReadStream(resolved.path);
+        res.once('close', () => stream.destroy());
+        return stream.pipe(res);
+      }
       if (req.method === 'GET' && req.url === '/api/events') {
         const fields = req.headers;
         ensure((!fields.origin || fields.origin === 'http://' + address)
@@ -255,6 +316,10 @@ export async function startAde(options) {
           res.setHeader('Set-Cookie', cookie(handle) + '; Path=/studio-media/' + handle
             + '; HttpOnly; SameSite=Strict; Max-Age=' + (issued ? 7200 : 0));
         }
+      }
+      if (action === 'reportArtifact' && !res.destroyed && typeof data?.handle === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(data.handle)) {
+        res.setHeader('Set-Cookie', reportCookie(data.handle) + '; Path=/report-artifact/' + data.handle + '/'
+          + '; HttpOnly; SameSite=Strict; Max-Age=7200');
       }
       reply(200, data);
     } catch (error) {

@@ -149,6 +149,85 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   font-size: 11px;
 }
 
+/* HTML Report viewer & Artifacts / GCS publish card */
+.report-frame-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper, #fff);
+}
+.report-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 520px;
+  border: 0;
+  background: #ffffff;
+}
+.artifacts-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.artifact-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.artifact-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+}
+.artifact-row + .artifact-row {
+  border-top: 1px solid var(--line);
+}
+.artifact-name {
+  font-family: var(--mono);
+  font-weight: 560;
+  color: var(--ink);
+}
+.gcs-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.gcs-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gcs-checks {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.gcs-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
 .inline-bg-work {
   margin: 4px 0 8px;
   border: 1px solid var(--line);

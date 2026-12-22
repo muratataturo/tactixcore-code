@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -22,6 +22,7 @@ import { studioService } from './studio.mjs';
 import { checkFile, checkProject } from './checks.mjs';
 import { commandPresets, runTerminalCommand, createProcessManager } from './terminal.mjs';
 import { fetchBranchPrStatus } from './pr.mjs';
+import { createGcsPublisher } from './gcs-publish.mjs';
 
 // Idle-evicting diff stats cache (matching Orca #63841 SettledDiffCache).
 const MAX_ALL_DIFFS_BYTES = 2 * 1024 * 1024;
@@ -245,6 +246,39 @@ export function createHost(options) {
 
   function publish() { signal.emit('update', ++cursor); }
   const procManager = createProcessManager(() => publish());
+  const gcsPublisher = createGcsPublisher({ root: field, env, offline, demo });
+  const reportHandles = new Map();
+  const REPORT_HANDLE_TTL_MS = 2 * 60 * 60_000;
+  function issueReportHandle(engineDir) {
+    const now = Date.now();
+    for (const [k, v] of reportHandles) {
+      if (now - v.at > REPORT_HANDLE_TTL_MS) reportHandles.delete(k);
+    }
+    if (reportHandles.size >= 32) reportHandles.delete(reportHandles.keys().next().value);
+    const handle = randomBytes(32).toString('base64url');
+    reportHandles.set(handle, { engineDir, at: now });
+    return handle;
+  }
+  function resolveReportArtifact(handle, relPath) {
+    const entry = reportHandles.get(handle);
+    if (!entry) return null;
+    if (Date.now() - entry.at > REPORT_HANDLE_TTL_MS) { reportHandles.delete(handle); return null; }
+    if (typeof relPath !== 'string' || !relPath || relPath.startsWith('/') || relPath.includes('\0') || relPath.includes('\\')) return null;
+    let decoded;
+    try { decoded = decodeURIComponent(relPath); } catch { return null; }
+    if (!decoded || decoded.startsWith('/') || decoded.includes('\0') || decoded.includes('\\') || decoded.split('/').some(seg => seg === '..' || seg === '.')) return null;
+    const target = resolve(entry.engineDir, decoded);
+    let realTarget;
+    let realRoot;
+    try {
+      realTarget = realpathSync(target);
+      realRoot = realpathSync(entry.engineDir);
+    } catch { return null; }
+    if (realTarget !== realRoot && !realTarget.startsWith(realRoot + sep)) return null;
+    const st = statSync(realTarget);
+    if (!st.isFile()) return null;
+    return { path: realTarget, size: st.size };
+  }
   function save(t, beforeCommit) {
     if (t.match) t.matchKey = digest(JSON.stringify(t.match));
     let pending = 0;
@@ -889,6 +923,38 @@ export function createHost(options) {
         ensure(m.report, 'NO_REPORT');
         return analysis.preview(m.report, input.part);
       }
+      case 'reportArtifact': {
+        const m = byId(t.messages, input.message);
+        ensure(m.report, 'NO_REPORT');
+        const info = await analysis.inspectArtifacts(m.report);
+        const handle = issueReportHandle(info.engineDir);
+        const baseUrl = '/report-artifact/' + handle + '/';
+        return {
+          handle,
+          entryUrl: baseUrl + encodeURIComponent(info.entryFile),
+          entryFile: info.entryFile,
+          isHtml: info.isHtml,
+          files: info.files.map(f => ({
+            ...f,
+            url: baseUrl + encodeURIComponent(f.name),
+            downloadUrl: baseUrl + encodeURIComponent(f.name) + '?download=1'
+          })),
+          mediaCounts: info.mediaCounts,
+          reportMeta: info.reportMeta
+        };
+      }
+      case 'gcsPublishStatus': {
+        return gcsPublisher.status();
+      }
+      case 'gcsPublishPlan': {
+        const m = byId(t.messages, input.message);
+        ensure(m.report, 'NO_REPORT');
+        const info = await analysis.inspectArtifacts(m.report);
+        return gcsPublisher.plan({ engineDir: info.engineDir, reportMeta: info.reportMeta, input });
+      }
+      case 'gcsPublishApply': {
+        return gcsPublisher.apply({ planId: input.planId, confirm: input.confirm === true, account: input.account });
+      }
       case 'worktreeInspect': {
         ensure(t.branch, 'WORKTREE_MISSING', 'このスレッドには専用の作業ツリーがありません。', 404);
         return inspectWorktree(baseWorkspace(t.repo).root, store.dir, t.id, t.branch);
@@ -1153,6 +1219,7 @@ export function createHost(options) {
   async function close() {
     closed = true;
     procManager.closeAll();
+    reportHandles.clear();
     studio.close();
     publish();
     for (const job of jobs.values()) job.controller.abort();
@@ -1162,6 +1229,7 @@ export function createHost(options) {
   return {
     dispatch,
     media: studio.range,
+    resolveReportArtifact,
     uploadRoot: () => field,
     get cursor() { return cursor; },
     onChange(callback) {
