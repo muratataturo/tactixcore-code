@@ -128,6 +128,10 @@ test('v0.133.0: /report-artifact serves verified HTML, downloads, Range mp4, and
   assert.match(panelsSrc, /gcsPublishApply/);
   assert.doesNotMatch(panelsSrc, /style[:=]/);
 
+  // Confirm app.mjs allows Set-Cookie on reportArtifact so the iframe receives the HttpOnly cookie
+  const appSrc = readFileSync(new URL('../src/ade/ui/app.mjs', import.meta.url), 'utf8');
+  assert.match(appSrc, /op === 'reportArtifact' \|\| op === 'studio'.*?'same-origin'/);
+
   // Confirm gcs-publish.mjs never leaks private buckets/projects/emails
   const gcsSrc = readFileSync(new URL('../src/ade/gcs-publish.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(gcsSrc, /model-rush|tactixcore-analysisviewer|soce0209/);
