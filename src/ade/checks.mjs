@@ -7,7 +7,7 @@ import { digest } from '../analysis-plan.mjs';
 import { matchData } from './match.mjs';
 import { loadSportProfileRegistry } from '../sport-profiles.mjs';
 import { allowedText } from './workspace.mjs';
-import { safeGitEnv, sliceUtf8Tail, flattenRetainedSlice } from './text.mjs';
+import { safeGitEnv, safePathEnv, sliceUtf8Tail, flattenRetainedSlice } from './text.mjs';
 import { ensure, AdeError } from './errors.mjs';
 
 const maxLog = 48000;
@@ -24,7 +24,7 @@ async function nodeProcess(args, { root, input, signal, onText, timeout }) {
   const temp = realpathSync(mkdtempSync(join(tmpdir(), 'ade-check-')));
   const env = {
     HOME: temp, USERPROFILE: temp, TMPDIR: temp, TEMP: temp, TMP: temp, LANG: 'C', NO_COLOR: '1',
-    PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
+    PATH: safePathEnv([dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter)),
     SystemRoot: process.env.SystemRoot, ...safeGitEnv
   };
   const grouped = process.platform !== 'win32';

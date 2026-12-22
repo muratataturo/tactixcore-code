@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.128.0
+
+- **兄弟展開スイープ（`PATH` サニタイズ統一 & キュー再描画ガード）**:
+  - `src/ade/text.mjs`: 共通ヘルパー `safePathEnv()` を追加し、空・相対 `PATH` 要素を排除（`hermes-agent#174259`）。
+  - `src/ade/workspace.mjs`・`src/ade/checks.mjs`・`src/ade/terminal.mjs` の全 4 子プロセス起動箇所へ `safePathEnv()` を展開。
+  - `src/ade/ui/composer.mjs`: `renderQueue()` に `lastQueueSig` 差分ガードを追加し、変更のないフレームでのキュー DOM 再構築を排除（`hermes-agent#174195`）。
+
 ## 0.127.0
 
 - **競合最新 PR 追加改善（描画削減・プラグインキャッシュ・確認ガード）**:

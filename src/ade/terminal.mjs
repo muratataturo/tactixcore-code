@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensure } from './errors.mjs';
 import { allowedText } from './workspace.mjs';
-import { safeGitEnv, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice } from './text.mjs';
+import { safeGitEnv, safePathEnv, sliceUtf8Head, sliceUtf8Tail, flattenRetainedSlice } from './text.mjs';
 
 const maxOutput = 128 * 1024;
 const timeoutMs = 120_000;
@@ -49,7 +49,7 @@ export async function runTerminalCommand(root, command, { signal, onText, progre
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
-          PATH: process.env.PATH,
+          PATH: safePathEnv(process.env.PATH),
           SystemRoot: process.env.SystemRoot,
           HOME: home,
           USERPROFILE: home,
@@ -169,7 +169,7 @@ export function createProcessManager(onUpdate) {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
-        PATH: process.env.PATH,
+        PATH: safePathEnv(process.env.PATH),
         SystemRoot: process.env.SystemRoot,
         HOME: home,
         USERPROFILE: home,
