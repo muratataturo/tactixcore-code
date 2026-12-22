@@ -4,6 +4,11 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.133.1
+
+- **HTML レポート iframe の Cookie 送信修正**:
+  - `src/ade/ui/app.mjs`: `api()` で `reportArtifact` 呼び出し時に `credentials: 'same-origin'` を指定し、`HttpOnly` の `adeReport` Cookie がブラウザに保存されず iframe が `403`（`frame-ancestors 'none'`）で拒否されていた不具合を修正。
+
 ## 0.133.0
 
 - **HTML/CSS レポートプレビュー・アーティファクトダウンロード・GCS（dev）反映ブリッジ**:

@@ -115,7 +115,7 @@ const ctx = {
 async function api(op, input = {}) {
   if (!token) fail('ターミナルに表示された起動用リンクから開いてください。');
   const res = await fetch('/api/' + op, {
-    method: 'POST', credentials: op === 'studio' && ['play', 'stop'].includes(input.action) ? 'same-origin' : 'omit',
+    method: 'POST', credentials: op === 'reportArtifact' || op === 'studio' && ['play', 'stop'].includes(input.action) ? 'same-origin' : 'omit',
     cache: 'no-store', redirect: 'error',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(input)
   });
