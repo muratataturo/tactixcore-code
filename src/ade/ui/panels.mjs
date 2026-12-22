@@ -114,8 +114,8 @@ export async function filesPanel(ctx, s, draw) {
           if (!file.sha) s.file = null;
           draw();
         }), h('span', 'push'), button('差分を確認', 'diff', submit, 'btn primary', { disabled: !canChange })]
-          : [isMatch && button('ピッチで開く', 'pitch', async () => {
-            if (s.video?.marks.size && !await ask({ title: 'シュート記録を切り替えますか？',
+          : [isMatch && button('コート / ピッチで開く', 'pitch', async () => {
+            if (s.video?.marks.size && !await ask({ title: '試合記録を切り替えますか？',
               detail: '別の試合を開くと、映像内の未保存の時刻は破棄されます。', submit: '切り替える' })) return;
             await ctx.action('match', { path: file.path, sha: file.sha });
             ctx.open('pitch', { half: 0, focus: null });

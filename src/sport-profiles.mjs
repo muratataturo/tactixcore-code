@@ -434,5 +434,21 @@ export function loadSportProfileRegistry({ playgroundRoot } = {}) {
     return pub;
   });
 
-  return { profiles, byId, publicProfiles, resolve, resolveOrGeneral };
+  // Single authoritative summary of what a sport profile declares without leaking local paths (hermes-agent #174349).
+  function describeProfile(id) {
+    const p = resolveOrGeneral(id);
+    return Object.freeze({
+      id: p.id,
+      label: p.label,
+      surfaceLabel: p.surfaceLabel,
+      periods: [...p.periods],
+      coordMax: { ...p.coordMax },
+      meters: { ...p.meters },
+      outcomes: p.outcomes.map(o => ({ ...o })),
+      custom: !p.builtin,
+      hasCustomFile: Boolean(p.profileFile)
+    });
+  }
+
+  return { profiles, byId, publicProfiles, resolve, resolveOrGeneral, describeProfile };
 }

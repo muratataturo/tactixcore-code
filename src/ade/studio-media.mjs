@@ -19,7 +19,9 @@ const MEDIA_STATUS_ERRORS = new Map([
   [401, ['STUDIO_LOGIN', 'Strategy Navigator の dev にログインし直してください。', 401]],
   [403, ['STUDIO_DENIED', 'この映像へのアクセス権を確認してください。', 403]],
   [429, ['STUDIO_BUSY', 'dev の映像転送が一時的に制限されています。少し待って再試行してください。', 429]],
-  [503, ['STUDIO_UNAVAILABLE', 'dev の映像配信が一時的に利用できません。少し待って再試行してください。', 503]]
+  [502, ['STUDIO_UNAVAILABLE', 'dev の映像配信ゲートウェイから一時的なエラーが返されました（502）。少し待って再試行してください。', 502]],
+  [503, ['STUDIO_UNAVAILABLE', 'dev の映像配信が一時的に利用できません（503）。少し待って再試行してください。', 503]],
+  [504, ['STUDIO_TIMEOUT', 'dev の映像配信がタイムアウトしました（504）。少し待って再試行してください。', 504]]
 ]);
 
 async function readErrorCode(response) {
@@ -35,7 +37,9 @@ async function readErrorCode(response) {
       }
       chunks.push(chunk);
     }
-    const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+    const buf = Buffer.concat(chunks, total);
+    chunks.length = 0;
+    const parsed = JSON.parse(buf.toString('utf8'));
     const code = parsed?.error;
     return typeof code === 'string' && /^[a-z0-9_]{1,64}$/.test(code) ? code : '';
   } catch {
@@ -124,9 +128,12 @@ export function studioMedia(read, connected) {
     if (!segment) return { size };
     const { start, end } = segment;
     const length = end - start + 1;
-    active++;
+    check(length > 0 && length <= max);
+    let counted = false;
     let response;
     try {
+      active++;
+      counted = true;
       response = await read(path, { method: 'GET', signal: AbortSignal.any([cancel.signal, signal]),
         headers: { Range: 'bytes=' + start + '-' + end, 'Accept-Encoding': 'identity' } });
       verify();
@@ -156,7 +163,7 @@ export function studioMedia(read, connected) {
       grant.until = Date.now() + idle;
       return { bytes, start, end, size };
     } finally {
-      active--;
+      if (counted) active--;
       if (response?.body && !response.bodyUsed) await response.body.cancel().catch(() => {});
     }
   }
