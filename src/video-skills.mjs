@@ -161,24 +161,43 @@ function parseCustomManifest(dirName, dirPath) {
   });
 }
 
+const customSkillCache = new Map();
+
 export function discoverCustomVideoSkills(playgroundRoot) {
   if (typeof playgroundRoot !== 'string' || !playgroundRoot) return [];
   const skillsRoot = join(playgroundRoot, '.agents', 'skills');
-  if (!existsSync(skillsRoot)) return [];
+  if (!existsSync(skillsRoot)) { customSkillCache.delete(playgroundRoot); return []; }
   let rootStat;
   try { rootStat = lstatSync(skillsRoot); } catch { return []; }
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return [];
   const builtinIds = new Set(BUILTIN_VIDEO_SKILLS.map(s => s.id));
-  const found = [];
   let entries = [];
   try { entries = readdirSync(skillsRoot).sort(); } catch { return []; }
+  const sigParts = [String(rootStat.mtimeMs)];
+  const candidateDirs = [];
   for (let i = 0; i < entries.length; i++) {
     const name = entries[i];
     if (!isValidVideoSkillId(name) || builtinIds.has(name)) continue;
-    const skill = parseCustomManifest(name, join(skillsRoot, name));
+    const dirPath = join(skillsRoot, name);
+    try {
+      const ds = lstatSync(dirPath);
+      const ms = lstatSync(join(dirPath, 'skill.json'));
+      sigParts.push(`${name}:${ds.mtimeMs}:${ms.mtimeMs}:${ms.size}:${ms.ino}`);
+      candidateDirs.push([name, dirPath]);
+    } catch { /* missing or unreadable manifest */ }
+  }
+  const sig = sigParts.join('|');
+  const cached = customSkillCache.get(playgroundRoot);
+  if (cached && cached.sig === sig) return cached.items;
+  const found = [];
+  for (let i = 0; i < candidateDirs.length; i++) {
+    const [name, dirPath] = candidateDirs[i];
+    const skill = parseCustomManifest(name, dirPath);
     if (skill) found.push(skill);
     if (found.length >= 32) break;
   }
+  if (customSkillCache.size >= 16) customSkillCache.delete(customSkillCache.keys().next().value);
+  customSkillCache.set(playgroundRoot, { sig, items: found });
   return found;
 }
 

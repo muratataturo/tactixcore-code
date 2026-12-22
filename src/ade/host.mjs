@@ -492,7 +492,9 @@ export function createHost(options) {
     }
     if (text === '/compact') {
       const keep = 4;
-      if (t.messages.length <= keep + 1) {
+      const lastMsg = t.messages.at(-1);
+      // Skip duplicate compaction when already at a compact boundary (t3code #62563).
+      if (lastMsg?.kind === 'compact' || t.messages.length <= keep + 1) {
         t.messages.push(message('system', '圧縮できるほど古い履歴がありません（直近のやり取りを保持しています）。'));
         save(t);
         return {};

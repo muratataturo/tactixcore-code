@@ -105,16 +105,22 @@ export function ask({ title, detail, submit, initial, placeholder = '', multilin
     const field = initial === undefined ? null : h(multiline ? 'textarea' : 'input',
       { 'aria-label': title, placeholder, autofocus: '', required: '', maxlength: multiline ? 16000 : 600 });
     if (field) field.value = initial;
+    let settled = false;
     // A menu can close and open a new prompt on the same dialog in one
     // click. Its queued close event does not cancel the new prompt.
     function dismissed() {
-      if (box.open) return;
+      if (box.open || settled) return;
+      settled = true;
       box.removeEventListener('close', dismissed);
       resolve(null);
     }
     const close = modal(title, h('form', { class: 'dialog-body', onsubmit: e => {
       e.preventDefault();
+      if (settled) return;
       if (field && !field.value.trim()) return;
+      const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+      if (submitBtn?.disabled) return;
+      settled = true;
       box.removeEventListener('close', dismissed);
       resolve(field ? field.value.trim() : true);
       close();

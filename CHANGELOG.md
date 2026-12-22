@@ -4,6 +4,14 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.127.0
+
+- **競合最新 PR 追加改善（描画削減・プラグインキャッシュ・確認ガード）**:
+  - `src/ade/ui/app.mjs`: `renderThreads()` と `renderBgWork()` にシグネチャ差分ガードを追加し、変更のないポーリング時のサイドバー全再描画を解消（`hermes-agent#174195`）。非表示タブでの不要な `requestAnimationFrame` をスキップ（`t3code#62652`）。フィルタで 0 件になった際に「フィルタを解除」ボタンを表示（`orca#76655`）。
+  - `src/ade/ui/render.mjs`: `ask()` ダイアログに `settled` 単一決済ガード＋送信ボタン `disabled` チェックを追加（`t3code#62613`）。
+  - `src/ade/host.mjs`: 直前がすでに圧縮境界（`compact`）のときの重複 `/compact` をスキップ（`t3code#62563`）。
+  - `src/video-skills.mjs` & `src/sport-profiles.mjs`: `mtimeMs`/`size`/`ino` で検証される 16 ワークスペース上限キャッシュを追加し、変更時の即時ホットリロードを保ったままバースト時の再読込を排除（`hermes-agent#174101`）。
+
 ## 0.126.0
 
 - **競合最新 PR 反映マラソン Batch 2（R126–R150: `t3code` / `orca` / `hermes-agent` / `pi`）**:
