@@ -125,7 +125,7 @@ pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; lin
 #new, #search, #utility { padding: 0 12px; }
 #search { margin-top: 6px; }
 .new-thread, .nav-item, .thread-item, .choice, .starter {
-  display: flex; width: 100%; align-items: center; text-align: left; gap: 10px; min-width: 0;
+  display: flex; width: 100%; align-items: center; text-align: left; gap: 10px; min-width: 0; unicode-bidi: plaintext;
 }
 .new-thread, .nav-item { padding: 0 12px; height: 36px; font-size: 13px; }
 .new-thread { background: #1c302d; color: white; font-weight: 540; height: 38px; border-radius: 9px; }
@@ -133,7 +133,7 @@ pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; lin
 :root[data-theme="dark"] .new-thread { background: #14674f; }
 .nav-item { color: var(--soft); }
 kbd { margin-left: auto; font: 11px var(--sans); letter-spacing: normal; border-radius: 4px; color: inherit; opacity: .7; }
-.thread-group { padding: 8px 10px; flex: 1; overflow-y: auto; }
+.thread-group { padding: 8px 12px 8px 10px; flex: 1; overflow-y: auto; scrollbar-gutter: stable; }
 .section-heading { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 580; color: var(--soft); margin: 22px 0 11px; }
 .thread-group .section-heading { color: var(--muted); margin: 13px 12px 10px; font-size: 11.5px; }
 .thread-group .muted { padding: 12px; font-size: 12px; }
@@ -148,7 +148,7 @@ kbd { margin-left: auto; font: 11px var(--sans); letter-spacing: normal; border-
 #top h1 { font-size: 14px; font-weight: 610; }
 #shell[aria-busy=true] #panes { opacity: .65; cursor: progress; }
 .breadcrumb, .slash { color: var(--muted); font-size: 13px; }
-.breadcrumb { max-width: 22%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.breadcrumb { max-width: 22%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
 .slash { opacity: .6; margin: 0 3px; }
 .divider { width: 1px; height: 17px; background: var(--line); margin: 0 5px; }
 .mobile-tool { display: none; }

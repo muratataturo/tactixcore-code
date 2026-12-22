@@ -30,9 +30,9 @@ export function openStore(profile, root, playground) {
 
   const db = new DatabaseSync(file);
   try {
-    // Bound SQLite page cache to 8 MiB (matching Orca #63841) and avoid full
-    // temp files for small sorts. Hot pages remain in OS page cache.
-    db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY; BEGIN EXCLUSIVE; COMMIT;');
+    // Bound SQLite page cache to 8 MiB (matching Orca #63841) and wait briefly
+    // for concurrent openers instead of throwing a spurious fatal lock error (hermes-agent #174343).
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA locking_mode=EXCLUSIVE; PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY; BEGIN EXCLUSIVE; COMMIT;');
     chmodSync(file, 0o600);
     const version = db.prepare('PRAGMA user_version').get().user_version;
     ensure(version === 0 || version === schema, 'SCHEMA', '保存データに対応する新しい Code を使ってください。');
@@ -140,7 +140,10 @@ export function openStore(profile, root, playground) {
     return { dir, read, save, list, close: () => db.close() };
   } catch (error) {
     db.close();
-    if (error?.errcode === 5) throw new AdeError('IN_USE', 'この作業領域の ADE は起動済みです。');
+    const msg = String(error?.message ?? '');
+    if (error?.errcode === 5 || error?.errcode === 6 || /SQLITE_(?:BUSY|LOCKED)|database is locked/i.test(msg)) {
+      throw new AdeError('IN_USE', 'この作業領域の ADE は既に起動中です。既存のウィンドウを使うか終了してから開き直してください。');
+    }
     throw error;
   }
 }

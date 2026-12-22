@@ -77,11 +77,21 @@ export function composer(ctx) {
           }
         }
       };
-      rec.onerror = () => {
+      rec.onerror = e => {
         dictating = false;
         dictationThreadId = null;
         recognition = null;
         controls();
+        const code = e?.error;
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          notify('マイクの利用が許可されていません。ブラウザと OS のマイク権限を確認してください。', true);
+        } else if (code === 'audio-capture') {
+          notify('マイクを検出できません。ミュート設定や接続を確認してください。', true);
+        } else if (code === 'network') {
+          notify('音声認識の通信に失敗しました。接続を確認してください。', true);
+        } else if (code === 'no-speech') {
+          notify('音声を検出できませんでした。ミュートになっていないか確認してください。', true);
+        }
         flushAfterDictation();
       };
       rec.onend = () => {

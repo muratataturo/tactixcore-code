@@ -4,6 +4,18 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.125.0
+
+- **競合最新 PR 反映マラソン Batch 1（R101–R125: `t3code` / `orca` / `hermes-agent` / `pi`）**:
+  - `src/ade/text.mjs` & `src/ade/ui/text.mjs`: トルコ語ドット付き `İ`（`t3code#62635`）・分解仮名濁点/半濁点保持（`t3code#62657`）、画像 alt 内脚注除去（`t3code#62667`、`render.mjs` 連携）、動的ルート `[slug]/page.tsx` & 複数拡張子 `script.user.js` のコードフェンス表示（`t3code#62666` / `orca#76734`）。
+  - `parseTerminalFileLinks()`: 括弧注釈後のスペース付きパス（`t3code#62696`）、`path(line,col)` 形式（`t3code#62655`）、`ls -F` 記号付き & 拡張子なし既知ファイル `Makefile:10`（`orca#76643`）、パーセントエンコード traversal 拒否（`hermes-agent#174185`）。
+  - `src/ade/store.mjs`: `PRAGMA busy_timeout=5000;` と `SQLITE_BUSY`/`SQLITE_LOCKED` 判定（`hermes-agent#174343`）。
+  - `src/ade/agents.mjs`: `findExecutable()` で空・相対 `PATH` 要素をスキップ（`hermes-agent#174259`）。
+  - `src/ade/server.mjs`: `/api/upload`・`/api/*` で `sec-fetch-site` 同一オリジン検証を強化（`hermes-agent#174175`）。
+  - `src/ade/host.mjs`: `/compact` で未実行の承認カード（`m.plan`）を保持（`hermes-agent#174158`）。
+  - `src/ade/terminal.mjs`: 1 時間経過した終了済みバックグラウンドジョブの自動期限切れと `clearFinished()`（`hermes-agent#174062`）。
+  - `src/ade/ui/render.mjs` / `composer.mjs` / `timeline.mjs` / `styles.css` / `app.mjs`: クリップボード権限拒否メッセージ（`orca#76698`）、音声認識 `onerror` 詳細通知（`t3code#62609`）、圧縮境界 `aria-live="polite"`（`pi#13381`）、`scrollbar-gutter: stable`（`pi#13391`）、`unicode-bidi: plaintext` 展開（`t3code#62568`）、コマンドパレット動画/スポーツ語彙追加（`pi#13384`/`#13398`）。
+
 ## 0.124.0
 
 - **Step C: Sport Profile プラグイン化（マルチスポーツのコート／ピッチ図・座標・注釈スキーマ）**:

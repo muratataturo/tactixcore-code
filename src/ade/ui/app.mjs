@@ -819,8 +819,8 @@ function palette() {
       if (panel.current().tab === 'changes') panel.draw(true);
     }, 'diff split unified layout side by side 差分 並列 統合', 0],
     ['端末を開く', 'terminal', () => panel.open('terminal'), 'terminal shell command', 1],
-    ['試合分析', 'chart', () => panel.open('analysis'), 'analysis pipeline report', 0],
-    ['シュートマップ', 'pitch', () => panel.open('pitch'), 'pitch shot xg', 0],
+    ['試合分析', 'chart', () => panel.open('analysis'), 'analysis pipeline report video skill 動画 分析 スキル', 0],
+    ['シュートマップ', 'pitch', () => panel.open('pitch'), 'pitch court shot xg sport コート ピッチ スポーツ', 0],
     ['サンプル試合', 'ball', sample, 'sample demo match', 0],
     ['アーカイブを検索', 'archive', () => { archive = true; renderThreads(); }, 'archive search', 0],
     [thread().archived ? '現在のスレッドを復元' : '現在のスレッドをアーカイブ', thread().archived ? 'restore' : 'archive',

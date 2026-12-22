@@ -230,14 +230,33 @@ export function createProcessManager(onUpdate) {
     };
   }
 
+  const FINISHED_TTL_MS = 60 * 60 * 1000;
   function list(threadId) {
     if (!procs.size) return EMPTY_PROCS;
+    const cutoff = Date.now() - FINISHED_TTL_MS;
     const matched = [];
-    for (const p of procs.values()) {
+    for (const [id, p] of procs.entries()) {
+      // Drop finished background jobs older than 1 hour on view/resume (hermes-agent #174062).
+      if (p.exited && p.endedAt && p.endedAt < cutoff) {
+        procs.delete(id);
+        continue;
+      }
       if (!threadId || p.threadId === threadId) matched.push(p);
     }
     if (!matched.length) return EMPTY_PROCS;
     return matched.slice(-6).reverse().map(view);
+  }
+
+  function clearFinished(threadId) {
+    let removed = 0;
+    for (const [id, p] of procs.entries()) {
+      if (p.exited && (!threadId || p.threadId === threadId)) {
+        procs.delete(id);
+        removed++;
+      }
+    }
+    if (removed) onUpdate?.();
+    return removed;
   }
 
   function stop(id) {
@@ -274,5 +293,5 @@ export function createProcessManager(onUpdate) {
     procs.clear();
   }
 
-  return { start, list, stop, closeAll };
+  return { start, list, stop, clearFinished, closeAll };
 }

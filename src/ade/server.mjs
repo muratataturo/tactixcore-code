@@ -225,14 +225,18 @@ export async function startAde(options) {
         return streamEvents(host, req, res, activeStreams);
       }
       if (req.method === 'POST' && req.url === '/api/upload') {
-        ensure(req.headers.origin === 'http://' + address && authorized(req.headers.authorization, auth),
-          'DENIED', '起動時のリンクから開き直してください。', 403);
+        ensure(req.headers.origin === 'http://' + address
+          && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin')
+          && authorized(req.headers.authorization, auth),
+        'DENIED', '起動時のリンクから開き直してください。', 403);
         const data = await handleVideoUpload(host, req);
         return reply(200, data);
       }
       ensure(req.method === 'POST' && /^\/api\/[a-zA-Z]+$/.test(req.url), 'NOT_FOUND', '見つかりません。', 404);
-      ensure(req.headers.origin === 'http://' + address && authorized(req.headers.authorization, auth),
-        'DENIED', '起動時のリンクから開き直してください。', 403);
+      ensure(req.headers.origin === 'http://' + address
+        && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin')
+        && authorized(req.headers.authorization, auth),
+      'DENIED', '起動時のリンクから開き直してください。', 403);
       const input = await body(req);
       const action = req.url.slice(5);
       const data = action === 'watch' ? await watch(host, res, input.cursor) : await host.dispatch(action, input);

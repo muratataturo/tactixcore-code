@@ -138,7 +138,7 @@ function messageView(ctx, m, changesById, idx) {
         ? formatBytesJa(m.compacted.beforeBytes) + ' → ' + formatBytesJa(m.compacted.afterBytes)
           + '（' + (m.compacted.removedCount ?? 0).toLocaleString('ja-JP') + ' 件要約）'
         : '';
-      return h('div', { class: 'compact-boundary', 'data-msg-id': m.id, role: 'separator', 'aria-label': '履歴圧縮境界' },
+      return h('div', { class: 'compact-boundary', 'data-msg-id': m.id, role: 'separator', 'aria-live': 'polite', 'aria-label': '履歴圧縮境界' + (meta ? ' ' + meta : '') },
         h('span', 'compact-badge', icon('layers', 13), '履歴圧縮境界', meta && h('small', '', meta)),
         h('p', 'compact-note', m.text));
     }

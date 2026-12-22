@@ -505,7 +505,8 @@ export function createHost(options) {
       for (let i = 0; i < older.length; i++) {
         const m = older[i];
         if (m.role === 'user') userLines.push('・' + m.text.replace(/\s+/g, ' ').slice(0, 80));
-        if (m.report || m.kind === 'studio') preserved.push(m);
+        // Preserve verified reports, Studio snapshots, and unexecuted/pending plan cards across /compact (hermes-agent #174158).
+        if (m.report || m.kind === 'studio' || (m.plan && !m.started && !m.done)) preserved.push(m);
       }
       const compactNote = message('system', 'placeholder', { kind: 'compact' });
       const candidate = [...preserved, compactNote, ...recent];

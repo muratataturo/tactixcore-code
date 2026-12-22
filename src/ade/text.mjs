@@ -26,15 +26,27 @@ export function normalizeSearchText(value) {
     return value.toLowerCase().replace(/\s+/g, ' ').trim();
   }
   // Keep Japanese dakuten/handakuten (\u3099, \u309a) and non-Arabic vowel signs intact.
-  // Fold Latin accents, variation selectors, and optional Arabic marks (t3code #60013).
+  // Fold Latin accents, Turkish dotted I (\u0130 -> i, t3code #62635), variation selectors,
+  // and optional Arabic marks (t3code #60013, #62657).
   return value
+    .replace(/\u0130/g, 'i')
     .normalize('NFKD')
     .replace(/(?=\p{M})(?![\u3099\u309a])[\p{Diacritic}\p{Variation_Selector}\p{scx=Arabic}]/gu, '')
     .normalize('NFC')
     .toLowerCase()
     .replace(/ς/g, 'σ')
+    .replace(/\u0307/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Strip footnote-like markers inside Markdown image alt text so ![alt[^1]](url)
+// does not accidentally turn into broken footnote references (t3code #62667).
+export function stripImageAltFootnotes(markdown) {
+  if (typeof markdown !== 'string' || !markdown.includes('![') || !markdown.includes('[^')) return markdown;
+  return markdown.replace(/!\[((?:[^\[\]\\]|\[[^\]]*\])*)\]\(/g, (full, alt) =>
+    alt.includes('[^') ? '![' + alt.replace(/\[\^[^\]\s]+\]/g, '') + '](' : full
+  );
 }
 
 export function normalizePathKey(value) {
