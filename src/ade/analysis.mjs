@@ -212,12 +212,27 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
           return readdirSync(join(engineDir, sub)).filter(n => re.test(n)).length;
         } catch { return 0; }
       };
+      const listSample = (sub, re, limit = 6) => {
+        try {
+          return readdirSync(join(engineDir, sub)).filter(n => re.test(n)).sort().slice(0, limit).map(n => sub + '/' + n);
+        } catch { return []; }
+      };
+      const has3dViewer = existsSync(join(engineDir, 'blender_3d/reconstruction/viewer/index.html'));
+      const hasTacticalLab = existsSync(join(engineDir, 'tactical_lab/full.html'));
+      let totalBytes = 0;
+      for (const f of files) totalBytes += f.size;
       return {
         directory,
         engineDir,
         entryFile,
         isHtml,
         files,
+        totalBytes,
+        has3dViewer,
+        hasTacticalLab,
+        viewer3dPath: has3dViewer ? 'blender_3d/reconstruction/viewer/index.html' : null,
+        tacticalLabPath: hasTacticalLab ? 'tactical_lab/full.html' : null,
+        sampleThumbs: listSample('thumbs', /\.(?:jpg|jpeg|png|webp)$/i, 6),
         mediaCounts: {
           clips: countDir('clips', /\.mp4$/i),
           thumbs: countDir('thumbs', /\.(?:jpg|jpeg|png|webp)$/i)

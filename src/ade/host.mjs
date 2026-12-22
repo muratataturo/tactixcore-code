@@ -934,6 +934,12 @@ export function createHost(options) {
           entryUrl: baseUrl + encodeURIComponent(info.entryFile),
           entryFile: info.entryFile,
           isHtml: info.isHtml,
+          totalBytes: info.totalBytes,
+          has3dViewer: info.has3dViewer,
+          hasTacticalLab: info.hasTacticalLab,
+          viewer3dUrl: info.viewer3dPath ? baseUrl + info.viewer3dPath : null,
+          tacticalLabUrl: info.tacticalLabPath ? baseUrl + info.tacticalLabPath : null,
+          sampleThumbs: (info.sampleThumbs || []).map(p => ({ name: basename(p), url: baseUrl + p })),
           files: info.files.map(f => ({
             ...f,
             url: baseUrl + encodeURIComponent(f.name),

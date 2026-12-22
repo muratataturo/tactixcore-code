@@ -4,6 +4,14 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.134.0
+
+- **Vertex AI 単独実行での 3D空間ビューア ＆ Tactical Lab 自動生成 + アーティファクト UI 刷新**:
+  - `runtime/vertex-review/scripts/generate_tactical_3d.py`（新規）: Vertex AI のクリップ監査・スペース注釈（`initial_annotations.json`）から、外部依存・Blender 不要の自己完結型インタラクティブ **3D空間ビューア**（`blender_3d/reconstruction/viewer/index.html`：回転・拡大・視点プリセット・空間楕円・アニメーション矢印・サムネイル連携）、**Tactical Lab**（`tactical_lab/full.html`：ドラッグ配置・Voronoi 支配率・12×8 xT グリッド・配置 JSON 保存）、`scenes.json`、`comparison.jpg` を自動生成（推定座標であることを明示し、`--base-bundle` 指定時は校正済み Blender バンドルを優先）。
+  - `runtime/vertex-review/scripts/vertex_review.py` / `render_vertex_report.py`: `--base-bundle` 未指定時も自動で 3D / Tactical Lab を生成してレポートの `3D空間・Tactical Lab` タブおよび `iframe` へ反映。
+  - `src/ade/analysis.mjs` / `src/ade/host.mjs` / `src/ade/server.mjs`: 3D / Lab 検出・先頭 6 枚サムネイル一覧・主要ファイル合計サイズを追加し、`/report-artifact/` 404 時の不要な `frame-ancestors 'none'` 応答を解消。
+  - `src/ade/ui/panels.mjs` / `src/ade/ui/enhancements.css`: レポートの **「パネルを広げる / 通常幅に戻す」**（`.wide-panel`）トグル、サブナビの **`3D` / `Lab`** 直リンク、**KPI ストリップ・クイック起動カード・サムネイルストリップ・種別バッジ付きファイル一覧・3 ステップ GCS（dev）カード** を実装。
+
 ## 0.133.1
 
 - **HTML レポート iframe の Cookie 送信修正**:

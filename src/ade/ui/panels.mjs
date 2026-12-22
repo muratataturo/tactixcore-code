@@ -633,10 +633,26 @@ const missing = { adk_entrypoint: '分析モジュール', adk_python: 'Python �
 export async function analysisPanel(ctx, s, draw) {
   if (s.report) {
     const part = s.part || 'report';
-    const back = () => { s.report = null; s.gcsPlan = null; s.gcsReceipt = null; draw(); };
+    const back = () => {
+      document.getElementById('shell')?.classList.remove('wide-panel');
+      s.report = null; s.viewerUrl = null; s.viewerLabel = null; s.gcsPlan = null; s.gcsReceipt = null; draw();
+    };
+    const isWide = Boolean(document.getElementById('shell')?.classList.contains('wide-panel'));
+    const toggleWide = () => {
+      document.getElementById('shell')?.classList.toggle('wide-panel');
+      draw();
+    };
     const formatSize = bytes => bytes >= 1024 * 1024
       ? (bytes / (1024 * 1024)).toFixed(1) + ' MB'
       : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' B';
+    const fileMeta = name => {
+      if (/\.html?$/i.test(name)) return { badge: 'HTML', cls: 'kind-html', desc: '試合分析レポート本体（CSS・動画・図解込み）' };
+      if (name === 'report_data.json') return { badge: 'DATA', cls: 'kind-data', desc: '構造化分析データ（クリップ監査・戦術示唆）' };
+      if (name === 'initial_annotations.json') return { badge: 'ANNO', cls: 'kind-anno', desc: 'スペース注釈・矢印座標データ' };
+      if (name === 'vertex_audit.json') return { badge: 'AUDIT', cls: 'kind-audit', desc: 'Vertex AI 監査・コスト見積り記録' };
+      if (name === 'evidence.json') return { badge: 'PROOF', cls: 'kind-proof', desc: 'ハッシュ検証・実行エビデンス' };
+      return { badge: 'FILE', cls: '', desc: '生成ファイル' };
+    };
     let body, sourcePath, artifact = null;
     try {
       if (!s.artifact || s.artifact.messageId !== s.report) {
@@ -652,30 +668,73 @@ export async function analysisPanel(ctx, s, draw) {
         const gcsForm = (s.gcsForm ||= { bucket: gcsStatus.defaultBucket || '', title: '', allowNewTeam: false, allowNewMatch: false });
         const planInfo = s.gcsPlan && s.gcsPlan.messageId === s.report ? s.gcsPlan : null;
         const receiptInfo = s.gcsReceipt && s.gcsReceipt.messageId === s.report ? s.gcsReceipt : null;
-        const fileRows = (artifact?.files || []).map(f => h('div', 'artifact-row',
-          icon(f.isEntry ? 'spark' : 'file', 14),
-          h('span', 'artifact-name', f.name),
-          h('span', 'muted tiny mono', formatSize(f.size)),
-          h('span', 'push'),
-          f.isEntry && h('a', { class: 'text-btn', href: f.url, target: '_blank', rel: 'noopener noreferrer' }, '別タブで開く'),
-          h('a', { class: 'btn compact', href: f.downloadUrl, download: f.name }, icon('download', 13), 'ダウンロード')));
+        const entryDownload = artifact?.files?.find(f => f.isEntry);
+        const kpiStrip = h('div', 'artifact-kpis',
+          h('div', 'artifact-kpi', h('small', '', '検証状態'), h('b', 'kpi-good', '照合済み')),
+          h('div', 'artifact-kpi', h('small', '', 'クリップ'), h('b', '', `${artifact?.mediaCounts?.clips ?? 0} 本`)),
+          h('div', 'artifact-kpi', h('small', '', 'サムネイル'), h('b', '', `${artifact?.mediaCounts?.thumbs ?? 0} 枚`)),
+          h('div', 'artifact-kpi', h('small', '', '3D / Lab'), h('b', artifact?.has3dViewer && artifact?.hasTacticalLab ? 'kpi-good' : '', artifact?.has3dViewer && artifact?.hasTacticalLab ? '生成済み' : '未生成')),
+          h('div', 'artifact-kpi', h('small', '', '主要ファイル'), h('b', '', formatSize(artifact?.totalBytes ?? 0))));
+        const quickCards = h('div', 'artifact-launch-grid',
+          entryDownload && h('div', 'artifact-launch-card is-primary',
+            h('div', 'launch-head', icon('spark', 15), h('b', '', 'HTML 分析レポート')),
+            h('p', 'muted tiny', 'CSS・動画・図解を含む完成版レポートを閲覧または保存します。'),
+            h('div', 'actions',
+              button('ADE内で表示', 'file', () => { s.viewerUrl = null; s.viewerLabel = null; s.part = 'report'; draw(); }, 'btn primary compact'),
+              h('a', { class: 'btn compact', href: entryDownload.url, target: '_blank', rel: 'noopener noreferrer' }, '別タブで開く'),
+              h('a', { class: 'btn compact', href: entryDownload.downloadUrl, download: entryDownload.name }, icon('download', 13), '保存'))),
+          artifact?.has3dViewer && h('div', 'artifact-launch-card',
+            h('div', 'launch-head', icon('layers', 15), h('b', '', '3D空間ビューア')),
+            h('p', 'muted tiny', '回転・拡大可能な 3D ピッチ上に注釈スペース・矢印を表示します。'),
+            h('div', 'actions',
+              button('ADE内で開く', 'play', () => { s.viewerUrl = artifact.viewer3dUrl; s.viewerLabel = '3D空間ビューア'; s.part = 'report'; draw(); }, 'btn compact'),
+              h('a', { class: 'text-btn', href: artifact.viewer3dUrl, target: '_blank', rel: 'noopener noreferrer' }, '別タブ ↗'))),
+          artifact?.hasTacticalLab && h('div', 'artifact-launch-card',
+            h('div', 'launch-head', icon('target', 15), h('b', '', 'Tactical Lab')),
+            h('p', 'muted tiny', '選手ドラッグ・Voronoi支配率・12×8 xT グリッドで配置を試せます。'),
+            h('div', 'actions',
+              button('ADE内で開く', 'play', () => { s.viewerUrl = artifact.tacticalLabUrl; s.viewerLabel = 'Tactical Lab'; s.part = 'report'; draw(); }, 'btn compact'),
+              h('a', { class: 'text-btn', href: artifact.tacticalLabUrl, target: '_blank', rel: 'noopener noreferrer' }, '別タブ ↗'))));
+        const thumbStrip = artifact?.sampleThumbs?.length > 0 && h('section', 'artifact-section',
+          h('div', 'line-title', h('h3', '', '映像サムネイル（先頭6件）'), h('span', 'push'),
+            h('span', 'muted tiny', `全 ${artifact.mediaCounts.thumbs} 枚`)),
+          h('div', 'artifact-thumb-grid', artifact.sampleThumbs.map(th =>
+            h('a', { class: 'artifact-thumb-item', href: th.url, target: '_blank', rel: 'noopener noreferrer', title: th.name },
+              h('img', { src: th.url, alt: th.name, loading: 'lazy' }),
+              h('span', 'mono tiny', th.name.replace(/\.(?:jpg|jpeg|png|webp)$/i, ''))))));
+        const fileRows = (artifact?.files || []).map(f => {
+          const fm = fileMeta(f.name);
+          return h('div', 'artifact-row',
+            h('span', 'artifact-kind ' + fm.cls, fm.badge),
+            h('div', 'artifact-row-main',
+              h('span', 'artifact-name', f.name),
+              h('small', 'muted', fm.desc)),
+            h('span', 'muted tiny mono', formatSize(f.size)),
+            f.isEntry && h('a', { class: 'text-btn', href: f.url, target: '_blank', rel: 'noopener noreferrer' }, '開く'),
+            h('a', { class: 'btn compact', href: f.downloadUrl, download: f.name }, icon('download', 13), '保存'));
+        });
         const gcsCard = h('section', 'gcs-card',
           h('div', 'line-title', h('h3', '', 'GCS（dev）に反映'), h('span', 'push'),
             h('span', 'badge' + (gcsStatus.available ? ' good' : ''), gcsStatus.available ? 'dev 連携可' : '未設定')),
           !gcsStatus.available
             ? h('p', 'muted tiny', gcsStatus.reason || 'GCS 公開スクリプトが見つかりません。')
             : h('div', 'gcs-form',
-              h('p', 'muted tiny', '公開計画（読取専用）を作成し、内容確認後に dev バケットへ反映します。prd へは接続しません。'),
-              h('label', 'control', 'GCS バケット（任意・未指定時は既定値）',
-                h('input', {
-                  type: 'text', value: gcsForm.bucket, placeholder: 'your-dev-bucket', spellcheck: 'false',
-                  oninput: e => { gcsForm.bucket = e.target.value; }
-                })),
-              h('label', 'control', '表示タイトル（任意）',
-                h('input', {
-                  type: 'text', value: gcsForm.title, placeholder: '試合分析レポート',
-                  oninput: e => { gcsForm.title = e.target.value; }
-                })),
+              h('div', 'gcs-steps',
+                h('span', 'gcs-step active', '1. 設定'),
+                h('span', 'gcs-step' + (planInfo || receiptInfo ? ' active' : ''), '2. 公開計画'),
+                h('span', 'gcs-step' + (receiptInfo ? ' active' : ''), '3. dev 反映')),
+              h('p', 'muted tiny', '読取専用の公開計画を確認してから dev バケットへ反映します。prd へは接続しません。'),
+              h('div', 'gcs-fields',
+                h('label', 'control', 'GCS バケット（任意・未指定時は既定値）',
+                  h('input', {
+                    type: 'text', value: gcsForm.bucket, placeholder: 'your-dev-bucket', spellcheck: 'false',
+                    oninput: e => { gcsForm.bucket = e.target.value; }
+                  })),
+                h('label', 'control', '表示タイトル（任意）',
+                  h('input', {
+                    type: 'text', value: gcsForm.title, placeholder: '試合分析レポート',
+                    oninput: e => { gcsForm.title = e.target.value; }
+                  }))),
               h('div', 'gcs-checks',
                 h('label', 'check-inline',
                   h('input', { type: 'checkbox', checked: gcsForm.allowNewTeam, onchange: e => { gcsForm.allowNewTeam = e.target.checked; } }),
@@ -719,15 +778,20 @@ export async function analysisPanel(ctx, s, draw) {
                 }, 'btn primary compact')),
               receiptInfo && h('div', 'callout', `GCS（dev）反映完了: ${receiptInfo.bucket || '既定'} ／ ${receiptInfo.version || ''}（${receiptInfo.uploadedCount} ファイル・${receiptInfo.receiptDigest}）`)));
         body = h('div', 'artifacts-view',
-          h('div', 'line-title', h('h3', '', '生成アーティファクト'), h('span', 'push'),
-            artifact && h('span', 'muted tiny', `クリップ ${artifact.mediaCounts.clips} 本 ・ サムネイル ${artifact.mediaCounts.thumbs} 枚`)),
-          fileRows.length ? h('div', 'artifact-list', fileRows) : empty('成果物ファイルが見つかりません', '再照合を試してください。'),
+          kpiStrip,
+          quickCards,
+          thumbStrip,
+          h('section', 'artifact-section',
+            h('div', 'line-title', h('h3', '', '出力ファイル一覧'), h('span', 'push'),
+              h('span', 'muted tiny', `${fileRows.length} ファイル`)),
+            fileRows.length ? h('div', 'artifact-list', fileRows) : empty('成果物ファイルが見つかりません', '再照合を試してください。')),
           gcsCard);
       } else if (part === 'report' && isHtml && artifact?.entryUrl) {
+        const activeSrc = s.viewerUrl || artifact.entryUrl;
         body = h('iframe', {
           class: 'report-frame',
-          src: artifact.entryUrl,
-          title: 'HTML レポートプレビュー',
+          src: activeSrc,
+          title: s.viewerLabel || 'HTML レポートプレビュー',
           sandbox: 'allow-scripts allow-same-origin allow-downloads'
         });
       } else {
@@ -746,12 +810,15 @@ export async function analysisPanel(ctx, s, draw) {
     const entryDownload = artifact?.files?.find(f => f.isEntry);
     const isFrame = part === 'report' && isHtml && artifact?.entryUrl;
     return h('div', 'file-page', h('div', 'subnav', tool('分析に戻る', 'back', back),
-      button('レポート', 'file', () => { s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' }),
+      button('レポート', 'file', () => { s.viewerUrl = null; s.viewerLabel = null; s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' && !s.viewerUrl }),
+      artifact?.has3dViewer && button('3D', 'layers', () => { s.viewerUrl = artifact.viewer3dUrl; s.viewerLabel = '3D空間ビューア'; s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' && s.viewerUrl === artifact.viewer3dUrl }),
+      artifact?.hasTacticalLab && button('Lab', 'target', () => { s.viewerUrl = artifact.tacticalLabUrl; s.viewerLabel = 'Tactical Lab'; s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' && s.viewerUrl === artifact.tacticalLabUrl }),
       isHtml && button('ソース', 'code', () => { s.part = 'source'; draw(); }, 'text-btn', { 'aria-pressed': part === 'source' }),
       button('根拠', 'shield', () => { s.part = 'evidence'; draw(); }, 'text-btn', { 'aria-pressed': part === 'evidence' }),
       button('成果物・GCS', 'download', () => { s.part = 'artifacts'; draw(); }, 'text-btn', { 'aria-pressed': part === 'artifacts' }),
       h('span', 'push'),
-      entryDownload && h('a', { class: 'tool', href: entryDownload.url, target: '_blank', rel: 'noopener noreferrer', title: 'レポートを別タブで開く', 'aria-label': 'レポートを別タブで開く' }, icon('right')),
+      tool(isWide ? '通常幅に戻す' : 'パネルを広げる', isWide ? 'shrink' : 'expand', toggleWide),
+      entryDownload && h('a', { class: 'tool', href: s.viewerUrl || entryDownload.url, target: '_blank', rel: 'noopener noreferrer', title: '別タブで開く', 'aria-label': '別タブで開く' }, icon('right')),
       entryDownload && h('a', { class: 'tool', href: entryDownload.downloadUrl, download: entryDownload.name, title: 'HTML をダウンロード', 'aria-label': 'HTML をダウンロード' }, icon('download')),
       sourcePath && tool('照合したファイルのパスをコピー', 'copy', () => copy(sourcePath)),
       tool('再照合', 'refresh', () => { s.artifact = null; draw(); })),

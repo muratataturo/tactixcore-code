@@ -23,6 +23,7 @@ from render_vertex_report import estimate_vertex_cost, mmss, render_generic_html
 from render_player_and_coach import render_coach_html, render_player_html
 from render_skill_templates import render_official_coach_html, render_official_player_html
 from generate_space_annotations import generate_space_annotations
+from generate_tactical_3d import generate_tactical_3d
 
 OWN_TEAM_SCHEMA = {
     "type": "OBJECT",
@@ -1561,6 +1562,20 @@ def main() -> int:
             max_clips=args.space_max_clips,
         )
 
+    tactical_3d_meta: dict[str, Any] | None = None
+    if not has_base_3d and args.mode in ("own", "opponent", "player", "coach"):
+        try:
+            tactical_3d_meta = generate_tactical_3d(
+                clips=clips,
+                report_data=parsed,
+                seeded_annos=seeded_annos,
+                run_dir=run_dir,
+                team_name=args.team_name,
+            )
+        except Exception as exc:
+            print(f"[vertex-review] warning: generate_tactical_3d skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
+            tactical_3d_meta = {"generated": False, "error": str(exc)[:200]}
+
     memory_status = load_personalization_and_memory(playground_root, args.team_id, args.player_name, args.mode)
 
     roster_players: list[dict[str, Any]] | None = None
@@ -1628,6 +1643,7 @@ def main() -> int:
         "cost_estimate": cost_info,
         "clips_count": len(clips),
         "has_base_3d": has_base_3d,
+        "tactical_3d_meta": tactical_3d_meta,
         "personalization_status": memory_status,
         "seeded_annos_count": len(seeded_annos) if seeded_annos is not None else None,
         "space_annos_meta": space_meta,

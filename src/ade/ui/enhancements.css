@@ -150,6 +150,12 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 }
 
 /* HTML Report viewer & Artifacts / GCS publish card */
+#shell.wide-panel #panes {
+  grid-template-columns: minmax(280px, 28%) 1px minmax(0, 1fr);
+}
+@media (max-width: 960px) {
+  #shell.wide-panel #panes { grid-template-columns: minmax(0, 1fr); }
+}
 .report-frame-wrap {
   flex: 1 1 auto;
   min-height: 0;
@@ -167,7 +173,80 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 .artifacts-view {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+}
+.artifact-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.artifact-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+.artifact-kpi {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.artifact-kpi small { font-size: 11px; color: var(--muted); }
+.artifact-kpi b { font-size: 14.5px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.artifact-kpi b.kpi-good { color: var(--accent); }
+.artifact-launch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.artifact-launch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+.artifact-launch-card.is-primary {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: var(--wash-soft);
+}
+.launch-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.artifact-thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 8px;
+}
+.artifact-thumb-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-decoration: none;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.artifact-thumb-item img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+.artifact-thumb-item span {
+  padding: 0 6px 5px;
+  font-size: 10.5px;
 }
 .artifact-list {
   display: flex;
@@ -180,13 +259,38 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
 .artifact-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
+  gap: 10px;
+  padding: 10px 12px;
   font-size: 12.5px;
 }
 .artifact-row + .artifact-row {
   border-top: 1px solid var(--line);
 }
+.artifact-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.artifact-row-main small { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-kind {
+  flex-shrink: 0;
+  min-width: 48px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--soft);
+}
+.artifact-kind.kind-html { background: var(--wash); color: var(--strong); }
+.artifact-kind.kind-data { background: color-mix(in srgb, #38bdf8 16%, transparent); color: #0284c7; }
+.artifact-kind.kind-anno { background: var(--gold-wash); color: var(--gold); }
+.artifact-kind.kind-audit { background: color-mix(in srgb, #a855f7 14%, transparent); color: #7e22ce; }
+.artifact-kind.kind-proof { background: var(--wash-soft); color: var(--accent); }
 .artifact-name {
   font-family: var(--mono);
   font-weight: 560;
@@ -198,8 +302,32 @@ dialog.annotate-modal { max-width: min(820px, 94vw); width: 100%; }
   gap: 10px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--surface);
+}
+.gcs-steps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gcs-step {
+  font-size: 11px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.gcs-step.active {
+  background: var(--wash-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--strong);
+  font-weight: 600;
+}
+.gcs-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
 }
 .gcs-form {
   display: flex;
