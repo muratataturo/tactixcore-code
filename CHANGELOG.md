@@ -4,6 +4,13 @@
 出力契約には製品版とは別に `/v1` などの形式番号を付けます。新しい項目や形式が増えても、
 必要な形式の提供が続いている間は、対応する機能を利用できます。
 
+## 0.131.0
+
+- **最新競合 PR（2026-12-22 夜）反映バッチ**:
+  - `src/ade/ui/app.mjs`: `renderTasks()` / `renderLineage()` にシグネチャ差分ガード（`lastTasksSig` / `lastLineageSig`）を追加し、変更のないリフレッシュ時の不要な DOM 再構築を排除（`orca#77241`）。
+  - `src/ade/ui/inspector.mjs`: `navigation()` に `lastTabsSig` 差分ガードを追加し、変更のないタブバー再構築を排除（`orca#77241`）。
+  - `src/ade/ui/timeline.mjs`: 中断済み（`m.stopped`）・失敗（`m.failed`）のシステム履歴行に明示的な状態バッジ（`中断` / `エラー`）を表示（`t3code#63018`）。
+
 ## 0.130.0
 
 - **最新競合 PR（2026-12-22 夕方）反映バッチ**:
