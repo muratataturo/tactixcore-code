@@ -1,6 +1,6 @@
 import { marked } from '/marked.mjs';
 import { icon } from './icons.mjs';
-import { splitCjkUrlToken, parseCodeFenceInfo } from './text.mjs';
+import { splitCjkUrlToken, parseCodeFenceInfo, stripImageAltFootnotes } from './text.mjs';
 
 export const $ = id => document.getElementById(id);
 function appendChildren(parent, list) {
@@ -50,7 +50,12 @@ export function fail(display) { throw Object.assign(new Error(display), { displa
 
 export async function copy(text) {
   try { await navigator.clipboard.writeText(text); notify('コピーしました'); }
-  catch { notify('コピーできません。文字を選択してコピーしてください。', true); }
+  catch (err) {
+    const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+    notify(denied
+      ? 'クリップボードへのアクセスが拒否されました。ブラウザ権限を確認するか、文字を選択してコピーしてください。'
+      : 'コピーできません。文字を選択してコピーしてください。', true);
+  }
 }
 
 export const time = at => new Date(at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -180,7 +185,7 @@ function block(t) {
 
 export function markdown(text) {
   if (text.length > 100000) return h('pre', 'raw', text);
-  try { return h('div', 'prose', renderBlocks(marked.lexer(text, { gfm: true, breaks: true }))); }
+  try { return h('div', 'prose', renderBlocks(marked.lexer(stripImageAltFootnotes(text), { gfm: true, breaks: true }))); }
   catch { return h('pre', 'raw', text); }
 }
 

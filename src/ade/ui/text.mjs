@@ -12,13 +12,22 @@ export function normalizeSearchText(value) {
     return value.toLowerCase().replace(/\s+/g, ' ').trim();
   }
   return value
+    .replace(/\u0130/g, 'i')
     .normalize('NFKD')
     .replace(/(?=\p{M})(?![\u3099\u309a])[\p{Diacritic}\p{Variation_Selector}\p{scx=Arabic}]/gu, '')
     .normalize('NFC')
     .toLowerCase()
     .replace(/ς/g, 'σ')
+    .replace(/\u0307/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function stripImageAltFootnotes(markdown) {
+  if (typeof markdown !== 'string' || !markdown.includes('![') || !markdown.includes('[^')) return markdown;
+  return markdown.replace(/!\[((?:[^\[\]\\]|\[[^\]]*\])*)\]\(/g, (full, alt) =>
+    alt.includes('[^') ? '![' + alt.replace(/\[\^[^\]\s]+\]/g, '') + '](' : full
+  );
 }
 
 function cjkProseCutIndex(text, hostStart) {
@@ -162,7 +171,7 @@ export function parseCodeFenceInfo(rawInfo) {
     if (
       /^(?:\/|\.\.?\/|[A-Za-z]:[\\/])/.test(clean)
       || (clean.includes('/') && !/^https?:\/\//i.test(clean))
-      || /^[\w.-]+\.[A-Za-z0-9]{1,8}$/.test(clean)
+      || /^[\w.\[\]()-]+\.[A-Za-z0-9]{1,8}$/.test(clean)
     ) {
       path = clean;
       break;
@@ -203,35 +212,62 @@ export function countLines(text) {
   return count + (text.charCodeAt(text.length - 1) === 10 ? 0 : 1);
 }
 
-// Parse safe workspace-relative file:line(:col) references in terminal/check output,
-// including quoted/spaced paths (t3code #60590/#60587/#60556/#60548/#60695/#60686).
-const TERMINAL_FILE_LINK_RE = /(^|[\s(['"`])(?:(["'])((?:\.\/)?[A-Za-z0-9._ -]+(?:\/[A-Za-z0-9._ -]+)*\.[A-Za-z0-9]{1,10}):(\d{1,6})(?::(\d{1,5}))?\2|(["'])((?:\.\/)?[A-Za-z0-9._ -]+(?:\/[A-Za-z0-9._ -]+)*\.[A-Za-z0-9]{1,10})\6:(\d{1,6})(?::(\d{1,5}))?|((?:\.\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._ -]+)*\.[A-Za-z0-9]{1,10}):(\d{1,6})(?::(\d{1,5}))?)(?=$|[\s)'"`,;:\]])/g;
+// Parse safe workspace-relative file:line(:col) or path(line,col) references in terminal/check output,
+// including quoted/spaced paths, paths after parenthesised notes (t3code #62696), error-code lines (#62655),
+// route brackets (#62666), and extensionless ls -F entries (orca #76643).
+const TERMINAL_FILE_LINK_RE = /(^|[\s(['"`])(?:(["'])((?:\.\/)?[A-Za-z0-9._\-\[\]() ]+(?:\/[A-Za-z0-9._\-\[\]() ]+)*(?:\.[A-Za-z0-9]{1,10}|))(?:\*|@)?(?::(\d{1,6})(?::(\d{1,5}))?|\((\d{1,6}),(\d{1,5})\))\2|(["'])((?:\.\/)?[A-Za-z0-9._\-\[\]() ]+(?:\/[A-Za-z0-9._\-\[\]() ]+)*(?:\.[A-Za-z0-9]{1,10}))\8(?:\*|@)?(?::(\d{1,6})(?::(\d{1,5}))?|\((\d{1,6}),(\d{1,5})\))|((?:\.\/)?(?:[A-Za-z0-9._\-\[\]]+(?:\/[A-Za-z0-9._\-\[\] ]+)*\.[A-Za-z0-9]{1,10}|Makefile|Dockerfile|Jenkinsfile|LICENSE|README|Procfile|Gemfile|Rakefile))(?:\*|@)?(?::(\d{1,6})(?::(\d{1,5}))?|\((\d{1,6}),(\d{1,5})\)))(?=$|[\s)'"`,;:\]])/g;
+const PAREN_NOTE_SPACED_LINK_RE = /(\)\s+)((?:\.\/)?[A-Za-z0-9._\-\[\]]+(?: [A-Za-z0-9._\-\[\]]+){1,2}(?:\/[A-Za-z0-9._\-\[\] ]+)+\.[A-Za-z0-9]{1,10})(?:\*|@)?(?::(\d{1,6})(?::(\d{1,5}))?|\((\d{1,6}),(\d{1,5})\))(?=$|[\s)'"`,;:\]])/g;
 const SENSITIVE_LINK_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.ssh(?:\/|$)|id_rsa|id_ed25519|credentials(?:\.|$))|\.(?:pem|key|p12|pfx)$/i;
+const ENCODED_TRAVERSAL_RE = /%2e%2e|%2f|%5c|\0/i;
 const MAX_LINKIFY_BYTES = 128 * 1024;
 const MAX_FILE_LINKS = 200;
 
 export function parseTerminalFileLinks(text) {
   if (typeof text !== 'string' || !text.length) return [];
-  if (!text.includes(':') || !text.includes('.')) return [{ type: 'text', text }];
+  if (!text.includes(':') && !text.includes('(')) return [{ type: 'text', text }];
   const scanLimit = text.length > MAX_LINKIFY_BYTES ? MAX_LINKIFY_BYTES : text.length;
   const hay = scanLimit === text.length ? text : text.slice(0, scanLimit);
   const segments = [];
   let lastIndex = 0;
   let links = 0;
+  const rawLinks = [];
+  if (hay.includes(') ')) {
+    PAREN_NOTE_SPACED_LINK_RE.lastIndex = 0;
+    for (let m = PAREN_NOTE_SPACED_LINK_RE.exec(hay); m !== null && rawLinks.length < MAX_FILE_LINKS; m = PAREN_NOTE_SPACED_LINK_RE.exec(hay)) {
+      const start = m.index + m[1].length;
+      const rawPath = m[2];
+      const isParen = m[5] !== undefined;
+      const lineStr = m[3] ?? m[5];
+      const colStr = m[4] ?? m[6];
+      const lineNum = Number(lineStr);
+      const colNum = colStr ? Number(colStr) : null;
+      const normalized = (rawPath.startsWith('./') ? rawPath.slice(2) : rawPath).trim();
+      if (!Number.isInteger(lineNum) || lineNum < 1) continue;
+      if (!normalized || normalized.startsWith('/') || normalized.includes('..') || normalized.includes('\\')) continue;
+      if (ENCODED_TRAVERSAL_RE.test(normalized) || SENSITIVE_LINK_RE.test(normalized)) continue;
+      const token = rawPath + (isParen ? `(${lineStr},${colStr})` : ':' + lineStr + (colStr ? ':' + colStr : ''));
+      rawLinks.push({ start, end: start + token.length, token, path: normalized, line: lineNum, col: colNum });
+    }
+  }
   TERMINAL_FILE_LINK_RE.lastIndex = 0;
   for (let m = TERMINAL_FILE_LINK_RE.exec(hay); m !== null && links < MAX_FILE_LINKS; m = TERMINAL_FILE_LINK_RE.exec(hay)) {
     const prefix = m[1];
-    let rawPath, lineStr, colStr, token;
+    let rawPath, lineStr, colStr, token, isParenFormat = false;
     if (m[3] !== undefined) {
-      rawPath = m[3]; lineStr = m[4]; colStr = m[5];
-      token = rawPath + ':' + lineStr + (colStr ? ':' + colStr : '');
-    } else if (m[7] !== undefined) {
-      rawPath = m[7]; lineStr = m[8]; colStr = m[9];
-      token = m[6] + rawPath + m[6] + ':' + lineStr + (colStr ? ':' + colStr : '');
+      rawPath = m[3];
+      isParenFormat = m[6] !== undefined;
+      lineStr = m[4] ?? m[6]; colStr = m[5] ?? m[7];
+      token = rawPath + (isParenFormat ? `(${lineStr},${colStr})` : ':' + lineStr + (colStr ? ':' + colStr : ''));
+    } else if (m[9] !== undefined) {
+      rawPath = m[9];
+      isParenFormat = m[12] !== undefined;
+      lineStr = m[10] ?? m[12]; colStr = m[11] ?? m[13];
+      token = m[8] + rawPath + m[8] + (isParenFormat ? `(${lineStr},${colStr})` : ':' + lineStr + (colStr ? ':' + colStr : ''));
     } else {
-      rawPath = m[10]; lineStr = m[11]; colStr = m[12];
-      token = rawPath + ':' + lineStr + (colStr ? ':' + colStr : '');
-      // Require quotes for spaces unless the path clearly includes a slash and no prose prefix.
+      rawPath = m[14];
+      isParenFormat = m[17] !== undefined;
+      lineStr = m[15] ?? m[17]; colStr = m[16] ?? m[18];
+      token = rawPath + (isParenFormat ? `(${lineStr},${colStr})` : ':' + lineStr + (colStr ? ':' + colStr : ''));
       if (rawPath.includes(' ') && !rawPath.includes('/')) continue;
     }
     const lineNum = Number(lineStr);
@@ -243,14 +279,22 @@ export function parseTerminalFileLinks(text) {
     if (start >= 3 && hay.slice(Math.max(0, start - 8), start).includes('://')) continue;
     const normalized = (rawPath.startsWith('./') ? rawPath.slice(2) : rawPath).trim();
     if (!normalized || normalized.startsWith('/') || normalized.includes('..') || normalized.includes('\\')) continue;
-    if (SENSITIVE_LINK_RE.test(normalized)) continue;
-    if (rawPath.includes(' ') && m[3] === undefined && m[7] === undefined && /\s{2,}|(?:^|\/)\s|\s(?:\/|$)/.test(rawPath)) continue;
-    if (start > lastIndex) segments.push({ type: 'text', text: text.slice(lastIndex, start) });
-    segments.push({ type: 'link', text: token, path: normalized, line: lineNum, col: colNum });
-    lastIndex = start + token.length;
+    if (ENCODED_TRAVERSAL_RE.test(normalized) || SENSITIVE_LINK_RE.test(normalized)) continue;
+    if (rawPath.includes(' ') && m[3] === undefined && m[9] === undefined && /\s{2,}|(?:^|\/)\s|\s(?:\/|$)/.test(rawPath)) continue;
+    const end = start + token.length;
+    if (rawLinks.some(r => start < r.end && end > r.start)) continue;
+    rawLinks.push({ start, end, token, path: normalized, line: lineNum, col: colNum });
     links++;
   }
-  if (!links) return [{ type: 'text', text }];
+  if (!rawLinks.length) return [{ type: 'text', text }];
+  rawLinks.sort((a, b) => a.start - b.start);
+  for (let i = 0; i < rawLinks.length && i < MAX_FILE_LINKS; i++) {
+    const item = rawLinks[i];
+    if (item.start < lastIndex) continue;
+    if (item.start > lastIndex) segments.push({ type: 'text', text: text.slice(lastIndex, item.start) });
+    segments.push({ type: 'link', text: item.token, path: item.path, line: item.line, col: item.col });
+    lastIndex = item.end;
+  }
   if (lastIndex < text.length) segments.push({ type: 'text', text: text.slice(lastIndex) });
   return segments;
 }

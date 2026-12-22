@@ -1,5 +1,5 @@
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 const catalog = [
   { id: 'codex', name: 'Codex CLI', bin: 'codex', role: '実装・テスト・PR 作成' },
@@ -13,7 +13,8 @@ function findExecutable(bin, env) {
   if (!raw) return null;
   const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
   for (const dir of raw.split(delimiter)) {
-    if (!dir) continue;
+    // Reject empty/relative PATH segments (hermes-agent #174259) so cwd cannot spoof CLIs.
+    if (!dir || !isAbsolute(dir)) continue;
     for (const ext of exts) {
       const candidate = join(dir, bin + ext);
       try {
