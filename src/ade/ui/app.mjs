@@ -912,18 +912,28 @@ async function addTaskDialog() {
   if (text) await action('taskAdd', { text });
 }
 
+let lastTasksSig = '';
 function renderTasks() {
   const host = $('tasks-bar');
   if (!host) return;
   const tasks = thread().tasks ?? [];
   if (!tasks.length) {
+    lastTasksSig = '';
     if (!host.hidden) host.hidden = true;
     if (host.childNodes.length) host.replaceChildren();
     return;
   }
-  host.hidden = false;
+  const t = thread();
   let doneCount = 0;
-  for (let i = 0; i < tasks.length; i++) if (tasks[i].done) doneCount++;
+  let sig = `${t.id}\0${t.archived ? 1 : 0}\0${t.running ? 1 : 0}`;
+  for (let i = 0; i < tasks.length; i++) {
+    const item = tasks[i];
+    if (item.done) doneCount++;
+    sig += `\0${item.id}:${item.done ? 1 : 0}:${item.text}`;
+  }
+  if (sig === lastTasksSig && !host.hidden && host.childNodes.length) return;
+  lastTasksSig = sig;
+  host.hidden = false;
   const wasOpen = host.querySelector('details')?.open ?? true;
   host.replaceChildren(h('details', { class: 'tasks-strip', open: wasOpen ? '' : null },
     h('summary', '', icon('check', 13), h('b', '', 'チェックリスト'),
@@ -942,6 +952,7 @@ function renderTasks() {
       !thread().archived && tool('削除', 'close', () => action('taskRemove', { taskId: item.id }), 'tool mini-sm', { disabled: !!thread().running }))))));
 }
 
+let lastLineageSig = '';
 function renderLineage() {
   const bar = $('lineage');
   if (!bar) return;
@@ -949,6 +960,7 @@ function renderLineage() {
   const hasSource = !!t.source && t.source !== t.id;
   const children = state.threads.filter(item => item.source === t.id && item.id !== t.id && !item.archived);
   if (!hasSource && !children.length) {
+    lastLineageSig = '';
     if (!bar.hidden) bar.hidden = true;
     if (bar.childNodes.length) bar.replaceChildren();
     return;
@@ -966,6 +978,9 @@ function renderLineage() {
   }
   if (!ancestors.length && !children.length) {
     if (hasSource && t.sourceTitle) {
+      const sig = `src\0${t.id}\0${t.branch || ''}\0${t.title}\0${t.sourceTitle}`;
+      if (sig === lastLineageSig && !bar.hidden && bar.childNodes.length) return;
+      lastLineageSig = sig;
       bar.hidden = false;
       bar.className = 'lineage-strip';
       bar.replaceChildren(
@@ -976,10 +991,22 @@ function renderLineage() {
       );
       return;
     }
+    lastLineageSig = '';
     if (!bar.hidden) bar.hidden = true;
     if (bar.childNodes.length) bar.replaceChildren();
     return;
   }
+  let sig = `lin\0${t.id}\0${t.branch || ''}\0${t.title}\0${children.length}`;
+  for (let i = 0; i < ancestors.length; i++) {
+    const a = ancestors[i];
+    sig += `\0A:${a.id}:${a.studioTeam ? 1 : 0}:${a.branch ? 1 : 0}:${a.title}`;
+  }
+  for (let i = 0; i < Math.min(children.length, 4); i++) {
+    const c = children[i];
+    sig += `\0C:${c.id}:${c.branch ? 1 : 0}:${c.title}`;
+  }
+  if (sig === lastLineageSig && !bar.hidden && bar.childNodes.length) return;
+  lastLineageSig = sig;
   bar.hidden = false;
   bar.className = 'lineage-strip';
   const nodes = [h('span', 'muted', icon('fork', 13), ' 系統:')];

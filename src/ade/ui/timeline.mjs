@@ -155,7 +155,11 @@ function messageView(ctx, m, changesById, idx) {
           h('span', 'push'), tool('コピー', 'copy', () => copy(m.partialText), 'tool mini-sm')),
         h('div', 'partial-reply-body', markdown(m.partialText))),
       h('div', 'journal' + (m.failed ? ' failure' : ''),
-        icon(m.failed ? 'info' : 'check'), h('span', '', m.text),
+        icon(m.failed ? 'info' : 'check'),
+        // Label cancelled and failed system records explicitly above/beside the text (t3code #63018).
+        m.stopped && h('span', 'badge pending', '中断'),
+        !m.stopped && m.failed && h('span', 'badge', 'エラー'),
+        h('span', '', m.text),
         lastUser && button('入力欄に戻す', 'undo', () => ctx.fill(lastUser.text), 'text-btn'),
         stamps), changedFilesCard(ctx, m.proposals, changesById));
   }

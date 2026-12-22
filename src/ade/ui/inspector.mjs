@@ -60,13 +60,19 @@ export function inspector(ctx) {
     }
     return states.get(t.id);
   }
+  let lastTabsSig = '';
   function navigation() {
     const changes = ctx.thread().changes;
     let pending = 0;
     for (let i = 0; i < changes.length; i++) if (changes[i].status === 'pending') pending++;
-    $('tabs').classList.toggle('with-studio', ctx.info().studio.enabled);
+    const activeTab = current().tab;
+    const studioEnabled = ctx.info().studio.enabled;
+    const sig = `${studioEnabled ? 1 : 0}\0${activeTab}\0${pending}`;
+    if (sig === lastTabsSig && $('tabs').childNodes.length) return;
+    lastTabsSig = sig;
+    $('tabs').classList.toggle('with-studio', studioEnabled);
     $('tabs').replaceChildren(...tabs.map(([key, label, symbol]) => h('button', {
-      class: 'tab', onclick: () => open(key), 'aria-pressed': current().tab === key
+      class: 'tab', onclick: () => open(key), 'aria-pressed': activeTab === key
     }, icon(symbol), label, key === 'changes' && pending > 0 && h('span', 'counter', pending))),
     h('span', 'push'), tool('パネルを閉じる', 'close', ctx.hidePanel, 'tool'));
   }
