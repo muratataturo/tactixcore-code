@@ -134,17 +134,11 @@ function streamEvents(host, req, res, activeStreams) {
   });
   let lastCursor = -1;
   let closed = false;
-  const sendCursor = () => {
-    if (closed || res.destroyed || res.writableEnded) return;
-    const cursor = host.cursor;
-    if (cursor === lastCursor) return;
-    lastCursor = cursor;
-    res.write('data: ' + JSON.stringify({ cursor }) + '\n\n');
-  };
   const cleanup = () => {
     if (closed) return;
     closed = true;
     clearInterval(keepalive);
+    clearTimeout(maxLife);
     unsubscribe();
     activeStreams.delete(closeNow);
     res.off('close', cleanup);
@@ -154,23 +148,37 @@ function streamEvents(host, req, res, activeStreams) {
     cleanup();
     if (!res.destroyed && !res.writableEnded) res.end();
   };
+  const safeWrite = data => {
+    if (closed || res.destroyed || res.writableEnded) return false;
+    try { res.write(data); return true; } catch { closeNow(); return false; }
+  };
+  const sendCursorSafe = () => {
+    if (closed || res.destroyed || res.writableEnded) return;
+    const cursor = host.cursor;
+    if (cursor === lastCursor) return;
+    lastCursor = cursor;
+    safeWrite('data: ' + JSON.stringify({ cursor }) + '\n\n');
+  };
   let unsubscribe = () => {};
   const subscribe = () => {
     if (closed || res.destroyed || res.writableEnded) return;
     unsubscribe = host.onChange(() => {
-      sendCursor();
+      sendCursorSafe();
       if (!closed) subscribe();
     });
   };
   const keepalive = setInterval(() => {
-    if (!closed && !res.destroyed && !res.writableEnded) res.write(': ping\n\n');
+    safeWrite(': ping\n\n');
   }, 15_000);
   keepalive.unref?.();
+  // Disconnect suspended clients after 30 minutes so dead sockets are reclaimed (hermes-agent #174432).
+  const maxLife = setTimeout(closeNow, 30 * 60_000);
+  maxLife.unref?.();
   activeStreams.add(closeNow);
   res.once('close', cleanup);
   req.once('aborted', cleanup);
   subscribe();
-  sendCursor();
+  sendCursorSafe();
 }
 
 export async function startAde(options) {

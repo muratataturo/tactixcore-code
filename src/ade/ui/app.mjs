@@ -1138,6 +1138,7 @@ function usageDialog() {
     }))));
 }
 
+let lastStatusSig = '';
 function renderStatus() {
   const t = thread();
   let jobCount = 0;
@@ -1163,6 +1164,11 @@ function renderStatus() {
   const liveElapsed = t.running?.usage ? Date.now() - t.running.at : 0;
   if (t.running?.usage && liveElapsed >= 300) lastTimed = { output: t.running.usage.output ?? 0, elapsed: liveElapsed };
   const tps = lastTimed ? Math.round(((lastTimed.usage?.output ?? lastTimed.output) * 1000) / lastTimed.elapsed) : 0;
+  const branchLabel = t.branch ?? state.git?.branch ?? info.project;
+  const sig = `${online ? 1 : 0}|${branchLabel}|${state.git ? 1 : 0}|${jobCount}|${t.storage?.pct ?? -1}|${t.storage?.bytes ?? -1}|${!!t.running ? 1 : 0}|${t.archived ? 1 : 0}|${tps}|${usageCount}|${totalInput}|${totalOutput}|${inputMissing}|${outputMissing}|${costMissing}|${totalUsd.toFixed(4)}|${info.version}`;
+  // Skip rebuilding footer DOM on unchanged status frames (orca #77086).
+  if (sig === lastStatusSig && $('status').childNodes.length) return;
+  lastStatusSig = sig;
   $('status').replaceChildren(h('span', 'connected' + (online ? '' : ' down'), h('i'), online ? 'ローカル接続' : '再接続中'),
     button(t.branch ?? state.git?.branch ?? info.project, state.git ? 'branch' : 'folder',
       () => panel.open(state.git ? 'changes' : 'files'), 'footer-item'),
