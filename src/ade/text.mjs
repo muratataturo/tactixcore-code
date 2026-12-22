@@ -1,3 +1,5 @@
+import { delimiter, isAbsolute } from 'node:path';
+
 // Shared safe text helpers informed by real-world bugs in Orca and T3 Code:
 // - NFC/NFD safe search normalization preserving combining marks that distinguish
 //   words (Japanese dakuten/handakuten, Indic/Thai vowel signs) — t3code #60013, orca #65253
@@ -19,6 +21,19 @@ export const safeGitEnv = Object.freeze({
   GIT_CONFIG_KEY_1: 'gc.auto',
   GIT_CONFIG_VALUE_1: '0'
 });
+
+// Strip empty/relative PATH segments (hermes-agent #174259) so untrusted cwd binaries
+// cannot shadow system executables inside child processes.
+export function safePathEnv(raw) {
+  if (typeof raw !== 'string' || !raw) return '';
+  const parts = raw.split(delimiter);
+  const abs = [];
+  for (let i = 0; i < parts.length; i++) {
+    const dir = parts[i];
+    if (dir && isAbsolute(dir)) abs.push(dir);
+  }
+  return abs.join(delimiter);
+}
 
 export function normalizeSearchText(value) {
   if (typeof value !== 'string') return '';

@@ -215,14 +215,20 @@ export function composer(ctx) {
     hint(local);
   }
   let draggedQueueId = null;
+  let lastQueueSig = '';
   function renderQueue() {
     const bar = $('queue-bar');
     if (!bar) return;
     const queue = ctx.thread().queue ?? [];
     if (!queue.length) {
+      lastQueueSig = '';
       if (bar.childNodes.length) bar.replaceChildren();
       return;
     }
+    const sig = queue.map(item => item.id + ':' + (item.steer ? '1' : '0') + ':' + item.prompt).join('\u0000');
+    // Skip rebuilding queue DOM on unchanged streaming/poll frames (hermes-agent #174195).
+    if (sig === lastQueueSig && bar.childNodes.length) return;
+    lastQueueSig = sig;
     bar.replaceChildren(...queue.map((item, idx) => {
       const el = h('div', {
         class: 'queue-item' + (item.steer ? ' steer' : ''),

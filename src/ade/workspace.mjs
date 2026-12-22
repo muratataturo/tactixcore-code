@@ -10,7 +10,7 @@ import { diffLines } from 'diff';
 import { workspacePolicy, credential, maxFileSize, privateName } from '../workspace-policy.mjs';
 import { digest } from '../analysis-plan.mjs';
 import { AdeError, ensure } from './errors.mjs';
-import { safeGitEnv, normalizeSearchText } from './text.mjs';
+import { safeGitEnv, safePathEnv, normalizeSearchText } from './text.mjs';
 
 const deniedName = /^(?:secrets?|credentials?|id_(?:rsa|dsa|ecdsa|ed25519)|dist|coverage|vendor)(?:$|[._-])|\.(?:env|keystore|der|cer|crt|log|sqlite3|bak|node|wasm)$/i;
 const unsafeText = /(?:\b(?:gh[pousr]_|github_pat_|sk-(?:proj-|ant-)?)[a-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}|-----BEGIN [^-\n]*PRIVATE KEY-----)/i;
@@ -41,7 +41,7 @@ function git(root, args, maxBuffer = 1024 * 1024) {
   return execFileSync('git', ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' +
     (process.platform === 'win32' ? 'NUL' : '/dev/null'), '-c', 'submodule.recurse=false', ...args], {
     cwd: root, shell: false, timeout: 20000, maxBuffer, stdio: ['ignore', 'pipe', 'ignore'],
-    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LANG: 'C', GIT_OPTIONAL_LOCKS: '0',
+    env: { PATH: safePathEnv(process.env.PATH), SystemRoot: process.env.SystemRoot, LANG: 'C', GIT_OPTIONAL_LOCKS: '0',
       GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1',
       GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', ...safeGitEnv }
   });
