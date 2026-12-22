@@ -143,7 +143,7 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
             .replace(/https?:\/\/\S+/g, '<URL>')
             .replace(/ya29\.[A-Za-z0-9._-]+/g, '<TOKEN>')
             .replace(/\/Users\/[^/\s]+\//g, '~/')
-            .slice(0, 180);
+            .slice(0, 420);
           if (allowedText(safe)) { errDetail = safe; break; }
         }
       } });
