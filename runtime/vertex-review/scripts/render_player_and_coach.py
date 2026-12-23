@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render Strategy Navigator Vercel/Geist HTML reports for Player Individual Analysis,
+"""Render standalone Strategy Navigator reports for Player Individual Analysis,
 Coach Training Review, and Player Highlight Reel from Vertex AI JSON outputs.
 
 Conforms to config/report-design-system.json (brand unity, house typography, a11y,
@@ -11,7 +11,8 @@ import html
 import json
 from typing import Any
 
-from team_report import items, script_json
+from review_evidence import clip_clock
+from team_report import BRAND, items, script_json
 
 
 def esc(v: Any) -> str:
@@ -31,43 +32,88 @@ def polarity(audit: dict) -> str:
 
 
 def _cost_badge(cost_info: dict[str, Any] | None, meta: dict[str, Any]) -> str:
-    if cost_info and cost_info.get("estimated"):
-        return f"¥{cost_info['total_jpy']} (${cost_info['total_usd']:.4f}) · {esc(meta.get('model_version') or meta.get('model'))} · {esc(meta.get('wall_sec'))}s"
-    return f"{esc(meta.get('model_version') or meta.get('model'))} · {esc(meta.get('wall_sec'))}s"
+    parts = [esc(meta.get("model_version") or meta.get("model") or "Vertex AI")]
+    if meta.get("rerender"):
+        parts.append("保存データから再生成")
+    elif cost_info and cost_info.get("estimated") and cost_info.get("total_jpy") is not None:
+        parts.append("推定費用 ¥" + esc(cost_info["total_jpy"]))
+    if meta.get("wall_sec") is not None:
+        parts.append(esc(meta["wall_sec"]) + "秒")
+    return " · ".join(parts)
 
 
 COMMON_CSS = """
-:root { --bg:#f8f9f7; --surface:#fff; --line:#dfe3dc; --ink:#141814; --muted:#5a6359; --accent:#205d43; --accent-soft:#e8f2ed; --warn:#925322; --warn-soft:#fef3c7; --danger:#b83227; --danger-soft:#fee2e2; --space-violet:#bb99ff; --blue:#1d4ed8; --blue-soft:#eff6ff; }
-* { box-sizing:border-box; }
-body { margin:0; font-family:Inter,'Noto Sans JP',system-ui,sans-serif; background:var(--bg); color:var(--ink); line-height:1.58; font-feature-settings:"palt"; word-break:auto-phrase; }
-:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-body:not([data-active-tab="home"]) .hero { display:none; }
-header.topbar { position:sticky; top:0; z-index:30; background:rgba(255,255,255,.94); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); padding:10px 22px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.brand { display:flex; align-items:center; gap:10px; }
-.brand-logo { width:28px; height:28px; border-radius:7px; object-fit:contain; background:#fff; border:1px solid var(--line); }
-.brand h1 { margin:0; font-size:14.5px; font-weight:700; }
-.brand .sub { font-size:11px; color:var(--muted); }
-.top-meta { font-size:11.5px; color:var(--muted); background:#f1f3ef; border:1px solid var(--line); border-radius:999px; padding:4px 10px; }
-nav.tabbar { background:var(--surface); border-bottom:1px solid var(--line); padding:0 22px; display:flex; gap:4px; overflow-x:auto; }
-nav.tabbar button { appearance:none; border:0; background:transparent; color:var(--muted); font:600 12.5px/1 Inter,'Noto Sans JP',sans-serif; padding:12px 13px; border-bottom:2px solid transparent; cursor:pointer; white-space:nowrap; }
-nav.tabbar button[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); }
-main { max-width:1320px; margin:0 auto; padding:20px 22px 64px; }
-.panel { display:none; }
-.panel.active { display:block; }
-.hero { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:22px; margin-bottom:16px; }
-.eyebrow { font-size:11px; font-weight:700; letter-spacing:.06em; color:var(--accent); text-transform:uppercase; }
-.hero h2 { margin:6px 0 8px; font-size:22px; letter-spacing:-.02em; }
-.hero p { margin:0; color:var(--muted); font-size:13.5px; }
-.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:16px; }
-.kpi { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
-.kpi .k { font-size:11px; color:var(--muted); font-weight:600; }
-.kpi .v { font-size:24px; font-weight:800; margin-top:4px; }
-.kpi .s { font-size:11.5px; color:var(--muted); margin-top:2px; }
+:root { --bg:#f8fafc; --surface:white; --line:#dbe3ec; --ink:#0f172a; --muted:#475569; --accent:#0f4c5c;
+  --accent-soft:#ecf4f4; --warn:#925322; --warn-soft:#fcf5ec; --danger:#a2382d; --danger-soft:#fdf1f0;
+  --space-violet:#bb99ff; --blue:#1d4ed8; --blue-soft:#eff6ff }
+* { box-sizing:border-box; min-width:0 }
+body { margin:0; font:14px/1.68 Inter,"Noto Sans JP",-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;
+  background:var(--bg); color:var(--ink); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+:focus-visible { outline:2px solid #117da6; outline-offset:2px }
+header.topbar { position:sticky; top:0; z-index:30; background:#f9fafaf7; border-bottom:1px solid var(--line);
+  padding:0 max(20px,(100% - 1280px)/2); display:flex; align-items:center; justify-content:space-between;
+  min-height:56px; gap:18px }
+.brand { display:flex; align-items:center; gap:10px; flex:none; white-space:nowrap }
+.brand svg { width:28px; height:28px; display:block }
+.brand h1 { margin:0; font-size:14px; font-weight:650 }
+.brand .sub { border-left:1px solid #cbd5df; padding-left:10px; font-size:11px; color:var(--muted) }
+button { font:inherit; cursor:pointer; color:inherit }
+nav.tabbar { display:flex; gap:2px; overflow-x:auto; scrollbar-width:thin }
+nav.tabbar button { border:0; background:transparent; color:var(--muted); padding:0 10px; border-bottom:2px solid transparent;
+  white-space:nowrap; font-size:12.8px; flex:none; min-height:56px }
+nav.tabbar button[aria-selected=true] { color:var(--accent); font-weight:650; border-color:var(--accent) }
+nav.tabbar button:focus-visible { outline-offset:-3px }
+main { max-width:1320px; margin:0 auto; padding:20px 20px 58px }
+.panel { display:none }
+.panel.active { display:block }
+.hero { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:20px; padding:22px 0;
+  margin:-20px 0 19px; background:white; box-shadow:0 0 0 100vmax white; clip-path:inset(0 -100vmax);
+  border-bottom:1px solid var(--line) }
+.eyebrow,.shortcuts small { font-size:11px; font-weight:650; letter-spacing:.06em; color:var(--accent) }
+.hero h2 { margin:5px 0 6px; font-size:22px; line-height:1.48; letter-spacing:-.015em; word-break:auto-phrase }
+.hero p { margin:0; color:var(--muted); font-size:13px }
+.subhead { font-size:17px; margin:15px 0 12px }
+.metrics,.shortcuts,.preview-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px }
+.shortcuts { grid-template-columns:repeat(auto-fit,minmax(min(226px,100%),1fr)) }
+.metrics { gap:8px; grid-template-columns:repeat(4,minmax(108px,auto)); margin-bottom:0 }
+.metrics button,.shortcuts button,.preview { background:white; padding:11px 14px; border-radius:8px; border:1px solid var(--line); text-align:left }
+.metrics button { background:var(--bg); padding:9px 12px }
+.metrics b { display:block; font-size:18px; font-weight:650; line-height:1.25 }
+.metrics span { color:var(--muted); display:block; margin-top:4px; font-size:11px }
+.metrics button:hover,.shortcuts button:hover,.preview:hover,nav.tabbar button:hover { background:var(--accent-soft) }
+.shortcuts button { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:13.5px; font-weight:600 }
+.shortcuts small { display:block; font-size:10px }
+.shortcuts b { background:var(--accent-soft); border-radius:50%; width:26px; text-align:center; line-height:26px;
+  flex:none; color:var(--accent) }
+.preview-grid { grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)) }
+.preview { display:flex; flex-direction:column; padding:0; overflow:hidden; font-size:12.5px; max-width:500px }
+.preview img { width:100%; aspect-ratio:16/9; object-fit:cover }
+.preview b { margin:9px 12px 3px; color:var(--accent) }
+.preview span { margin:0 12px 12px; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden }
+.scope { margin:12px 0; background:white; color:var(--muted); font-size:12px; border:1px solid var(--line); padding:10px 13px; border-radius:8px }
+.scope summary { cursor:pointer; font-weight:600 }
+.brief { display:flex; flex-direction:column; --tone:var(--accent); --tint:var(--accent-soft) }
+.brief.risk { --tone:var(--danger); --tint:var(--danger-soft) }
+.brief.plan { --tone:var(--warn); --tint:var(--warn-soft) }
+.brief.card h3 { color:var(--tone); font-size:13px }
+.brief ul { padding:0; margin:0 0 auto; list-style:none }
+.brief li > * { display:flex; gap:8px; padding:8px 0; align-items:baseline }
+.brief li button { width:100%; background:none; text-align:left; border:0 }
+.brief li button:hover { background:var(--tint) }
+.studio-notes { margin-top:10px; line-height:1.75; font-size:13px; background:var(--surface); border:1px solid var(--line);
+  border-radius:8px; padding:11px 14px }
+.studio-notes:empty { display:none }
+.brief li+li { border-top:1px solid var(--line) }
+.brief li b { color:var(--tone); background:var(--tint); padding:2px 7px; border-radius:4px; font-size:11.5px;
+  flex:none; max-width:30%; text-align:center }
+.brief .more { margin-left:auto; padding:5px 0 0; background:none; color:var(--tone); font-size:12px; border:0; font-weight:650 }
+.brief .more:hover { text-decoration:underline }
+.muted { color:var(--muted); font-size:12px }
 .grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; margin-bottom:16px; }
 .grid-3 { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; margin-bottom:16px; }
-.card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:14px; }
 .card h3 { margin:0 0 8px; font-size:14.5px; }
-.card p, .card li { font-size:13px; color:#2b322b; }
+.card p, .card li { font-size:13px; color:var(--ink); }
 .pill { display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--accent-soft); color:var(--accent); margin-right:6px; }
 .pill.warn { background:var(--warn-soft); color:var(--warn); }
 .pill.danger { background:var(--danger-soft); color:var(--danger); }
@@ -81,18 +127,16 @@ main { max-width:1320px; margin:0 auto; padding:20px 22px 64px; }
 .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
 .viewer-wrap { background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 .viewer-bar { padding:10px 14px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
-.viewer-frame { width:100%; height:620px; border:0; display:block; background:#0d1310; }
+.viewer-frame { width:100%; height:max(655px,78dvh); border:0; display:block; background:#0d1310; }
 .studio-grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr); gap:14px; }
 .studio-toolbar { margin-bottom:8px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
 .studio-stage { position:relative; background:#000; border-radius:10px; overflow:hidden; }
 .studio-stage video { width:100%; display:block; }
-.studio-stage canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:auto; cursor:crosshair; }
+.studio-stage canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:auto; cursor:crosshair; touch-action:none; }
 .stage-comment-card { position:absolute; left:12px; bottom:12px; max-width:400px; background:rgba(16,24,20,.9); color:#fff; padding:10px 12px; border-radius:8px; border-left:3px solid var(--space-violet); font-size:12px; display:none; z-index:10; backdrop-filter:blur(4px); }
 .stage-comment-card.visible { display:block; }
 .scrubber-anno-markers { position:relative; height:10px; background:#e5e7eb; border-radius:999px; margin-top:8px; overflow:hidden; }
 .scrubber-anno-markers span { position:absolute; top:0; bottom:0; width:5px; background:var(--space-violet); border-radius:2px; }
-.pitch-box { background:#184a36; border-radius:12px; padding:12px; color:#fff; margin-bottom:16px; }
-.pitch-box svg { width:100%; height:auto; display:block; border-radius:8px; }
 table { width:100%; border-collapse:collapse; font-size:12.5px; background:var(--surface); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
 th,td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
 th { background:#f1f3ef; font-size:11.5px; color:var(--muted); }
@@ -101,26 +145,75 @@ th { background:#f1f3ef; font-size:11.5px; color:var(--muted); }
 .step { background:var(--surface); border:1px solid var(--line); border-top:4px solid var(--accent); border-radius:10px; padding:12px; }
 .step-1 { min-height:170px; } .step-2 { min-height:205px; } .step-3 { min-height:240px; } .step-4 { min-height:275px; border-top-color:var(--blue); }
 select.space-size-sel { border:1px solid var(--line); border-radius:7px; padding:5px 8px; font-size:12px; background:#fff; }
-@media(max-width:768px){
-  header.topbar { padding:10px 14px; flex-wrap:wrap; }
-  main { padding:14px 12px 48px; }
-  .studio-grid { grid-template-columns:1fr; }
-  .stair { grid-template-columns:1fr; }
-  .viewer-frame { height:420px; }
+@media(max-width:1130px) {
+  header.topbar { flex-wrap:wrap; gap:0 }
+  .brand { min-height:44px }
+  nav.tabbar { flex:0 0 100% }
+  nav.tabbar button { min-height:42px }
+  .hero { grid-template-columns:1fr; gap:13px }
+  .metrics { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  .shortcuts { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .shortcuts > :last-child:nth-child(odd) { grid-column:1 / -1 }
 }
+@media(max-width:768px) {
+  header.topbar { padding:0 12px }
+  .brand { white-space:normal; flex-wrap:wrap; gap:6px }
+  .brand svg { width:24px; height:24px }
+  .brand h1 { font-size:13px }
+  main { padding:14px 12px 48px }
+  .hero { margin:-14px 0 12px; padding:15px 0 }
+  .hero h2 { font-size:19px }
+  .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .studio-grid,.stair,.grid-2,.grid-3 { grid-template-columns:1fr }
+  .viewer-frame { height:840px }
+  .viewer-bar { gap:8px }
+  .shortcuts button { padding:9px 10px }
+  .shortcuts b { display:none }
+  .stage-comment-card { right:8px; left:8px; bottom:45px; max-height:60%; overflow:auto }
+  table { display:block; overflow-x:auto }
+  th,td { min-width:76px }
+  #panel-clips td:nth-child(4),#panel-plan td:nth-child(3) { min-width:172px }
+  .clip-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr)) }
+}
+
 """
 
 TAB_AND_STUDIO_JS = """
 <script>
 // Tab switching + body[data-active-tab] contract
 document.body.dataset.activeTab = document.body.dataset.activeTab || 'home';
-document.querySelectorAll('nav.tabbar button[data-tab]').forEach(btn => {
+const sections = Array.from(document.querySelectorAll('nav.tabbar button[data-tab]'));
+sections.forEach((btn, index) => {
+  const id = btn.dataset.tab, panel = document.getElementById('panel-' + id);
+  btn.id = 'tab-' + id;
+  btn.tabIndex = id === 'home' ? 0 : -1;
+  btn.setAttribute('aria-controls', panel.id);
+  panel.setAttribute('aria-labelledby', btn.id);
+  panel.setAttribute('role', 'tabpanel');
   btn.addEventListener('click', () => {
-    const id = btn.dataset.tab;
     document.body.dataset.activeTab = id;
-    document.querySelectorAll('nav.tabbar button').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
-    document.querySelectorAll('section.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + id));
+    for (const b of sections) {
+      b.setAttribute('aria-selected', String(b === btn));
+      b.tabIndex = b === btn ? 0 : -1;
+    }
+    document.querySelectorAll('section.panel').forEach(p => p.classList.toggle('active', p === panel));
+    if (id !== 'studio') sv?.pause();
+    else syncActiveAnnoShapes();
+    if (id !== 'spatial' && vf?.contentWindow) vf.contentWindow.postMessage(
+      { type:'vertex-pause' }, location.protocol === 'file:' ? '*' : location.origin);
+    btn.focus({preventScroll:true});
+    btn.scrollIntoView({block:'nearest',inline:'nearest'});
+    window.scrollTo(0,0);
   });
+  btn.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    const dest = { ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:sections.length-1 }[e.key];
+    if (dest === undefined) return;
+    e.preventDefault();sections[(dest+sections.length)%sections.length].click();
+  });
+});
+document.querySelectorAll('[data-section]').forEach(button => {
+  button.onclick = () => sections.find(b => b.dataset.tab === button.dataset.section)?.click();
 });
 
 // Studio Desktop-grade Video Annotation parity
@@ -134,6 +227,9 @@ function createPitchLabeler(defaultLabel) {
 }
 const pitchLabeler = createPitchLabeler('PITCH');
 
+function projectedShape(s) {
+  return { ...s, x1:s.x1*cv.width, y1:s.y1*cv.height, x2:s.x2*cv.width, y2:s.y2*cv.height };
+}
 function calcSpaceEllipse(s) {
   const cx = (s.x1 + s.x2) / 2, cy = (s.y1 + s.y2) / 2;
   const rx = Math.max(12, Math.abs(s.x2 - s.x1) / 2) * (s.scale || 1);
@@ -156,6 +252,13 @@ function findSpaceHandleAt(e, px, py, tol) {
 
 const cv = document.getElementById('studioCanvas');
 const sv = document.getElementById('studioVideo');
+if (sv) {
+  studioState.activeClip = sv.dataset.clip;
+  const warning = document.getElementById('studio-error');
+  sv.addEventListener('error', () => { if (sv.error) warning.hidden = false; });
+  sv.addEventListener('loadstart', () => { warning.hidden = true; });
+  if (sv.error) warning.hidden = false;
+}
 const scc = document.getElementById('stage-comment-card');
 const sccText = document.getElementById('scc-text');
 const markersEl = document.getElementById('scrubber-anno-markers');
@@ -174,7 +277,7 @@ function syncActiveAnnoShapes() {
     if (s.tStart !== undefined && Math.abs(t - s.tStart) > 4.0) return;
     ctx.save();
     if (s.tool === 'space') {
-      const e = calcSpaceEllipse(s);
+      const e = calcSpaceEllipse(projectedShape(s));
       ctx.fillStyle = 'rgba(187,153,255,0.28)';
       ctx.strokeStyle = idx === studioState.selectedIdx ? '#fff' : '#bb99ff';
       ctx.lineWidth = idx === studioState.selectedIdx ? 3 : 2;
@@ -184,7 +287,12 @@ function syncActiveAnnoShapes() {
       }
     } else {
       ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+      const {x1,y1,x2,y2} = projectedShape(s), angle = Math.atan2(y2-y1, x2-x1);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      for (const a of [angle-.48, angle+.48]) {
+        ctx.moveTo(x2, y2); ctx.lineTo(x2-12*Math.cos(a), y2-12*Math.sin(a));
+      }
+      ctx.stroke();
     }
     ctx.restore();
   });
@@ -200,11 +308,15 @@ document.querySelectorAll('[data-jump-clip]').forEach(el => {
     const lbl = document.getElementById('studioClipLabel');
     if (sv && window.CLIP_MAP && window.CLIP_MAP[cid]) {
       studioState.activeClip = cid;
+      studioState.selectedIdx = -1;
+      sv.dataset.clip = cid;
+      sv.poster = 'thumbs/' + cid + '.jpg';
       sv.src = window.CLIP_MAP[cid].file;
       if (lbl) lbl.textContent = window.CLIP_MAP[cid].title;
       if (scc && sccText) {
         sccText.textContent = window.CLIP_MAP[cid].note || window.CLIP_MAP[cid].title;
-        scc.classList.add('visible');
+        document.getElementById('studio-notes').textContent = window.CLIP_MAP[cid].note;
+        scc.classList.remove('visible');
       }
       const tabBtn = document.querySelector('nav.tabbar button[data-tab="studio"]');
       if (tabBtn) tabBtn.click();
@@ -227,25 +339,34 @@ document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click'
   if (cv) cv.style.pointerEvents = studioState.tool === 'watch' ? 'none' : 'auto';
 }));
 
+for (const thumb of document.querySelectorAll('.preview img,.clip-card img')) {
+  const missing = () => { thumb.hidden = true; };
+  thumb.addEventListener('error', missing);
+  if (thumb.complete && !thumb.naturalWidth) missing();
+}
 const clr = document.getElementById('clearCanvas');
-if (clr) clr.addEventListener('click', () => { studioState.shapes.length = 0; studioState.selectedIdx = -1; syncActiveAnnoShapes(); });
+if (clr) clr.addEventListener('click', () => { studioState.shapes = studioState.shapes.filter(s => s.clip !== studioState.activeClip); studioState.selectedIdx = -1; syncActiveAnnoShapes(); });
 
 if (cv) {
+  new ResizeObserver(syncActiveAnnoShapes).observe(cv);
   cv.style.pointerEvents = 'none';
   let drawing = false, sx = 0, sy = 0;
   cv.addEventListener('pointerdown', e => {
     if (studioState.tool === 'watch') return;
     const r = cv.getBoundingClientRect(); sx = e.clientX - r.left; sy = e.clientY - r.top;
-    const hit = studioState.shapes.findIndex(s => s.tool === 'space' && findSpaceHandleAt(calcSpaceEllipse(s), sx, sy, 14));
+    const hit = studioState.shapes.findIndex(s => s.clip === studioState.activeClip && Math.abs(s.tStart - sv.currentTime) <= 4 && s.tool === 'space' && findSpaceHandleAt(calcSpaceEllipse(projectedShape(s)), sx, sy, 14));
     if (hit >= 0) { studioState.selectedIdx = hit; syncActiveAnnoShapes(); return; }
     drawing = true;
+    cv.setPointerCapture(e.pointerId);
+    sv.pause();
   });
+  cv.addEventListener('pointercancel', () => { drawing = false; });
   cv.addEventListener('pointerup', e => {
     if (!drawing) return; drawing = false;
     const r = cv.getBoundingClientRect();
     const x2 = e.clientX - r.left, y2 = e.clientY - r.top;
     const label = pitchLabeler(x2 / Math.max(1, r.width), y2 / Math.max(1, r.height));
-    studioState.shapes.push({ tool: studioState.tool, x1: sx, y1: sy, x2, y2, scale: studioState.spaceSize, tStart: sv ? sv.currentTime : 0, clip: studioState.activeClip, label });
+    studioState.shapes.push({ tool: studioState.tool, x1: sx/r.width, y1: sy/r.height, x2:x2/r.width, y2:y2/r.height, scale: studioState.spaceSize, tStart: sv ? sv.currentTime : 0, clip: studioState.activeClip, label });
     studioState.selectedIdx = studioState.shapes.length - 1;
     syncActiveAnnoShapes();
   });
@@ -260,7 +381,8 @@ if (sv) sv.addEventListener('timeupdate', () => {
 
 // Keyboard shortcuts: ArrowUp/ArrowDown resize or switch, Backspace delete selected shape
 document.addEventListener('keydown', e => {
-  if (e.target && ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
+  if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || document.body.dataset.activeTab !== 'studio') return;
+  if (e.target && ['INPUT','TEXTAREA','SELECT','VIDEO'].includes(e.target.tagName)) return;
   if (e.key === 'ArrowUp' && studioState.selectedIdx >= 0 && studioState.shapes[studioState.selectedIdx]) {
     e.preventDefault(); studioState.shapes[studioState.selectedIdx].scale = Math.min(2.2, (studioState.shapes[studioState.selectedIdx].scale || 1) + 0.1); syncActiveAnnoShapes();
   } else if (e.key === 'Backspace' && studioState.selectedIdx >= 0) {
@@ -272,7 +394,7 @@ document.addEventListener('keydown', e => {
 const vf = document.getElementById('spatialFrame');
 document.querySelectorAll('[data-viewer-src]').forEach(btn => {
   btn.addEventListener('click', () => {
-    if (vf) vf.src = btn.dataset.viewerSrc;
+    if (vf && vf.getAttribute("src") !== btn.dataset.viewerSrc) vf.src = btn.dataset.viewerSrc;
     document.querySelectorAll('[data-viewer-src]').forEach(b => b.classList.toggle('primary', b === btn));
   });
 });
@@ -282,6 +404,8 @@ document.querySelectorAll('[data-viewer-src]').forEach(btn => {
 
 
 def _studio_html(clip_map: dict[str, dict[str, str]], default_clip: str, clips: list[dict[str, Any]], heading: str) -> str:
+    if not clips:
+        return '<div class="card">利用できる映像がありません。</div>'
     return f"""
     <div class="studio-grid">
       <div>
@@ -299,15 +423,17 @@ def _studio_html(clip_map: dict[str, dict[str, str]], default_clip: str, clips: 
           </div>
         </div>
         <div class="studio-stage">
-          <video id="studioVideo" controls preload="metadata" src="{esc(clip_map.get(default_clip,{}).get('file',''))}"></video>
+          <video id="studioVideo" data-clip="{esc(default_clip)}" playsinline controls preload="metadata" poster="thumbs/{esc(default_clip)}.jpg" src="{esc(clip_map.get(default_clip,{}).get('file',''))}"></video>
           <canvas id="studioCanvas"></canvas>
           <div id="stage-comment-card" class="stage-comment-card">
             <div id="scc-text">{esc(clip_map.get(default_clip,{}).get('note',''))}</div>
             <div style="margin-top:6px;"><button type="button" class="btn primary" id="btn-scc-resume" style="padding:3px 9px;font-size:11px;">再開</button></div>
           </div>
         </div>
+        <div role="status" id="studio-error" class="studio-notes" hidden>映像ファイルを開けません。レポートと同じ場所に clips フォルダがあるか確認してください。</div>
+        <div id="studio-notes" class="studio-notes">{esc(clip_map.get(default_clip,{}).get('note',''))}</div>
         <div id="scrubber-anno-markers" class="scrubber-anno-markers" aria-label="アノテーション位置マーカー"></div>
-        <div style="font-size:11px;color:var(--muted);margin-top:4px;">操作: スペース楕円/矢印を描画後、<code>ArrowUp</code> で拡大、<code>Backspace</code> で削除。</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;">映像の上でドラッグして描画。↑で楕円を拡大、Backspaceで選択中の図形を削除します。</div>
       </div>
       <div class="card"><h3>{esc(heading)}</h3><div style="display:flex;flex-direction:column;gap:6px;max-height:520px;overflow:auto;">
         {''.join(f'<button type="button" class="btn" style="justify-content:flex-start;" data-jump-clip="{esc(c["id"])}">▶ {esc(clip_map[c["id"]]["title"][:34])}</button>' for c in clips)}
@@ -315,53 +441,61 @@ def _studio_html(clip_map: dict[str, dict[str, str]], default_clip: str, clips: 
     </div>"""
 
 
-def _player_pitch_svg(audits: list[dict[str, Any]]) -> str:
-    # Conceptual 3-zone soccer pitch layout plotting verified clip counts per polarity (no fabricated x/y)
-    s_cnt = sum(1 for a in audits if a.get("polarity") == "strength")
-    g_cnt = sum(1 for a in audits if a.get("polarity") == "growth")
-    dots = []
-    for i, a in enumerate(audits[:18]):
-        col = i % 6
-        row = i // 6
-        x = 95 + col * 102
-        y = 75 + row * 95
-        fill = {"strength": "#22c55e", "growth": "#f59e0b"}.get(a.get("polarity"), "#b6c4c0")
-        dots.append(f'<circle cx="{x}" cy="{y}" r="13" fill="{fill}" stroke="#fff" stroke-width="2"/><text x="{x}" y="{y+4}" text-anchor="middle" fill="#111" font-size="9" font-weight="700">{esc(a.get("clip_id","").replace("clip_",""))}</text>')
-    return f"""
-    <div class="pitch-box">
-      <div style="font-size:11.5px;margin-bottom:6px;opacity:.92;"><strong>クリップの評価（先頭18本までを順に表示）</strong> · 緑=強み({s_cnt}) / 橙=伸びしろ({g_cnt}) ・灰=判定保留</div>
-      <svg viewBox="0 0 700 320" role="img" aria-label="クリップ評価分布ピッチ図">
-        <rect x="8" y="8" width="684" height="304" rx="10" fill="#1f6b4b" stroke="rgba(255,255,255,.7)" stroke-width="2"/>
-        <line x1="350" y1="8" x2="350" y2="312" stroke="rgba(255,255,255,.6)" stroke-width="2"/>
-        <circle cx="350" cy="160" r="46" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="2"/>
-        <rect x="8" y="80" width="96" height="160" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="2"/>
-        <rect x="596" y="80" width="96" height="160" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="2"/>
-        {''.join(dots)}
-      </svg>
-    </div>"""
-
-
-def _coach_court_svg(player_feedbacks: list[dict[str, Any]], clips: list[dict[str, Any]]) -> str:
-    nodes = []
-    n = max(1, len(player_feedbacks))
-    for i, pf in enumerate(player_feedbacks[:12]):
-        angle = 2 * 3.14159 * i / n
-        cx = 350 + 200 * __import__("math").cos(angle)
-        cy = 155 + 95 * __import__("math").sin(angle)
-        nodes.append(f'<line x1="350" y1="155" x2="{cx:.1f}" y2="{cy:.1f}" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>'
-                     f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="18" fill="#e8f2ed" stroke="#fff" stroke-width="2"/>'
-                     f'<text x="{cx:.1f}" y="{cy+4:.1f}" text-anchor="middle" fill="#185c42" font-size="10" font-weight="800">{esc(pf.get("player_id",""))}</text>')
-    return f"""
-    <div class="pitch-box">
-      <div style="font-size:11.5px;margin-bottom:6px;opacity:.92;"><strong>トレーニング参加選手＆コーチング連携図（概念配置）</strong> · 監査 {len(clips)} 場面 / {len(player_feedbacks)} 名FBカード生成</div>
-      <svg viewBox="0 0 700 310" role="img" aria-label="トレーニングコート連携図">
-        <rect x="10" y="10" width="680" height="290" rx="10" fill="#1f6b4b" stroke="rgba(255,255,255,.7)" stroke-width="2"/>
-        <rect x="90" y="40" width="520" height="230" fill="none" stroke="rgba(255,255,255,.45)" stroke-dasharray="6 4" stroke-width="2"/>
-        {''.join(nodes)}
-        <circle cx="350" cy="155" r="24" fill="#bb99ff" stroke="#fff" stroke-width="2"/>
-        <text x="350" y="159" text-anchor="middle" fill="#141814" font-size="10" font-weight="800">COACH</text>
-      </svg>
-    </div>"""
+def _dashboard(kind, name, headline, summary, stats, groups, links, clips, audits, data, cost):
+    """Summarize verified rows without implying a pitch position for a player or a clip."""
+    metrics = "".join(
+        f'<button type="button" data-section="{key}"><b>{esc(value)}</b><span>{label}</span></button>'
+        for key, value, label in stats)
+    cards = ""
+    by_id = {c["id"]: c for c in clips}
+    for target, title, tone, rows, prop, label in groups:
+        lines = ""
+        for row in [r for r in rows if r.get(prop)][:3]:
+            tag = row.get(label) if label else None
+            # Only a section processed by prepare_review can supply a playable citation.
+            cid = next((ref for ref in row.get("clip_ids", []) if ref in by_id), None) if target in (
+                "strengths", "players", "tempo") else None
+            if cid and not tag:
+                tag = clip_clock(by_id[cid])
+            tag_html = f'<b>{esc(tag)}</b>' if tag else ""
+            body = f'{tag_html}<span>{esc(row[prop])}</span>'
+            if cid:
+                body = f'<button type="button" data-jump-clip="{esc(cid)}">{body}</button>'
+            else:
+                body = f'<div>{body}</div>'
+            lines += f'<li>{body}</li>'
+        if lines:
+            cards += (f'<article class="card brief {tone}"><h3>{title}</h3><ul>{lines}</ul>'
+                      f'<button type="button" class="more" data-section="{target}">詳細を見る →</button></article>')
+    shortcuts = "".join(
+        f'<button type="button" data-section="{key}"><span><small>{code}</small>{label}</span><b>→</b></button>'
+        for key, code, label, available in links if available)
+    tiles = ""
+    count = 0
+    for row in audits:
+        cid = row.get("clip_id")
+        if cid not in by_id or row.get("polarity") == "unverified":
+            continue
+        if kind == "PLAYER ANALYSIS" and row.get("polarity") not in ("strength", "growth"):
+            continue
+        caption = row.get("drill_phase") or row.get("title") or row.get("observation")
+        if not caption:
+            continue
+        tiles += (f'<button type="button" class="preview" data-jump-clip="{esc(cid)}">'
+                  f'<img src="thumbs/{esc(cid)}.jpg" loading="lazy" alt="">'
+                  f'<b>▶ {esc(clip_clock(by_id[cid]) or "映像を見る")}</b><span>{esc(caption)}</span></button>')
+        count += 1
+        if count >= 4:
+            break
+    return (
+        f'<div class="hero"><div><div class="eyebrow">{kind} · {esc(name)}</div>'
+        f'<h2>{esc(headline)}</h2><p>{esc(summary)}</p></div><div class="metrics">{metrics}</div></div>'
+        + (f'<div class="grid-3">{cards}</div>' if cards else "")
+        + (f'<div class="shortcuts">{shortcuts}</div>' if shortcuts else "")
+        + (f'<h2 class="subhead">映像から振り返る</h2><div class="preview-grid">{tiles}</div>' if tiles else "")
+        + f'<details class="scope"><summary>分析の範囲と生成情報</summary>{items(data.get("limitations") or [])}'
+        f'<p>{cost}</p></details>'
+    )
 
 
 def render_player_html(
@@ -385,7 +519,7 @@ def render_player_html(
     clip_map = {
         c["id"]: {
             "file": f"clips/{c['id']}.mp4",
-            "title": f"{c.get('mmss','')} {audit_by.get(c['id'],{}).get('title') or c.get('label', c['id'])}",
+            "title": f"{clip_clock(c) or ''} {audit_by.get(c['id'],{}).get('title') or c.get('label') or '映像を確認'}",
             "note": audit_by.get(c["id"], {}).get("observation") or "",
         }
         for c in clips
@@ -399,8 +533,8 @@ def render_player_html(
     first_spatial = spatial_links[0]["href"] if spatial_links else ""
     spatial_section = (
         f'<div class="viewer-wrap"><div class="viewer-bar"><strong>3D空間 / Tactical Lab</strong><div style="display:flex;flex-wrap:wrap;gap:6px;">{spatial_btns}</div></div>'
-        f'<iframe id="spatialFrame" class="viewer-frame" src="{esc(first_spatial)}" loading="lazy"></iframe></div>'
-        if spatial_links else '<div class="card"><p>空間ビューアは生成されていません。</p></div>'
+        f'<iframe id="spatialFrame" class="viewer-frame" name="vertex-standalone" allowfullscreen title="3D空間・Tactical Lab" src="{esc(first_spatial)}" loading="lazy"></iframe></div>'
+        if spatial_links else '<div class="card"><p>このレポートには3Dデータがありません。映像一覧から各場面を確認できます。</p></div>'
     )
 
     hl_banner = (
@@ -413,7 +547,7 @@ def render_player_html(
     clip_cards = "".join(
         f'<article class="clip-card"><img src="thumbs/{esc(c["id"])}.jpg" loading="lazy" alt="">'
         f'<div class="body"><div class="title"><span class="pill {"" if (audit_by.get(c["id"],{}).get("polarity")=="strength") else "warn"}">'
-        f'{polarity(audit_by.get(c["id"],{}))}</span>{esc(c["id"])} · {esc(c.get("mmss",""))}</div>'
+        f'{polarity(audit_by.get(c["id"],{}))}</span>{esc(c["id"])} · {esc(clip_clock(c))}</div>'
         f'<div>{esc((audit_by.get(c["id"],{}).get("observation") or c.get("label",""))[:88])}</div>'
         f'<div style="margin-top:8px;"><button type="button" class="btn" data-jump-clip="{esc(c["id"])}">▶ スタジオで再生</button></div></div></article>'
         for c in clips
@@ -441,43 +575,45 @@ def render_player_html(
         f'<td><button type="button" class="btn" data-jump-clip="{esc(a.get("clip_id",""))}">▶</button></td></tr>'
         for a in audits
     )
+    dashboard = _dashboard(
+        "PLAYER ANALYSIS", player_name, headline, summary,
+        [("clips", f"{len(clips)}本", "映像（判定保留含む）"), ("strengths", f"{len(strengths)}件", "強み"),
+         ("strengths", f"{len(growths)}件", "伸びしろ"), ("kpi", f"{len(drills)}件", "練習メニュー")],
+        [("strengths", "プレーの強み", "good", strengths, "title", None),
+         ("strengths", "改善するポイント", "risk", growths, "title", None),
+         ("kpi", "次戦で確かめること", "plan", kpis, "metric", None)],
+        [("spatial", "SPATIAL VIEW", "3D空間・Tactical Lab", spatial_links), ("stair", "DEVELOPMENT", "成長階段", stair),
+         ("kpi", "PRACTICE PLAN", "次戦の目標と練習", kpis or drills), ("studio", "VIDEO STUDIO", "動画編集スタジオ", clips)],
+        clips, audits, data, _cost_badge(cost_info, meta))
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(player_name)} 選手個人分析 | Strategy Navigator</title><style>{COMMON_CSS}</style></head><body data-active-tab="home">
 <header class="topbar">
-  <div class="brand"><div><h1>Strategy Navigator · {esc(player_name)}</h1><div class="sub">選手個人分析 · {esc(meta.get('game_id',''))}</div></div></div>
-  <div class="top-meta">{_cost_badge(cost_info, meta)}</div>
-</header>
+  <div class="brand">{BRAND}<h1>Strategy Navigator</h1><span class="sub">選手個人分析</span></div>
 <nav class="tabbar" role="tablist" aria-label="レポートナビゲーション">
   <button role="tab" data-tab="home" aria-selected="true">ホーム</button>
   <button role="tab" data-tab="spatial" aria-selected="false">3D / Tactical Lab ({len(spatial_links)})</button>
   <button role="tab" data-tab="strengths" aria-selected="false">強み・課題</button>
   <button role="tab" data-tab="stair" aria-selected="false">成長階段 ({len(stair[:4])}段階)</button>
   <button role="tab" data-tab="kpi" aria-selected="false">次戦KPI・練習</button>
-  <button role="tab" data-tab="clips" aria-selected="false">証拠クリップ ({len(clips)})</button>
+  <button role="tab" data-tab="clips" aria-selected="false">映像一覧 ({len(clips)})</button>
   <button role="tab" data-tab="studio" aria-selected="false">動画編集スタジオ</button>
 </nav>
+</header>
 <main>
   <section class="panel active" id="panel-home">
-    <div class="hero"><div class="eyebrow">PLAYER INDIVIDUAL ANALYSIS</div><h2>{esc(headline)}</h2><p>{esc(summary)}</p></div>
-    {items(data.get("limitations") or [])}
+    {dashboard}
     {hl_banner}
-    <div class="kpi-grid">
-      <div class="kpi"><div class="k">分析クリップ数</div><div class="v">{len(clips)}</div><div class="s">提供映像（判定保留を含む）</div></div>
-      <div class="kpi"><div class="k">強みテーマ</div><div class="v" style="color:var(--accent);">{len(strengths)}</div><div class="s">再現・拡張したい武器</div></div>
-      <div class="kpi"><div class="k">改善・伸びしろ</div><div class="v" style="color:var(--warn);">{len(growths)}</div><div class="s">次戦優先修正ポイント</div></div>
-      <div class="kpi"><div class="k">3D / Lab連携</div><div class="v" style="color:var(--blue);">{len(spatial_links)}</div><div class="s">3D空間 / Tactical Lab</div></div>
-    </div>
-    {_player_pitch_svg(audits)}
-    <div class="grid-2">{''.join(f'<div class="card"><span class="pill">次戦KPI {i+1}</span><h3>{esc(k.get("metric",""))}</h3><p>目標：<strong>{esc(k.get("target",""))}</strong></p><p style="color:var(--muted);">{esc(k.get("how_to_measure",""))}</p></div>' for i, k in enumerate(kpis[:4]))}</div>
   </section>
   <section class="panel" id="panel-spatial">{spatial_section}</section>
-  <section class="panel" id="panel-strengths"><div class="grid-2">{str_cards}</div><div class="grid-2">{gr_cards}</div></section>
-  <section class="panel" id="panel-stair"><div class="stair">{stair_html}</div></section>
+  <section class="panel" id="panel-strengths"><div class="grid-2">{str_cards if str_cards or gr_cards else "本人のプレーを確認できる映像がありません。"}</div><div class="grid-2">{gr_cards}</div></section>
+  <section class="panel" id="panel-stair"><div class="stair">{stair_html or "成長段階を判断できる記録がありません。"}</div></section>
   <section class="panel" id="panel-kpi">
+    {"" if kpis or drills else "映像と結び付いた練習メニューはありません。"}
     <div class="grid-2">{''.join(f'<div class="card"><span class="pill blue">KPI {i+1}</span><h3>{esc(k.get("metric",""))}</h3><p>{esc(k.get("target",""))} — {esc(k.get("how_to_measure",""))}</p></div>' for i, k in enumerate(kpis))}</div>
     <div class="grid-2">{''.join(f'<div class="card"><span class="pill">練習 {i+1}</span><h3>{esc(d.get("name",""))}</h3><p>{esc(d.get("focus",""))}</p><p><strong>成功条件：</strong>{esc(d.get("success_criteria",""))}</p></div>' for i, d in enumerate(drills))}</div>
   </section>
   <section class="panel" id="panel-clips">
+    {"" if clips else "利用できる映像がありません。"}
     <div class="clip-grid" style="margin-bottom:16px;">{clip_cards}</div>
     <table><thead><tr><th>Clip</th><th>分類</th><th>局面</th><th>観察事実</th><th>次回の声かけ</th><th>再生</th></tr></thead><tbody>{audit_rows}</tbody></table>
   </section>
@@ -507,7 +643,7 @@ def render_coach_html(
     clip_map = {
         c["id"]: {
             "file": f"clips/{c['id']}.mp4",
-            "title": f"{c.get('mmss','')} {audit_by.get(c['id'],{}).get('drill_phase') or c.get('label', c['id'])}",
+            "title": f"{clip_clock(c) or ''} {audit_by.get(c['id'],{}).get('drill_phase') or c.get('label') or '映像を確認'}",
             "note": audit_by.get(c["id"], {}).get("coaching_note") or "",
         }
         for c in clips
@@ -521,8 +657,8 @@ def render_coach_html(
     first_spatial = spatial_links[0]["href"] if spatial_links else ""
     spatial_section = (
         f'<div class="viewer-wrap"><div class="viewer-bar"><strong>トレーニング3D空間 / Tactical Lab</strong><div style="display:flex;flex-wrap:wrap;gap:6px;">{spatial_btns}</div></div>'
-        f'<iframe id="spatialFrame" class="viewer-frame" src="{esc(first_spatial)}" loading="lazy"></iframe></div>'
-        if spatial_links else '<div class="card"><p>トレーニング3D未生成のため非表示です。</p></div>'
+        f'<iframe id="spatialFrame" class="viewer-frame" name="vertex-standalone" allowfullscreen title="3D空間・Tactical Lab" src="{esc(first_spatial)}" loading="lazy"></iframe></div>'
+        if spatial_links else '<div class="card"><p>このレポートには3Dデータがありません。タイムラインから練習映像を確認できます。</p></div>'
     )
 
     p_cards = ""
@@ -545,12 +681,20 @@ def render_coach_html(
             f'</div>'
         )
 
+    dashboard = _dashboard(
+        "TRAINING REVIEW", title, headline, summary,
+        [("clips", f"{len(audits)} / {len(clips)}本", "観察した映像"), ("players", f"{len(player_cards_data)}件", "選手への助言"),
+         ("tempo", f"{len(tempo_points)}件", "指導テンポ"), ("plan", f"{len(plan_90)}件", "次回の練習")],
+        [("players", "選手の良かった点", "good", player_cards_data, "strength", "label"),
+         ("tempo", "指導で見直すこと", "risk", tempo_points, "topic", None),
+         ("plan", "次回の練習テーマ", "plan", plan_90, "drill", "duration")],
+        [("spatial", "SPATIAL VIEW", "3D空間・Tactical Lab", spatial_links), ("players", "PLAYER FEEDBACK", "選手別カード", player_cards_data),
+         ("clips", "TIMELINE", "練習タイムライン", clips), ("plan", "PRACTICE PLAN", "次回の練習設計", plan_90)],
+        clips, audits, data, _cost_badge(cost_info, meta))
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(title)} · コーチ指導分析 | Strategy Navigator</title><style>{COMMON_CSS}</style></head><body data-active-tab="home">
 <header class="topbar">
-  <div class="brand"><div><h1>Strategy Navigator · {esc(title)}</h1><div class="sub">コーチ指導分析 · {esc(meta.get('game_id',''))}</div></div></div>
-  <div class="top-meta">{_cost_badge(cost_info, meta)}</div>
-</header>
+  <div class="brand">{BRAND}<h1>Strategy Navigator</h1><span class="sub">コーチ指導分析</span></div>
 <nav class="tabbar" role="tablist" aria-label="レポートナビゲーション">
   <button role="tab" data-tab="home" aria-selected="true">ホーム</button>
   <button role="tab" data-tab="spatial" aria-selected="false">3Dコート / Lab ({len(spatial_links)})</button>
@@ -560,23 +704,17 @@ def render_coach_html(
   <button role="tab" data-tab="clips" aria-selected="false">タイムライン ({len(clips)})</button>
   <button role="tab" data-tab="studio" aria-selected="false">動画編集スタジオ</button>
 </nav>
+</header>
 <main>
   <section class="panel active" id="panel-home">
-    <div class="hero"><div class="eyebrow">COACH TRAINING REVIEW</div><h2>{esc(headline)}</h2><p>{esc(summary)}</p></div>
-    <div class="kpi-grid">
-      <div class="kpi"><div class="k">トレーニング観察場面</div><div class="v">{len(audits)} / {len(clips)}</div><div class="s">抽出した映像</div></div>
-      <div class="kpi"><div class="k">選手フィードバック</div><div class="v" style="color:var(--accent);">{len(player_cards_data)}</div><div class="s">1分共有メッセージ付き</div></div>
-      <div class="kpi"><div class="k">指導テンポ改善</div><div class="v" style="color:var(--warn);">{len(tempo_points)}</div><div class="s">声かけ・間・強度設計</div></div>
-      <div class="kpi"><div class="k">3D / Lab連携</div><div class="v" style="color:var(--blue);">{len(spatial_links)}</div><div class="s">3Dコート / Tactical Lab</div></div>
-    </div>
-    {items(data.get("limitations") or [])}
-    {_coach_court_svg(player_cards_data, clips)}
+    {dashboard}
   </section>
   <section class="panel" id="panel-spatial">{spatial_section}</section>
   <section class="panel" id="panel-players"><div class="grid-3">{p_cards or "本人の関与を確認できる映像がありません。"}</div></section>
-  <section class="panel" id="panel-tempo"><div class="grid-2">{''.join(f'<div class="card"><span class="pill warn">テンポ {i+1}</span><h3>{esc(t.get("topic",""))}</h3><p>{esc(t.get("observation",""))}</p><p><strong>改善案：</strong>{esc(t.get("coaching_tip",""))}</p>{clip_links(t, clip_map)}</div>' for i, t in enumerate(tempo_points))}</div></section>
-  <section class="panel" id="panel-plan"><table><thead><tr><th>時間配分</th><th>メニュー名</th><th>狙い・声かけキーワード</th><th>成功基準</th></tr></thead><tbody>{''.join(f'<tr><td><strong>{esc(m.get("duration",""))}</strong></td><td>{esc(m.get("drill",""))}</td><td>{esc(m.get("focus",""))}</td><td>{esc(m.get("criteria",""))}</td></tr>' for m in plan_90)}</tbody></table></section>
+  <section class="panel" id="panel-tempo">{"" if tempo_points else "指導テンポの記録がありません。"}<div class="grid-2">{''.join(f'<div class="card"><span class="pill warn">テンポ {i+1}</span><h3>{esc(t.get("topic",""))}</h3><p>{esc(t.get("observation",""))}</p><p><strong>改善案：</strong>{esc(t.get("coaching_tip",""))}</p>{clip_links(t, clip_map)}</div>' for i, t in enumerate(tempo_points))}</div></section>
+  <section class="panel" id="panel-plan">{"" if plan_90 else "次回の練習メニューはありません。"}<table><thead><tr><th>時間配分</th><th>メニュー名</th><th>狙い・声かけキーワード</th><th>成功基準</th></tr></thead><tbody>{''.join(f'<tr><td><strong>{esc(m.get("duration",""))}</strong></td><td>{esc(m.get("drill",""))}</td><td>{esc(m.get("focus",""))}</td><td>{esc(m.get("criteria",""))}</td></tr>' for m in plan_90)}</tbody></table></section>
   <section class="panel" id="panel-clips">
+    {"" if clips else "利用できる映像がありません。"}
     <div class="clip-grid">{''.join(f'<article class="clip-card"><img src="thumbs/{esc(c["id"])}.jpg" loading="lazy" alt=""><div class="body"><div class="title">{esc(c["id"])} · {esc(audit_by.get(c["id"],{}).get("drill_phase",""))}</div><div>{esc((audit_by.get(c["id"],{}).get("observation") or "")[:92])}</div><div style="margin-top:8px;"><button type="button" class="btn" data-jump-clip="{esc(c["id"])}">▶ スタジオで再生</button></div></div></article>' for c in clips)}</div>
   </section>
   <section class="panel" id="panel-studio">{_studio_html(clip_map, default_clip, clips, "トレーニング映像")}</section>
@@ -603,7 +741,7 @@ def render_highlight_reel_html(
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(title)} | Strategy Navigator</title><style>{COMMON_CSS}</style></head><body>
 <header class="topbar">
-  <div class="brand"><div class="brand-logo" style="display:grid;place-items:center;font-weight:800;font-size:11px;color:var(--accent);">SN</div><div><h1>{esc(title)}</h1><div class="sub">{esc(subtitle)}</div></div></div>
+  <div class="brand">{BRAND}<div><h1>{esc(title)}</h1><div class="sub">{esc(subtitle)}</div></div></div>
   <div>{back_btn}</div>
 </header>
 <main>

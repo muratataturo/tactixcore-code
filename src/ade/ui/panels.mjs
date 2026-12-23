@@ -1,4 +1,4 @@
-import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError, storageGet, storageSet } from './render.mjs';
+import { h, button, tool, empty, ask, modal, copy, markdown, readingView, notify, showError, storageGet, storageSet, skipShortcut } from './render.mjs';
 import { icon } from './icons.mjs';
 import { editor, source, selection } from './source.mjs';
 import { countLines, buildDiffRows, diffInlineLines, capDiffParts } from './text.mjs';
@@ -189,6 +189,7 @@ export async function filesPanel(ctx, s, draw) {
   h('label', 'filter', icon('search'), h('input', { type: 'search', value: s.filter, placeholder: 'このフォルダを検索',
     'aria-label': 'ファイルの絞り込み', oninput: search,
     onkeydown: e => {
+      if (skipShortcut(e)) return;
       if (e.key === 'Escape' && e.target.value) {
         e.preventDefault();
         e.target.value = '';

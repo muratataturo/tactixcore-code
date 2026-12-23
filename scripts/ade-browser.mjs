@@ -168,7 +168,14 @@ async function demo() {
   await screenshot(page, 'ade-mobile');
   await click(page, 'パネルを閉じる');
   await page.keyboard.press('Control+k');
-  await page.getByRole('searchbox').fill('次の試合');
+  const search = page.getByRole('searchbox');
+  await search.fill('次の試合');
+  await search.evaluate(input => {
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    Object.defineProperty(key, 'keyCode', { value: 229 });
+    input.dispatchEvent(key);
+  });
+  assert.ok(await search.isVisible(), 'IME confirmation must leave the palette open');
   await page.keyboard.press('Enter');
   await visible(page, '.note', 'ラストパス');
   await page.reload();

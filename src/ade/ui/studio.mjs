@@ -1,4 +1,4 @@
-import { h, button, tool, ask, notify, time } from './render.mjs';
+import { h, button, tool, ask, notify, time, skipShortcut } from './render.mjs';
 import { icon } from './icons.mjs';
 import { detailView } from './studio-detail.mjs';
 
@@ -13,6 +13,7 @@ function filterList({ search, state, placeholder, items, describe, render, toggl
   const field = h('input', { type: 'search', 'aria-label': placeholder, placeholder, value: state[search] ?? '',
     oninput: e => { state[search] = e.target.value; paint(); },
     onkeydown: e => {
+      if (skipShortcut(e)) return;
       if (e.key === 'Escape' && e.target.value) {
         e.preventDefault();
         e.target.value = '';

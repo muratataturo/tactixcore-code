@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>@@TITLE@@ | 3D空間ビュー</title>
+<style>
+:root { color-scheme:dark; --canvas:#080e14; --panel:#101b24; --line:#2b3a48; --muted:#afbecc; --text:#edf4f9;
+  font:13px/1.6 Inter,"Noto Sans JP",-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;
+  color:var(--text); background:var(--canvas); font-variant-numeric:tabular-nums }
+* { box-sizing:border-box; min-width:0 }
+[hidden] { display:none !important }
+body,h1,h2,p { margin:0 }
+body { display:flex; flex-direction:column; min-height:100dvh; overflow-wrap:anywhere }
+button,select,.link { border:1px solid var(--line); color:var(--text); background:#192631; padding:5px 9px;
+  font-family:inherit; font-size:11.8px; line-height:1.5; font-weight:600;
+  border-radius:6px; cursor:pointer; text-decoration:none }
+button:hover,select:hover,.link:hover { border-color:#72c8a4 }
+button[aria-pressed=true] { background:#235740; border-color:#55a57f; color:white }
+:focus-visible { outline:2px solid #81d5ff; outline-offset:2px }
+header,.controls,.heading,.timeline,.info,.scene-nav,.video-tools,.caption { display:flex; align-items:center; gap:7px }
+header { justify-content:space-between; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid var(--line);
+  background:linear-gradient(#18232d,#10181f); gap:10px }
+.controls { flex-wrap:wrap; gap:5px }
+.heading { gap:10px; flex-wrap:wrap }
+h1 { font-size:14px; font-weight:650; line-height:1.45 }
+.badge { color:#aff2ce; padding:2px 9px; background:#153426; border:1px solid #37664f; font-size:11.5px;
+  font-weight:650; border-radius:20px }
+main { display:grid; grid-template-columns:minmax(280px,38%) minmax(0,1fr); flex:1 0 auto; min-height:clamp(305px,57dvh,740px) }
+.source { background:#060a0f; display:flex; flex-direction:column; border-right:1px solid var(--line) }
+.video-tools,.caption { justify-content:space-between; flex-wrap:wrap; padding:9px 12px; color:var(--muted); font-size:11.5px }
+.caption b { color:var(--text); font-size:12px }
+.video-box { margin:auto; position:relative; width:100% }
+video { width:100%; display:block; max-height:54dvh; background:black }
+#annotation-ink { position:absolute; pointer-events:none }
+.video-tools button { flex-shrink:0 }
+.video-tools { border-top:1px solid #21303b }
+.court { position:relative; overflow:hidden; background:linear-gradient(#253643,#111d28 76%) }
+#c { display:block; position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab }
+#c:active { cursor:grabbing }
+#c:focus-visible { outline-offset:-3px }
+.hint,.key { position:absolute; background:#0c1722de; padding:4px 8px; font-size:11px; border-radius:5px; pointer-events:none }
+.hint { top:10px; left:10px }
+.key { bottom:10px; right:10px; display:flex; align-items:center; gap:8px }
+.key i,.space b { color:white; border-radius:50%; width:10px; height:10px; display:inline-block }
+.key i { margin-right:-4px }
+.key .own { background:#39b8f0 }
+.key .opp { background:#f56a57 }
+.info { padding:12px 14px; background:var(--panel); border-top:1px solid var(--line); align-items:start; gap:16px }
+.comment { flex:1 }
+h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
+#sc-desc { font-size:12.6px; line-height:1.72 }
+#sc-meta,#media-error { font-size:11.8px; color:var(--muted); margin-top:5px }
+#media-error { padding-inline:12px; color:#fec685 }
+#sc-zones { flex:0 0 36%; display:flex; flex-direction:column; gap:5px }
+#sc-zones:empty { display:none }
+.space { display:flex; gap:8px; align-items:baseline; font-size:12px; color:#d4e3ec }
+.space b { width:9px; height:9px; flex:none }
+.timeline { padding:9px 12px; gap:10px; border-top:1px solid var(--line) }
+.scene-nav { flex:1; overflow-x:auto; scrollbar-width:thin; padding:3px }
+.scene-item { flex-shrink:0; white-space:nowrap; font-size:11.5px; font-weight:500 }
+.scene-item:focus-visible { outline-offset:-2px }
+@media(max-width:940px) {
+  .heading { flex:1 0 100% }
+  main { grid-template-columns:minmax(230px,37%) 1fr }
+  .info { flex-wrap:wrap; gap:8px }
+  #sc-zones { flex:1 0 100%; flex-flow:row wrap; gap:6px 16px }
+}
+@media(max-width:680px) {
+  header { padding:8px; gap:7px }
+  h1 { font-size:12.5px }
+  .badge { font-size:10px }
+  .controls { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding:2px }
+  .controls button { flex:none; padding:7px 8px }
+  main { display:flex; flex-direction:column }
+  .source { border:0 }
+  .caption { padding:5px 9px }
+  .video-tools { padding:5px 8px }
+  .video-tools button { padding:4px 7px }
+  video { height:min(52vw,24dvh); object-fit:contain }
+  .court { min-height:clamp(205px,32dvh,325px) }
+  main { flex:none }
+  .hint,.key { font-size:10px; left:7px; width:fit-content }
+  .timeline { flex-wrap:wrap }
+  .scene-nav { flex:1 0 100% }
+  #sc-desc { font-size:12px }
+  .info { padding:10px 12px; flex:1; align-content:start }
+  .hint { top:5px }
+  .key { bottom:5px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="heading"><span class="badge">Vertex AI 推定 3D</span><h1 id="sc-title" aria-live="polite"></h1></div>
+  <div class="controls" role="group" aria-label="カメラ">
+    <button data-cam="focus">局面を拡大</button><button data-cam="iso">全体俯瞰</button>
+    <button data-cam="top">真上</button><button data-cam="goal">ゴール裏</button>
+    <button data-cam="side">サイド</button><button id="reset-cam">視点リセット</button>
+    <button id="expand" hidden>全画面</button>
+  </div>
+</header>
+<main>
+  <div class="source">
+    <div class="caption"><b>元映像</b><span id="marker"></span></div>
+    <div class="video-box">
+      <video id="video" controls playsinline preload="auto" aria-label="場面の元映像"></video>
+      <canvas id="annotation-ink" hidden></canvas>
+    </div>
+    <p id="media-error" role="status" hidden>映像を開けません。映像付きZIPの展開先を確認してください。</p>
+    <div class="video-tools">
+      <button id="freeze">注釈の瞬間へ</button>
+      <button id="rewind">先頭へ戻す</button>
+      <label>速度 <select id="speed"><option value="1">1.0倍</option><option value=".75">0.75倍</option><option value=".5">0.5倍</option></select></label>
+    </div>
+  </div>
+  <div class="court">
+    <canvas id="c" tabindex="0" aria-label="3Dピッチ。矢印キーで回転、プラスとマイナスで拡大縮小"></canvas>
+    <div class="hint">練習用の仮配置　ドラッグで回転</div>
+    <div class="key"><i class="own"></i>自チーム<i class="opp"></i>相手</div>
+  </div>
+</main>
+<div class="info">
+  <div class="comment"><h2>この場面の観察</h2><p id="sc-desc"></p><p id="sc-meta"></p></div>
+  <div id="sc-zones"></div>
+</div>
+<nav class="timeline" aria-label="全@@COUNT@@場面">
+  <div class="scene-nav" id="scene-list"></div>
+  <a class="link" id="lab-link" href="../../../tactical_lab/full.html">Tactical Lab ↗</a>
+</nav>
+<script>
+'use strict';
+const SCENES = @@SCENES_JSON@@;
+const byId = id => document.getElementById(id);
+const embedded = parent !== window && window.name === 'vertex-review';
+const canvas = byId('c'), ctx = canvas.getContext('2d');
+const video = byId('video'), overlay = byId('annotation-ink');
+const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
+let scene, width, height, yaw, pitch, target, distance, f, preset = 'focus', zoom = 1;
+const TAU = 2 * Math.PI;
+
+const views = { focus:[-.33,.70], iso:[-.25,.87], top:[0,Math.PI/2], goal:[-Math.PI/2,.38], side:[0,.36] };
+function bounds() {
+  if (preset === 'iso' || preset === 'top') return [[-2,107],[-1,69]];
+  const points = scene.tokens.map(p => [p.x,p.y]);
+  for (const z of scene.zones) points.push([z.x-z.rx,z.y-z.ry],[z.x+z.rx,z.y+z.ry]);
+  for (const a of scene.arrows) points.push([a.x1,a.y1],[a.x2,a.y2]);
+  return [0,1].map(i => {
+    const values = points.map(p => p[i]);
+    const lo = Math.min(...values), hi = Math.max(...values);
+    const mid = .5*(lo+hi), half = Math.max(i ? 12 : 15,.5*(hi-lo)+2.5);
+    return [mid-half,mid+half];
+  });
+}
+function frameCourt() {
+  const [xs,ys] = bounds();
+  target = [(xs[0]+xs[1])/2,(ys[0]+ys[1])/2];
+  f = Math.max(width,height)*1.22;
+  distance = 0;
+  for (const x of xs) for (const y of ys) for (const z of [0,2.5]) {
+    const [u,v,d] = camera(x,y,z);
+    distance = Math.max(distance, Math.abs(u)*f/(width*.455)-d, Math.abs(v)*f/(height*.39)-d);
+  }
+  distance /= zoom;
+}
+// Rotate around a ground target, tilt, then project. Depth is also used for occlusion.
+function camera(x,y,z=0) {
+  const dx = x-target[0], dy = y-target[1];
+  const across = dx*Math.cos(yaw) + dy*Math.sin(yaw);
+  const away = dx*Math.sin(yaw) - dy*Math.cos(yaw);
+  return [across,away*Math.sin(pitch)+z*Math.cos(pitch),away*Math.cos(pitch)-z*Math.sin(pitch)];
+}
+function project(x,y,z=0) {
+  const [u,v,d] = camera(x,y,z), depth = distance+d, k = f/Math.max(depth,1);
+  return { x:width/2+u*k, y:height*.51-v*k, k, depth };
+}
+function path(points, stroke, weight=1, fill, closed=false) {
+  ctx.beginPath();
+  for (const [i,p] of points.entries()) {
+    const q=project(...p);
+    if (i) ctx.lineTo(q.x,q.y); else ctx.moveTo(q.x,q.y);
+  }
+  if (closed) ctx.closePath();
+  if (fill) { ctx.fillStyle=fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle=stroke; ctx.lineWidth=weight; ctx.stroke(); }
+}
+function box(x,y,w,h,fill,stroke,weight) {
+  path([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],stroke,weight,fill,true);
+}
+function polygon(x,y,rx,ry,h=0,start=0,arc=TAU) {
+  const steps = Math.max(12,Math.round(56*arc/TAU));
+  return Array.from({length:steps+1},(_,i)=>{
+    const a=start+i/steps*arc;
+    return [x+Math.cos(a)*rx,y+Math.sin(a)*ry,h];
+  });
+}
+function disk(x,y,r,fill,stroke,weight=1) {
+  ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fillStyle=fill; ctx.fill();
+  if (stroke) { ctx.lineWidth=weight; ctx.strokeStyle=stroke; ctx.stroke(); }
+}
+function segment(a,b,color,size) {
+  ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
+  ctx.lineWidth=size; ctx.strokeStyle=color; ctx.stroke();
+}
+function goal(x,dir) {
+  const a=30.34,b=37.66,h=2.44,back=x+dir*2;
+  const white='#f8fcf8', net='rgba(240,250,255,.46)';
+  path([[back,a],[back,b],[back,b,h],[back,a,h]],net,.65,'#d7ede71c',true);
+  for(let i=0;i<=12;i++){
+    const y=a+(b-a)*i/12;
+    path([[back,y],[back,y,h],[x,y,h]],net,.5);
+  }
+  for(let i=0;i<=5;i++){
+    const z=h*i/5;
+    path([[x,a,z],[back,a,z],[back,b,z],[x,b,z]],net,.55);
+  }
+  path([[back,a],[back,a,h],[x,a,h],[x,b,h],[back,b,h],[back,b]],white,1.4);
+  path([[x,a],[x,a,h],[x,b,h],[x,b]],white,2.1);
+}
+function turf() {
+  const chalk='rgba(244,255,238,.86)';
+  // The skirt, boards, markings and net share the same perspective as the players.
+  box(-6,-5,117,78,'#284839','#94aeb0',1);
+  for (let i=0;i<20;i++) {
+    const x=i*5.25;
+    box(x,0,5.27,68,i%2 ? '#4c965a' : '#599f5f');
+  }
+  const light=ctx.createLinearGradient(0,0,0,height);
+  light.addColorStop(0,'#c9ecac34'); light.addColorStop(.65,'#09291809'); light.addColorStop(1,'#142f2069');
+  box(0,0,105,68,light, chalk,1.3);
+  path([[52.5,0],[52.5,68]],chalk,1.35);
+  path(polygon(52.5,34,9.15,9.15),chalk,1.25);
+  path(polygon(52.5,34,.23,.23),null,0,chalk,true);
+  const arc=Math.acos(5.5/9.15);
+  for(const [x,d] of [[0,1],[105,-1]]) {
+    box(x,13.84,d*16.5,40.32,null,chalk,1.3);
+    box(x,24.84,d*5.5,18.32,null,chalk,1.2);
+    path(polygon(x+d*11,34,.19,.19),null,0,chalk,true);
+    path(polygon(x+d*11,34,9.15,9.15,0,(d>0?0:Math.PI)-arc,arc*2),chalk,1.3);
+    for(const y of [0,68]) {
+      const angle = d>0 ? (y===0 ? 0 : -Math.PI/2) : (y===0 ? Math.PI/2 : Math.PI);
+      path(polygon(x,y,1,1,0,angle,Math.PI/2),chalk,1);
+      path([[x,y],[x,y,1.5]],'#fff',1.1);
+      path([[x,y,1.5],[x+.6,y,1.28],[x,y,1.06]],null,0,'#ffbe43',true);
+    }
+    goal(x,-d);
+  }
+  for (const y of [-3.8,71.8]) {
+    for(let i=0;i<18;i++){
+      const x=i*6-1.5;
+      path([[x,y],[x+5.95,y],[x+5.95,y,.95],[x,y,.95]],'#b5cad256',.6,i%3 ? '#193548':'#16636a',true);
+    }
+  }
+}
+function directions() {
+  for (const z of scene.zones) {
+    path(polygon(z.x,z.y,z.rx,z.ry,.07),z.color,2,z.color+'60',true);
+    ctx.setLineDash([3,4]);
+    path(polygon(z.x,z.y,z.rx*.94,z.ry*.94,.08),'#ffffffa0',.9);
+    ctx.setLineDash([]);
+  }
+  for(const a of scene.arrows) {
+    const p = project(a.x1,a.y1,.12), q=project(a.x2,a.y2,.12);
+    if (Math.hypot(p.x-q.x,p.y-q.y)<4) continue;
+    segment(p,q,'#041c2f75',4.5);
+    segment(p,q,a.color,2.8);
+    ctx.save(); ctx.translate(q.x,q.y); ctx.rotate(Math.atan2(q.y-p.y,q.x-p.x));
+    ctx.beginPath(); ctx.moveTo(3,0); ctx.lineTo(-10,-6); ctx.lineTo(-7,0); ctx.lineTo(-10,6); ctx.closePath();
+    ctx.fillStyle=a.color; ctx.fill(); ctx.strokeStyle='#15273a60'; ctx.lineWidth=1; ctx.stroke(); ctx.restore();
+  }
+}
+
+function sphere(p,r,lit,shade) {
+  const paint = ctx.createRadialGradient(p.x-r*.3,p.y-r*.4,r*.1,p.x,p.y,r);
+  paint.addColorStop(0,lit); paint.addColorStop(1,shade);
+  disk(p.x,p.y,r,paint,'#0c182a99',.65);
+}
+function marker(p,label,edge,placed) {
+  if(p.depth<1 || p.x<0 || p.x>width || p.y<0 || p.y>height) return;
+  const w = width<430 ? 22 : 27, h=15;
+  const x=clamp(p.x,w/2+2,width-w/2-2);
+  let y=clamp(p.y-11,h/2+3,height-h/2-3);
+  for(let n=0;n<6 && placed.some(q => Math.abs(q.x-x)<w+2 && Math.abs(q.y-y)<h+1);n++) {
+    y -= h+2;
+  }
+  if (y<h/2+1) y=p.y+21;
+  if (Math.abs(y-p.y)>16) segment(p,{x,y},'#fff9',.8);
+  placed.push({x,y});
+  ctx.beginPath();ctx.roundRect(x-w/2,y-h/2,w,h,6);
+  ctx.fillStyle='#0b1829e8';ctx.fill();ctx.lineWidth=1;ctx.strokeStyle=edge;ctx.stroke();
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';
+  ctx.font='600 10px system-ui,sans-serif';ctx.fillText(label,x,y+.2);
+}
+
+function player(t,point,labels) {
+  const {x,y}=t, k=point.k;
+  if (point.depth<1 || point.x<-30 || point.x>width+30 || point.y<-25 || point.y>height+90) return;
+  if(t.team==='ball') {
+    const ball=project(x,y,.16), r=clamp(k*.18,3.3,10);
+    disk(point.x+1,point.y+1.6,r,'#0005');
+    sphere(ball,r,'#fff','#c6d3d6'); disk(ball.x,ball.y,r*.4,'#222');
+    return;
+  }
+  const own=t.team==='own';
+  const shirt=own ? '#25b8fd' : '#f36150', light=own ? '#9de5ff' : '#ffb3a2', dark=own ? '#114d87' : '#991d25';
+  const shorts=own?'#172843':'#f1eee2';
+  const ball=scene.tokens.find(b=>b.team==='ball');
+  const angle = ball ? Math.atan2(ball.y-y,ball.x-x) : own ? 0 : Math.PI;
+  const co=Math.cos(angle),si=Math.sin(angle);
+  // Illustrative standing models face the marker. Enlarge distant figures to keep each one legible.
+  const scale=clamp((width>520?20:13.5)/k,1.15,4);
+  const unit=scale*k;
+  function joint(side,forward,z) {
+    return project(x+scale*(co*forward-si*side),y+scale*(si*forward+co*side),z*scale);
+  }
+  const shade=(a,b,c,w)=>{segment(a,b,'#0a1d3085',unit*w+1.2);segment(a,b,c,unit*w);};
+  const shadow=joint(.52,-.8,0);
+  segment(point,shadow,'#0f2c2473',unit*.38);
+  ctx.beginPath();ctx.ellipse(point.x,point.y,unit*.46,unit*.22,0,0,TAU);ctx.fillStyle='#16341fa6';ctx.fill();
+  const upper=joint(0,.08,1.37), waist=joint(0,0,.97);
+  const sides=[-1,1].sort((a,b)=>joint(b,0,0).depth-joint(a,0,0).depth);
+  for(const sign of sides) {
+    const foot=joint(sign*.23,sign*.15,.08), knee=joint(sign*.17,.11+sign*.085,.48);
+    shade(foot,joint(sign*.23,sign*.15+.14,.065),'#182029',.13);
+    shade(foot,knee,shirt,.14);
+    segment(knee,joint(sign*.17,.11+sign*.085,.42),'#fff',unit*.13);
+    shade(knee,joint(sign*.14,0,.87),'#c09677',.155);
+    shade(joint(sign*.15,.07,.62),joint(sign*.11,0,.94),shorts,.215);
+  }
+  shade(waist,upper,dark,.43);
+  segment({x:waist.x-.04*unit,y:waist.y},{x:upper.x-.04*unit,y:upper.y},shirt,unit*.34);
+  for(const sign of sides) {
+    const elbow=joint(.32*sign,-.055*sign,1.09);
+    shade(elbow,joint(.36*sign,.14-.065*sign,.86),'#c49e7f',.12);
+    shade(elbow,joint(.22*sign,.07,1.39),shirt,.16);
+    segment(joint(.22*sign,.07,1.4),joint(.1*sign,.08,1.43),light,.07*unit);
+  }
+  const head=joint(0,.105,1.64);
+  sphere(head,unit*.166,'#dfb99b','#855338');
+  disk(head.x-.012*unit,head.y-.055*unit,unit*.148,'#2a2527');
+  if (pitch>1.28) disk(point.x,point.y,Math.max(4,unit*.34),shirt,'#fff',1.3);
+  labels.push({head:joint(0,.11,1.87),label:t.id,edge:light});
+}
+function paint() {
+  if (!scene || !width || !height) return;
+  frameCourt();
+  ctx.clearRect(0,0,width,height);
+  ctx.lineJoin='round';ctx.lineCap='round';
+  turf();directions();
+  const labels=[], occupied=[];
+  const tokens=scene.tokens.map(t=>({t,p:project(t.x,t.y)})).sort((a,b)=>b.p.depth-a.p.depth);
+  for(const {t,p} of tokens) player(t,p,labels);
+  for(const {head,label,edge} of labels) marker(head,label,edge,occupied);
+}
+let nextFrame=0;
+function schedule() {
+  if (!nextFrame) nextFrame=requestAnimationFrame(()=>{ nextFrame=0;paint(); });
+}
+function resize() {
+  width=canvas.clientWidth;height=canvas.clientHeight;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  schedule();
+}
+function cameraMode(key) {
+  preset=key;
+  [yaw,pitch]=views[key];
+  if (key==='goal' && !scene.isDef) yaw=Math.PI/2;
+  zoom=1;
+  document.querySelectorAll('[data-cam]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cam===key)));
+  schedule();
+}
+for(const button of document.querySelectorAll('[data-cam]')) button.onclick=()=>cameraMode(button.dataset.cam);
+byId('reset-cam').onclick=()=>cameraMode('focus');
+let drag=null;
+canvas.onpointerdown=e=>{
+  if (e.button!==0 || drag) return;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch};
+  canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{
+  if(!drag || e.pointerId!==drag.id) return;
+  yaw=drag.yaw+(e.clientX-drag.x)*.009;
+  pitch=clamp(drag.pitch-(e.clientY-drag.y)*.008,.23,Math.PI/2);
+  schedule();
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=()=>{ drag=null; };
+canvas.addEventListener('wheel',e=>{
+  if(e.ctrlKey || e.metaKey) return;
+  const updated=clamp(zoom*Math.exp(-e.deltaY*.002),.6,2.8);
+  if(zoom===updated) return;
+  e.preventDefault();zoom=updated;schedule();
+},{passive:false});
+canvas.onkeydown=e=>{
+  if(e.isComposing || e.keyCode===229 || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+  if(e.key==='ArrowRight') yaw+=.1;
+  else if(e.key==='ArrowLeft') yaw-=.1;
+  else if(e.key==='ArrowUp') pitch=Math.min(Math.PI/2,pitch+.09);
+  else if(e.key==='ArrowDown') pitch=Math.max(.23,pitch-.09);
+  else if(e.key==='+'||e.key==='=') zoom=Math.min(2.8,zoom*1.1);
+  else if(e.key==='-') zoom=Math.max(.6,zoom/1.1);
+  else return;
+  e.preventDefault();schedule();
+};
+new ResizeObserver(resize).observe(canvas);
+const expand=byId('expand');
+if(document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+  expand.hidden=false;
+  expand.onclick=async()=>{
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); }
+    catch { expand.hidden=true; }
+  };
+  document.onfullscreenchange=()=>{ expand.textContent=document.fullscreenElement?'全画面を終了':'全画面'; };
+}
+
+function showInk() {
+  overlay.hidden=true;
+  if (!scene || !Number.isFinite(scene.timeSec) || video.seeking || !video.paused || !video.videoWidth ||
+      Math.abs(video.currentTime-scene.timeSec)>.08) return;
+  const aspect=Math.min(video.clientWidth/video.videoWidth,video.clientHeight/video.videoHeight);
+  const w=overlay.width=Math.round(aspect*video.videoWidth);
+  const h=overlay.height=Math.round(aspect*video.videoHeight);
+  overlay.style.left=(video.clientWidth-w)/2+'px';overlay.style.top=(video.clientHeight-h)/2+'px';
+  const pen=overlay.getContext('2d');
+  for(const shape of scene.ink) {
+    pen.fillStyle=pen.strokeStyle=/^#[a-f0-9]{6}$/i.test(shape.color)?shape.color:'#b1a2ff';
+    pen.lineWidth=2;pen.beginPath();
+    if(shape.type==='space') {
+      pen.ellipse(shape.cx*w,shape.cy*h,shape.rx*w,shape.ry*h,0,0,TAU);
+      pen.globalAlpha=.24;pen.fill();pen.globalAlpha=1;
+    } else {
+      const x=shape.x2*w,y=shape.y2*h;
+      pen.moveTo(shape.x1*w,shape.y1*h);pen.lineTo(x,y);
+      const angle=Math.atan2(y-shape.y1*h,x-shape.x1*w);
+      for (const t of [angle-.54,angle+.54]) { pen.moveTo(x,y);pen.lineTo(x-7*Math.cos(t),y-7*Math.sin(t)); }
+    }
+    pen.stroke();
+  }
+  overlay.hidden=false;
+}
+const freeze=byId('freeze');
+function atAnnotation() {
+  if (!Number.isFinite(scene.timeSec) || !video.readyState || video.error) return;
+  video.pause();video.currentTime=scene.timeSec;showInk();
+}
+freeze.onclick=atAnnotation;
+byId('rewind').onclick=()=>{video.pause();video.currentTime=0;};
+byId('speed').onchange=e=>{video.defaultPlaybackRate=video.playbackRate=Number(e.target.value);};
+video.onplay=video.onseeking=()=>{overlay.hidden=true;};
+video.onseeked=video.onpause=showInk;
+video.onloadedmetadata=()=>{
+  freeze.disabled=false;
+  if(video.paused) atAnnotation();
+};
+video.onerror=()=>{ byId('media-error').hidden=false; freeze.disabled=true;overlay.hidden=true; };
+document.onvisibilitychange=()=>{if(document.hidden)video.pause();};
+window.addEventListener('message',event=>{
+  if (parent===window || event.source!==parent) return;
+  if (event.origin!==location.origin && !(location.protocol==='file:' && event.origin==='null')) return;
+  if (event.data?.type==='vertex-pause') video.pause();
+  if (embedded && event.data?.type==='vertex-select') {
+    const selected=SCENES.find(s=>s.id===event.data.id);
+    if (selected) selectScene(selected);
+  }
+});
+new ResizeObserver(showInk).observe(video);
+const list=byId('scene-list');
+function selectScene(selected) {
+  scene=selected;
+  byId('sc-title').textContent=scene.title;
+  byId('sc-meta').textContent=scene.residual+'。位置や動きは元映像で確認してください。';
+  byId('sc-desc').textContent=scene.desc || '観察記録はありません。';
+  byId('lab-link').href='../../../tactical_lab/full.html#'+encodeURIComponent(scene.id);
+  video.pause();
+  overlay.hidden=byId('media-error').hidden=true;
+  video.poster=scene.thumb;
+  video.src=scene.video;
+  video.defaultPlaybackRate=video.playbackRate=Number(byId('speed').value);
+  freeze.disabled=true;
+  freeze.hidden=!Number.isFinite(scene.timeSec);
+  byId('marker').textContent=freeze.hidden ? '注釈なし' : '注釈　+'+scene.timeSec.toFixed(1)+'秒';
+  const spaces=byId('sc-zones');
+  spaces.replaceChildren();
+  for (const z of scene.zones) {
+    const row=document.createElement('div'),dot=document.createElement('b'),note=document.createElement('span');
+    row.className='space'; dot.style.background=z.color;
+    note.textContent=[z.label,z.kind,z.note].filter(Boolean).join('　');
+    row.append(dot,note);spaces.append(row);
+  }
+  list.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(SCENES[i]===scene)));
+  cameraMode(preset);
+  if(embedded) parent.postMessage({type:'vertex-scene',id:scene.id,interactive:true,requested:true},location.protocol==='file:'?'*':location.origin);
+}
+const query=new URLSearchParams(location.search);
+const initial=query.get('clip')||query.get('scene');
+if(embedded) document.querySelector('.timeline').hidden=true;
+else {
+  for (const s of SCENES) {
+    const button=document.createElement('button');
+    button.textContent=s.title;button.className='scene-item';button.onclick=()=>selectScene(s);list.append(button);
+  }
+}
+selectScene(SCENES.find(s=>s.id===initial)||SCENES[0]);
+resize();
+</script>
+</body>
+</html>

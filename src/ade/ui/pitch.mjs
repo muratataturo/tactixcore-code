@@ -1,7 +1,7 @@
 import { svg } from './icons.mjs';
 import { videoControls } from './media.mjs';
 import { openAnnotator } from './annotate.mjs';
-import { h, button, tool, empty, select } from './render.mjs';
+import { h, button, tool, empty, select, skipShortcut } from './render.mjs';
 
 const DEFAULT_SOCCER = {
   id: 'soccer',
@@ -64,6 +64,7 @@ function marker(shot, chosen, onChoose, omap, profile, ...nodes) {
     svg('title', {}, text), ...nodes);
   g.addEventListener('click', () => onChoose(shot.id));
   g.addEventListener('keydown', e => {
+    if (skipShortcut(e)) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChoose(shot.id, true); }
   });
   return g;

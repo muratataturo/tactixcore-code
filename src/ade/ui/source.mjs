@@ -1,4 +1,4 @@
-import { h, showError } from './render.mjs';
+import { h, showError, skipShortcut } from './render.mjs';
 
 function countSplitLines(text) {
   let n = 1;
@@ -81,7 +81,7 @@ export function editor(text, onInput, submit) {
     onscroll: () => { nums.scrollTop = input.scrollTop; },
     oninput: changed, onkeyup: locate, onclick: locate, onselect: locate,
     onkeydown: e => {
-      if (e.isComposing) return;
+      if (skipShortcut(e)) return;
       if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) { e.preventDefault(); submit().catch(showError); }
       if (e.key === 'Escape') tabMovesFocus = true;
       if (e.key === 'Tab' && !tabMovesFocus) {

@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>@@TITLE@@ | Tactical Lab</title>
+<style>
+:root { color-scheme:dark; --bg:#080e14; --panel:#101b24; --line:#2b3a48; --ink:#edf4f9; --muted:#afbecc;
+  --accent:#9be4bd; --own:#67ceff; --opp:#ffa499 }
+* { box-sizing:border-box; min-width:0 }
+[hidden] { display:none !important }
+body { margin:0; font:13px/1.68 Inter,"Noto Sans JP",-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;
+  background:var(--bg); color:var(--ink); height:100dvh; display:flex; flex-direction:column; overflow-wrap:anywhere }
+header,.header-label,.toggles { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+header { background:linear-gradient(#18232d,#10181f); border-bottom:1px solid var(--line); padding:8px 12px;
+  justify-content:space-between; gap:10px }
+.header-label { gap:10px }
+#sc-title { font-size:14px }
+.badge { font-size:11.5px; padding:2px 9px; border-radius:20px; background:#153426; color:#aff2ce; border:1px solid #37664f; font-weight:600 }
+.btn { background:#192631; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 9px;
+  font:inherit; font-size:11.8px; font-weight:600; cursor:pointer; text-decoration:none }
+.btn:hover,.scene-item:hover { border-color:#72c8a4 }
+.btn[aria-pressed=true],.scene-item[aria-pressed=true] { background:#235740; border-color:#55a57f }
+:focus-visible { outline:2px solid #7fcfff; outline-offset:2px }
+main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(248px,26%) }
+.board-wrap { display:flex; align-items:center; justify-content:center; padding:12px; min-height:260px }
+#pitch { width:100%; height:100%; max-width:calc((100dvh - 80px) * 1.53); aspect-ratio:108/71; background:#264c3b;
+  border-radius:8px; border:1px solid #344c48; touch-action:none }
+#pitch g:focus-visible { outline:none }
+#pitch g:focus-visible circle { stroke:white; stroke-width:.67 }
+.side { background:var(--panel); border-left:1px solid var(--line); padding:12px; overflow:auto;
+  scrollbar-width:thin; display:flex; flex-direction:column; gap:12px }
+.side>* { flex-shrink:0 }
+.card { font-size:12.5px; line-height:1.72 }
+.card h2 { color:var(--accent); font-size:12px; margin:0 0 5px }
+.card+.card { border-top:1px solid var(--line); padding-top:10px }
+.card p { margin:5px 0 }
+.kpi { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-block:8px 4px }
+.kpi div { background:#162634; border:1px solid var(--line); border-radius:7px; padding:7px; text-align:center; font-size:11.5px }
+.kpi b { display:block; font-size:21px; color:var(--own); font-variant-numeric:tabular-nums }
+#kpi-opp { color:var(--opp) }
+.muted { color:var(--muted); font-size:11.5px }
+.scene-list { display:grid; gap:5px; padding-bottom:6px }
+.scene-item { display:flex; align-items:center; gap:8px; width:100%; text-align:left; background:#101922;
+  border:1px solid var(--line); border-radius:7px; padding:7px 9px; color:var(--ink); font-size:12px; cursor:pointer }
+.scene-item small { color:#d6e1ed; margin-left:auto; font-size:11px; white-space:nowrap }
+@media(max-width:820px) {
+  main { grid-template-columns:1fr; grid-template-rows:minmax(215px,56%) minmax(200px,1fr) }
+  .side { border:0; border-top:1px solid var(--line) }
+  .board-wrap { padding:8px; min-height:0 }
+  .kpi { margin-block:5px }
+  .kpi div { padding:5px 9px; display:flex; justify-content:center; align-items:center; gap:5px }
+  .kpi b { font-size:17px }
+}
+@media(max-width:530px) {
+  header { padding:8px; gap:7px }
+  .toggles { display:grid; grid-template-columns:1fr 1fr; width:100% }
+  .btn { padding:6px 3px; text-align:center }
+  #sc-title { font-size:12px }
+  main { grid-template-rows:max(205px, min(65vw,55%)) minmax(230px,1fr) }
+  .board-wrap { padding:4px }
+  .side { padding:9px 10px; gap:9px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="header-label"><span class="badge">Tactical Lab</span><b id="sc-title">@@TITLE@@</b></div>
+  <div class="toggles">
+    <button type="button" class="btn" aria-pressed="true" id="tog-voronoi">面積比（Voronoi）</button>
+    <button type="button" class="btn" aria-pressed="false" id="tog-xt">12×8 xT グリッド</button>
+    <button type="button" class="btn" id="reset-pos">初期位置に戻す</button>
+    <button type="button" class="btn" id="export-json">配置 JSON を保存</button>
+    <a class="btn" id="v3d-link" href="../blender_3d/reconstruction/viewer/index.html">3Dビューア ↗</a>
+  </div>
+</header>
+<main>
+  <div class="board-wrap">
+    <svg id="pitch" viewBox="-1.5 -1.5 108 71" aria-label="Tactical Lab ピッチ"></svg>
+  </div>
+  <aside class="side">
+    <div class="card">
+      <h2>練習用の仮配置</h2>
+      <div class="muted" id="sc-meta"></div>
+      <div class="kpi">
+        <div><b id="kpi-own">—</b><span>自チームの面積比</span></div>
+        <div><b id="kpi-opp">—</b><span>相手の面積比</span></div>
+      </div>
+      <p>選手をドラッグするか、選択して矢印キーで動かします。</p>
+      <div class="muted">各選手に最も近い領域の広さを比べます。変更はこの画面で場面ごとに保持します。</div>
+      <p id="xt-note" class="muted" hidden>黄色の濃さは右のゴールに近いほど高くなる参考値です。映像からの実測値とは異なります。</p>
+    </div>
+    <div class="card"><h2>この場面の観察</h2><p id="sc-desc"></p></div>
+    <div class="scene-list" id="scene-list" aria-label="場面の一覧"></div>
+  </aside>
+</main>
+<script>
+const SCENES = @@SCENES_JSON@@;
+const SVG_NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("pitch");
+document.getElementById("v3d-link").hidden = parent !== window && window.name === "vertex-review";
+let showVoronoi = true, showXt = false, dragIdx = -1;
+const hashId = location.hash.slice(1);
+let active = Math.max(0, SCENES.findIndex(s => s.id === hashId));
+let tokens = [];
+const layouts = new Map();
+
+function el(tag, attrs={}){
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k,v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+}
+
+// Clip a rectangle by the perpendicular bisectors of the other players.
+// Unlike a grid approximation, the boundary stays smooth as a marker moves.
+function territory(players) {
+  const sites=new Map();
+  for(const p of players){
+    const key=p.x+','+p.y;
+    if(!sites.has(key)) sites.set(key,{x:p.x,y:p.y,own:0,opp:0});
+    sites.get(key)[p.team]++;
+  }
+  let ownArea=0;
+  for(const a of sites.values()){
+    let cell=[[0,0],[105,0],[105,68],[0,68]];
+    for(const b of sites.values()){
+      if(a===b)continue;
+      const dx=b.x-a.x,dy=b.y-a.y;
+      const midX=(b.x+a.x)/2,midY=(b.y+a.y)/2;
+      const side=([x,y])=>dx*(x-midX)+dy*(y-midY);
+      const next=[];
+      cell.forEach((p,i)=>{
+        const q=cell[(i+1)%cell.length],u=side(p),v=side(q);
+        if(u<=0)next.push(p);
+        if((u<=0)!==(v<=0)){
+          const t=u/(u-v);
+          next.push([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])]);
+        }
+      });
+      cell=next;
+    }
+    const area=Math.abs(cell.reduce((sum,[x,y],i)=>{
+      const [x2,y2]=cell[(i+1)%cell.length];
+      return sum+x*y2-y*x2;
+    },0))/2;
+    ownArea+=area*a.own/(a.own+a.opp);
+    const color=a.own && a.opp ? '#eff6ff' : a.own ? '#2ab1ff' : '#ff7c78';
+    svg.append(el("polygon",{points:cell.map(p=>p.join(',')).join(' '), fill:color, "fill-opacity":.19,
+      stroke:color,"stroke-width":.18,"stroke-opacity":.62}));
+  }
+  return 100*ownArea/(105*68);
+}
+
+function drawBoard(){
+  svg.replaceChildren();
+  const s=SCENES[active];
+  for(let i=0;i<14;i++)svg.append(el("rect",{x:i*7.5,y:0,width:7.51,height:68,fill:i%2?'#286145':'#306c4e'}));
+  const players=tokens.filter(t=>t.team!=='ball');
+  const percent=showVoronoi && players.length ? Math.round(territory(players)) : null;
+  document.getElementById('kpi-own').textContent=percent==null?'—':percent+'%';
+  document.getElementById('kpi-opp').textContent=percent==null?'—':100-percent+'%';
+  document.getElementById('xt-note').hidden=!showXt;
+  // Optional 12x8 xT-inspired threat grid (higher toward right attacking box)
+  if (showXt){
+    for (let ix = 0; ix < 12; ix++){
+      for (let iy = 0; iy < 8; iy++){
+        const cw = 105/12, ch = 68/8;
+        const dx = (ix + 0.5) / 12;
+        const dy = Math.abs((iy + 0.5) / 8 - 0.5) * 2;
+        const threat = Math.pow(dx, 2.1) * (1 - 0.45 * dy);
+        svg.append(el("rect", { x: ix*cw, y: iy*ch, width: cw, height: ch, fill: "#facc15", opacity: (threat * 0.28).toFixed(3), stroke: "rgba(255,255,255,0.08)", "stroke-width": 0.1 }));
+      }
+    }
+  }
+  // Markings
+  const mk = { fill: "none", stroke: "rgba(240,253,244,0.78)", "stroke-width": 0.35 };
+  svg.append(
+    el("rect", { x: 0, y: 0, width: 105, height: 68, ...mk }),
+    el("path", { d:"M0 30.34H-1.2V37.66H0 M105 30.34H106.2V37.66H105 M16.5 26.69A9.15 9.15 0 0 1 16.5 41.31 M88.5 26.69A9.15 9.15 0 0 0 88.5 41.31", ...mk }),
+    ...[11,52.5,94].map(cx=>el("circle",{cx,cy:34,r:.25,fill:"#e8f5ec"})),
+    el("line", { x1: 52.5, y1: 0, x2: 52.5, y2: 68, ...mk }),
+    el("circle", { cx: 52.5, cy: 34, r: 9.15, ...mk }),
+    el("rect", { x: 0, y: 13.84, width: 16.5, height: 40.32, ...mk }),
+    el("rect", { x: 88.5, y: 13.84, width: 16.5, height: 40.32, ...mk }),
+    el("rect", { x: 0, y: 24.84, width: 5.5, height: 18.32, ...mk }),
+    el("rect", { x: 99.5, y: 24.84, width: 5.5, height: 18.32, ...mk })
+  );
+  // Zones & arrows
+  for (const z of (s?.zones || [])){
+    svg.append(el("ellipse", { cx: z.x, cy: z.y, rx: z.rx, ry: z.ry, fill: z.color || "#38bdf8", "fill-opacity": "0.34", stroke: z.color || "#38bdf8", "stroke-width": 0.35 }));
+  }
+  const defs = el("defs");
+  const marker = el("marker", { id: "arr", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: "auto-start-reverse" });
+  marker.append(el("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "#facc15" }));
+  defs.append(marker); svg.append(defs);
+  for (const ar of (s?.arrows || [])){
+    svg.append(el("line", { x1: ar.x1, y1: ar.y1, x2: ar.x2, y2: ar.y2, stroke: ar.color || "#facc15", "stroke-width": 0.55, "marker-end": "url(#arr)" }));
+  }
+  // Draggable tokens
+  tokens.forEach((tk, idx) => {
+    const g = el("g", { cursor: "grab", "data-idx": String(idx), tabindex: "0",
+      "aria-label": (tk.team === "ball" ? "ボール" : tk.id) + "　矢印キーで移動" });
+    if (tk.team === "ball"){
+      g.append(el("circle", { cx: tk.x, cy: tk.y, r: 1.45, fill: "#ffffff", stroke: "#111", "stroke-width": 0.35 }));
+    } else {
+      g.append(el("circle", { cx: tk.x, cy: tk.y, r: 2.3, fill: tk.team === "own" ? "#38bdf8" : "#f87171", stroke: "#0b1510", "stroke-width": 0.38 }));
+      const txt = el("text", { x: tk.x, y: tk.y + 0.8, "font-size": "1.9", "text-anchor": "middle", fill: "#061015", "font-weight": "700" });
+      txt.setAttribute("pointer-events", "none");
+      txt.textContent = tk.id; g.append(txt);
+    }
+    g.addEventListener("keydown", e => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      const delta = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowRight:[1,0],ArrowLeft:[-1,0]}[e.key];
+      if (!delta) return;
+      e.preventDefault();
+      moveToken(idx, tk.x + delta[0], tk.y + delta[1]);
+      svg.querySelector('[data-idx="' + idx + '"]').focus({preventScroll: true});
+    });
+    g.addEventListener("pointerdown", e => { dragIdx = idx; svg.setPointerCapture(e.pointerId); });
+    svg.append(g);
+  });
+}
+
+function selectScene(idx, requested=false){
+  active = Math.max(0, Math.min(SCENES.length - 1, idx));
+  const s = SCENES[active]; if (!s) return;
+  dragIdx = -1;
+  if (!layouts.has(s.id)) layouts.set(s.id, (s.tokens || []).map(token => ({...token})));
+  tokens = layouts.get(s.id);
+  document.getElementById("sc-title").textContent = s.title;
+  if (parent !== window && window.name === "vertex-review") parent.postMessage({type: "vertex-scene", id: s.id, interactive:true, requested}, location.protocol === "file:" ? "*" : location.origin);
+  document.getElementById("sc-meta").textContent = `${s.phase} ・ ${s.time} ・ ${s.dur} ・ ${s.residual}`;
+  document.getElementById("sc-desc").textContent = s.desc || "";
+  document.getElementById("v3d-link").href = `../blender_3d/reconstruction/viewer/index.html?clip=${encodeURIComponent(s.id)}`;
+  document.querySelectorAll(".scene-item").forEach((b, i) => b.setAttribute("aria-pressed", String(i === active)));
+  drawBoard();
+}
+
+svg.addEventListener("pointermove", e => {
+  if (dragIdx < 0) return;
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return;
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+  moveToken(dragIdx, pt.x, pt.y);
+});
+function moveToken(idx, x, y) {
+  tokens[idx].x = Number(Math.max(3, Math.min(102, x)).toFixed(2));
+  tokens[idx].y = Number(Math.max(3, Math.min(65, y)).toFixed(2));
+  drawBoard();
+}
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(event, () => { dragIdx = -1; });
+document.getElementById("tog-voronoi").onclick = e => { showVoronoi = !showVoronoi; e.currentTarget.setAttribute("aria-pressed", String(showVoronoi)); drawBoard(); };
+document.getElementById("tog-xt").onclick = e => { showXt = !showXt; e.currentTarget.setAttribute("aria-pressed", String(showXt)); drawBoard(); };
+document.getElementById("reset-pos").onclick = () => {
+  layouts.delete(SCENES[active].id);
+  selectScene(active);
+};
+document.getElementById("export-json").onclick = () => {
+  const s = SCENES[active];
+  const blob = new Blob([JSON.stringify({ sceneId: s?.id, tokens, exportedAt: new Date().toISOString() }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `tactical-lab-${s?.id || "scene"}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+};
+const list = document.getElementById("scene-list");
+SCENES.forEach((s, i) => {
+  const b = document.createElement("button"); b.type = "button"; b.className = "scene-item";
+  const l = document.createElement("span"); l.textContent = s.shortLabel;
+  const sm = document.createElement("small"); sm.textContent = s.time;
+  b.append(l, sm); b.onclick = () => switchTo(i);
+  list.append(b);
+});
+function switchTo(i, requested=false) {
+  const fragment = "#" + encodeURIComponent(SCENES[i].id);
+  try { history.replaceState(null, "", fragment); }
+  catch { location.hash = fragment; }
+  selectScene(i, requested);
+}
+window.addEventListener("message", event => {
+  if (parent===window || window.name!=="vertex-review" || event.source!==parent) return;
+  if (event.origin!==location.origin && !(location.protocol==='file:' && event.origin==='null')) return;
+  if (event.data?.type!=="vertex-select") return;
+  const i=SCENES.findIndex(s=>s.id===event.data.id);
+  if (i>=0) switchTo(i,true);
+});
+window.addEventListener("hashchange", () => {
+  const h = location.hash.slice(1);
+  const i = SCENES.findIndex(s => s.id === h);
+  if (i >= 0 && i !== active) selectScene(i);
+});
+selectScene(active,true);
+</script>
+</body>
+</html>
