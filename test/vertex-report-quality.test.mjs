@@ -415,3 +415,48 @@ for mode, render in [("player",render_player_html),("coach",render_coach_html)]:
     assert 'id="studioVideo"' not in empty and 'class="preview"' not in empty
 `);
 });
+
+test('own team: statistics, role links, spatial boards and drawings share the same observed evidence', () => {
+  checkPython(String.raw`
+import re
+from team_report import TeamReport, render_team_html
+clips = [dict(id=f"e{i}", start_sec=20*i, duration_sec=8, clip_sha256=str(i)*64) for i in range(6)]
+base = dict(observation="ゴール前のシュート",is_shot=True,shot_confidence="high",shot_team="own",
+            is_goal=False,shot_outcome="saved")
+data = dict(clip_audits=[dict(base,clip_id="e0"), dict(base,clip_id="e1",shot_team="opp",shot_outcome="off_target"),
+  dict(base,clip_id="e2",play_context="shootout"), dict(base,clip_id="e3",polarity="unverified"),
+  dict(base,clip_id="e4",shot_confidence="low"), dict(base,clip_id="e5",restart_setup_only=True)],
+  position_evaluations=[
+    dict(position="センターバック（CB）",evidence_clip_ids=["e0"],rating_1to5=4),
+    dict(position="ゴールキーパー",evidence_clip_ids=["e0","e5"]),
+    dict(position="FW",evidence_clip_ids=["e3","e5"],rating_1to5=5)],
+  attack_defense_linkages=[
+    dict(phase="attack",title="連動",clip_ids=["e0"]),
+    dict(phase="transition",title="提案",clip_ids=["e3"])])
+cue = dict(timeSec=3, shapes=[dict(type="space",cx=.6,cy=.4,rx=.08,ry=.02,color='red" onload="bad')])
+annos = [dict(cue,clipId="e0"),dict(cue,clipId="e3")]
+report = TeamReport(data,clips,"own",[dict(id="x",clipId="e3")],annos)
+assert not report.scenes and not report.clips["e3"]["annotation"]
+assert len(report.regular)==2 and report.quality["shootout_kicks"]==1 and report.quality["held_candidates"]==3
+stats=report.audited_stats()
+assert re.findall(r'class="hs-l">(\d+)',stats)==["1","1","0","0"]
+assert re.findall(r'class="hs-r">(\d+)',stats)==["1","0","1","1"]
+assert "自チームのシュート　·　相手GKがセーブ" in report.analytics()
+assert "シュート位置の概略図" not in report.analytics()
+board=report.positions(False,{})
+assert board.count("stroke-dasharray=")==1 and board.count('class="rating"')==1
+assert 'data-group="e0"' in board and 'data-group="e5"' not in board
+growth=report.positions(True,{})
+assert 'class="scope growth-matrix"' in growth and growth.count('data-open-growth=')==3
+patterns=report.patterns()
+assert 'data-pattern="1"' in patterns and '選手は練習用の仮配置' in patterns
+assert '配置図は表示していません' in patterns and 'onload=' not in patterns
+assert 'data-feature=' not in patterns
+def identity(clips):
+    result=render_team_html(data,clips,{},"own",[],"","",seeded_annos=annos)
+    assert 'id="studio-video"' in result and "@@STUDIO_" not in result
+    return re.search(r'id="studio" data-source="([a-f0-9]{64})"',result)[1]
+assert identity(clips)==identity(list(reversed(clips)))  # chronological order
+assert identity(clips)!=identity([dict(clips[0],clip_sha256="f"*64)]+clips[1:])
+`);
+});

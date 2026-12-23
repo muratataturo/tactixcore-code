@@ -145,18 +145,37 @@ SN_LOADING_UX_SNIPPET = """
     var ov = host.querySelector(':scope > .sn-loading-overlay');
     if (!ov) { ov = makeOverlay('3D / 空間ビューを読み込み中...'); host.appendChild(ov); }
     var retryBtn = ov.querySelector('.sn-retry-btn');
-    var src = ifr.getAttribute('src') || '';
-    if (src && src !== 'about:blank') {
-      host.setAttribute('data-sn-loading', 'true');
-    } else {
-      host.setAttribute('data-sn-loading', 'false');
+    var timer, text = ov.querySelector('.sn-loading-msg');
+    function trackLoading() {
+      clearTimeout(timer);
+      var src = ifr.getAttribute('src');
+      if (!src || src === 'about:blank') {
+        if (host.dataset.snLoading !== 'false') host.dataset.snLoading = 'false';
+        return;
+      }
+      if (host.dataset.snLoading !== 'true') return;
+      text.textContent = '3D / 空間ビューを読み込み中...';
+      timer = setTimeout(function(){
+        if (ifr.getAttribute('src') !== src || host.dataset.snLoading !== 'true') return;
+        text.textContent = '空間ビューを読み込めません。映像付きZIPを展開したか確認し、再読み込みしてください。';
+        host.dataset.snLoading = 'error';
+      }, 10000);
     }
-    ifr.addEventListener('load', function(){ host.setAttribute('data-sn-loading', 'false'); });
+    // A browser also fires load for a missing local HTML file. The bundled viewers
+    // signal readiness only after selecting a scene. Other bundles use native load.
+    ifr.addEventListener('load', function(){
+      if (ifr.dataset.waitForScene !== 'true') host.dataset.snLoading = 'false';
+    });
+    new MutationObserver(trackLoading).observe(host, {attributes:true, attributeFilter:['data-sn-loading']});
+    new MutationObserver(trackLoading).observe(ifr, {attributes:true, attributeFilter:['src']});
+    if (!host.dataset.snLoading) host.dataset.snLoading = ifr.getAttribute('src') ? 'true' : 'false';
+    trackLoading();
     if (retryBtn) {
       retryBtn.addEventListener('click', function(){
         var cur = ifr.getAttribute('src');
         if (!cur || cur === 'about:blank') return;
         host.setAttribute('data-sn-loading', 'true');
+        delete ifr.dataset.interactive;
         ifr.src = cur;
       });
     }

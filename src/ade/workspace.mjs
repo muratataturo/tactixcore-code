@@ -345,10 +345,25 @@ function listNestedWorktrees(root, targetPath) {
   }
 }
 
+// A detached HEAD during a rebase is a live checkout, not a missing directory.
+// Recheck the branch at removal too, before either dropping the thread link or deleting a ref.
+function removableCheckout(root, path, branch) {
+  try {
+    if (!lstatSync(path, { throwIfNoEntry: false })) return false;
+    if (isCheckout(root, path, branch)) {
+      const admin = git(path, ['rev-parse', '--absolute-git-dir']).toString().trimEnd();
+      if (isAbsolute(admin) && ['rebase-apply', 'rebase-merge'].every(name =>
+        !lstatSync(join(admin, name), { throwIfNoEntry: false }))) return true;
+    }
+  } catch { /* unreadable worktrees must stay linked */ }
+  throw new AdeError('WORKTREE_CHANGED',
+    '作業ツリーのブランチを確認できないか、リベース中です。Git の状態を確認してから再試行してください。', 409);
+}
+
 export function inspectWorktree(root, store, id, branch) {
   ensure(/^[0-9a-f-]{36}$/.test(id) && branch === 'ade/' + id.slice(0, 12), 'WORKTREE_MISSING', '対象の作業ツリーが見つかりません。');
   const path = join(store, 'trees', id);
-  if (!isCheckout(root, path, branch)) {
+  if (!removableCheckout(root, path, branch)) {
     return { exists: false, branch, dirty: [], ignored: [], dirtyTotal: 0, ignoredTotal: 0, nestedWorktrees: [] };
   }
   const nestedWorktrees = listNestedWorktrees(root, path);
@@ -375,7 +390,7 @@ export function removeWorktree(root, store, id, branch, deleteBranch = false) {
   const dir = join(store, 'trees');
   const path = join(dir, id);
   ensure(!dir.startsWith(root + sep), 'UNSAFE_WORKTREE', '作業領域の外にある保存先を使ってください。');
-  if (isCheckout(root, path, branch)) {
+  if (removableCheckout(root, path, branch)) {
     // Re-list registered worktrees right before deletion so a nested checkout
     // created since inspection cannot be deleted with the parent (orca #72697).
     const nested = listNestedWorktrees(root, path);

@@ -95,7 +95,7 @@ export async function openAnnotator(ctx, { source, title, caption = '', backgrou
   let toolMode = 'arrow';
   let color = colors[0][0];
   const shapes = [];
-  let drag = null;
+  let drag = null, activePointer;
 
   const noteInput = h('input', {
     type: 'text',
@@ -128,9 +128,11 @@ export async function openAnnotator(ctx, { source, title, caption = '', backgrou
   }
 
   canvas.addEventListener('pointerdown', e => {
+    if (drag || !e.isPrimary || e.button !== 0) return;
     const p = point(e);
     if (toolMode === 'arrow') {
       canvas.setPointerCapture(e.pointerId);
+      activePointer = e.pointerId;
       drag = { x1: p.x, y1: p.y, x2: p.x, y2: p.y };
       renderCanvas();
     } else {
@@ -141,25 +143,27 @@ export async function openAnnotator(ctx, { source, title, caption = '', backgrou
     }
   });
   canvas.addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== activePointer) return;
     const p = point(e);
     drag.x2 = p.x;
     drag.y2 = p.y;
     renderCanvas();
   });
-  canvas.addEventListener('pointerup', () => {
-    if (!drag) return;
+  canvas.addEventListener('pointerup', e => {
+    if (!drag || e.pointerId !== activePointer) return;
     if (Math.hypot(drag.x2 - drag.x1, drag.y2 - drag.y1) > 8) {
       shapes.push({ type: 'arrow', ...drag, color });
     }
     drag = null;
     renderCanvas();
   });
-  canvas.addEventListener('pointercancel', () => {
-    if (!drag) return;
-    drag = null;
-    renderCanvas();
-  });
+  for (const event of ['pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(event, e => {
+      if (!drag || e.pointerId !== activePointer) return;
+      drag = null;
+      renderCanvas();
+    });
+  }
 
   const arrowBtn = button('矢印', 'link', () => { toolMode = 'arrow'; syncToolbar(); }, 'btn compact');
   const textBtn = button('テキスト', 'edit', () => { toolMode = 'text'; syncToolbar(); labelInput.focus(); }, 'btn compact');

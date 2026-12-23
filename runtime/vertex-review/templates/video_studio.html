@@ -1,0 +1,70 @@
+<section class="studio" id="studio" data-source="@@SOURCE@@" aria-label="動画編集スタジオ">
+  <div class="studio-main">
+    <div class="studio-toolbar" role="group" aria-label="描画ツール">
+      <button data-tool="watch" aria-pressed="true">見る</button>
+      <button data-tool="space" title="クリックで配置、中央をドラッグして移動">スペース</button>
+      <select id="studio-size" aria-label="スペースの大きさ">
+        <option value="auto">大きさ 自動</option><option value="small">小さめ</option>
+        <option value="medium">標準</option><option value="large">大きめ</option>
+      </select>
+      <button data-tool="arrow" title="矢印" aria-label="矢印">↗</button>
+      <button data-tool="line" title="直線" aria-label="直線">╱</button>
+      <button data-tool="circle" title="円" aria-label="円">○</button>
+      <button data-tool="pen" title="フリーハンド">ペン</button>
+      <button data-tool="text" title="コメントを画面に配置" aria-label="文字">T</button>
+      <div class="swatches" role="group" aria-label="線の色">
+        <button data-color="#bb99ff" aria-label="紫"></button>
+        <button data-color="#ef4444" aria-label="赤" aria-pressed="true"></button>
+        <button data-color="#22c55e" aria-label="緑"></button>
+        <button data-color="#facc15" aria-label="黄"></button>
+        <button data-color="#ffffff" aria-label="白"></button>
+      </div>
+      <button id="studio-undo">戻す</button><button id="studio-clear">図形を消す</button>
+    </div>
+    <div class="studio-screen">
+      <video id="studio-video" playsinline preload="auto" aria-label="編集対象の映像"></video>
+      <canvas id="studio-canvas" aria-label="映像に重ねる戦術図形"></canvas>
+      <span id="studio-title"></span>
+      <div class="cue-note" id="studio-cue" hidden>
+        <span id="studio-caption"></span><button id="studio-resume">▶ 続きを見る</button>
+        <button id="studio-dismiss" aria-label="説明を閉じる">×</button>
+      </div>
+    </div>
+    <div class="studio-controls">
+      <button class="primary" id="studio-play">▶ 再生</button>
+      <button id="studio-back">−3秒</button><button id="studio-forward">+3秒</button>
+      <select id="studio-rate" aria-label="再生速度">
+        <option value="1">1.0x</option><option value="0.75">0.75x</option><option value="0.5">0.5x</option>
+      </select>
+      <button id="studio-stop" aria-pressed="true">印で自動停止</button>
+      <output id="studio-clock">0.00 / 0.00</output>
+    </div>
+    <div class="scrubber">
+      <input type="range" id="studio-scrub" aria-label="クリップ内の時刻" min="0" max="1" step="0.01" value="0">
+      <div id="studio-pins"></div>
+    </div>
+    <div class="studio-entry">
+      <input id="studio-note" type="text" maxlength="300" aria-label="この瞬間のコメント" placeholder="この瞬間にコメントを追加">
+      <button class="home-btn-primary" id="studio-save">図形・コメントを記録</button>
+    </div>
+    <div class="studio-files">
+      <div id="studio-tools" role="group" aria-label="指示の保存と読み込み">
+        <button id="studio-image" title="映像と書き込みをPNGに保存">画像を保存 ↓</button>
+        <button id="studio-export" title="追加した指示をJSONに保存">指示を保存 ↓</button>
+        <button id="studio-import" title="この映像セットの指示JSONを読み込む">指示を読込 ↑</button>
+        <input type="file" id="studio-file" accept=".json,application/json" hidden>
+      </div>
+      <span id="studio-message" role="status"></span>
+    </div>
+  </div>
+  <aside class="studio-side">
+    <div class="studio-sections">
+      <button data-side="guide" aria-pressed="true">指導カード</button>
+      <button data-side="queue">クリップ</button>
+      <button data-side="saved">記録 <span id="studio-count">0</span></button>
+    </div>
+    <div id="studio-guide" class="side-content"></div>
+    <div id="studio-queue" class="side-content" hidden></div>
+    <div id="studio-saved" class="side-content" hidden></div>
+  </aside>
+</section>

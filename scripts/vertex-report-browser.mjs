@@ -1,7 +1,7 @@
 // Exercise the real report iframe, offline bundle and local replay without a provider.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -47,8 +47,67 @@ try {
   execFileSync('python3', ['-m', 'zipfile', '-e', zip, offline]);
   await button(page, 'ADE内で表示').click();
   const iframe = page.frameLocator('.report-frame');
+  async function verifyStudio(area) {
+    await area.locator('#vv-edit').click();
+    await area.locator('#studio [data-tool=watch]:focus').waitFor();
+    const clip = area.locator('#studio-video');
+    await area.locator('#studio-image:enabled').waitFor();
+    assert.ok(await clip.evaluate(v => v.paused && !v.seeking && Math.abs(v.currentTime-2.5) < .05));
+    assert.equal(await clip.getAttribute('src'), 'clips/c2.mp4');
+    await area.locator('[data-tool=space]').click();
+    await area.locator('#studio-canvas').click({ position: { x: 62, y: 50 } });
+    await area.locator('#studio-undo').click();
+    assert.ok(await area.locator('#studio-clear').isDisabled());
+    await area.locator('#studio-canvas').click({ position: { x: 55, y: 74 } });
+    const note = '<i>前に出る</i>';
+    await area.locator('#studio-note').fill(note);
+    await area.locator('#studio-save').click();
+    const row = area.locator('.studio-record');
+    await row.filter({ hasText: note }).waitFor();
+    assert.equal(await row.locator('i').count(), 0);
+
+    async function save(id) {
+      const [file] = await Promise.all([page.waitForEvent('download'), area.locator('#studio-' + id).click()]);
+      return { name: file.suggestedFilename(), path: await file.path() };
+    }
+    const image = await save('image');
+    if (area === iframe) assert.equal(image.name, 'frame-2-2500.png');
+    else assert.match(image.name, /^frame-2-2500(?:-overlay)?\.png$/);
+    const bytes = readFileSync(image.path);
+    assert.equal(bytes.toString('ascii', 1, 4), 'PNG');
+    assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [320, 180]);
+    const json = await save('export');
+    assert.equal(json.name, 'clip-drawings.json');
+    const saved = JSON.parse(readFileSync(json.path, 'utf8'));
+    assert.deepEqual(Object.keys(saved), ['schema', 'source', 'records']);
+    assert.match(saved.source, /^[a-f0-9]{64}$/);
+    assert.equal(saved.records.length, 1);
+    const [{ clip: index, ms, note: text, shapes }] = saved.records;
+    assert.deepEqual([index, ms, text, shapes.map(s => s.kind)], [1, 2500, note, ['space']]);
+    await row.locator('button').last().click();
+    assert.equal(await row.count(), 0);
+    const input = area.locator('#studio-file');
+    await input.setInputFiles({ name: 'other.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ ...saved, source: 'other' })) });
+    await area.locator('#studio-message').filter({ hasText: '読み込めません' }).waitFor();
+    assert.equal(await row.count(), 0);
+    await input.setInputFiles(json.path);
+    await row.waitFor();
+    assert.equal(await area.locator('#studio-note').inputValue(), note);
+    await area.locator('[data-side=queue]').click();
+    await area.locator('.queue-item').first().click();
+    await area.locator('#studio-image:enabled').waitFor();
+    assert.equal(await clip.getAttribute('src'), 'clips/c1.mp4');
+    assert.equal(await area.locator('#studio-note').inputValue(), '');
+    await area.locator('[data-tab=home]').click();
+    assert.equal(await clip.getAttribute('src'), null);
+  }
   async function verify(area) {
     await area.locator('.report-lead .stats').waitFor();
+    const keys = await area.locator('header .report-tabs [role=tab]').evaluateAll(items => items.map(b => b.dataset.tab));
+    assert.deepEqual(keys, ['home', '3d', 'insights', 'analytics', 'positions', 'growth', 'patterns', 'actions', 'clips']);
+    assert.equal(await area.locator('#panel-home .home-bento .home-card').count(), 2);
+    assert.equal(await area.locator('#panel-home .hs-row').count(), 4);
     assert.deepEqual(await area.locator('.stats strong').allTextContents(), ['2本', '0本', '2場面', '0分20秒']);
     await area.locator('.briefing [data-finding-filter=strength]').click();
     await area.locator('[data-filter=strength][aria-pressed=true]').waitFor();
@@ -65,13 +124,21 @@ try {
       await button(page, '通常幅に戻す').click();
       assert.equal(await area.locator('#overlay').isVisible(), true);
     }
+    await verifyStudio(area);
+    await area.locator('.hero .primary').click();
     await area.locator('#vv-3d').click();
     const viewer = area.frameLocator('#rep3d-iframe');
     await viewer.locator('#sc-title').filter({ hasText: '00:30' }).waitFor();
     const original = viewer.locator('#video');
     await viewer.locator('#annotation-ink').waitFor();
     assert.ok(await original.evaluate(el => el.paused && Math.abs(el.currentTime - 2.5) < .08));
+    assert.equal(await viewer.locator('[data-cam]').count(), 6);
+    await viewer.locator('[data-cam=shoulder]').click();
+    await viewer.locator('#subject').selectOption({ index: 1 });
+    await viewer.locator('#orbit').click();
+    await viewer.locator('#orbit[aria-pressed=true]').waitFor();
     await viewer.locator('[data-cam=top]').click();
+    await viewer.locator('#orbit[aria-pressed=false]').waitFor();
     await viewer.locator('#speed').selectOption('.5');
     await area.locator('#rep3d-iframe[data-interactive=true]').waitFor();
     assert.ok(await area.locator('#scene-next').isDisabled());
@@ -105,6 +172,18 @@ try {
     await lab.locator('#xt-note').waitFor();
     await lab.locator('#tog-xt').click();
     const x = await token.getAttribute('cx');
+    // A second contact must not move a player or release the first contact.
+    await token.scrollIntoViewIfNeeded();
+    const initialBox = await token.boundingBox();
+    await page.mouse.move(initialBox.x + initialBox.width / 2, initialBox.y + initialBox.height / 2);
+    await page.mouse.down();
+    await pitch.dispatchEvent('pointermove', { pointerId: 900, isPrimary: false, clientX: 15, clientY: 15 });
+    await pitch.dispatchEvent('pointercancel', { pointerId: 900, isPrimary: false });
+    assert.equal(await token.getAttribute('cx'), x);
+    await page.mouse.move(initialBox.x + initialBox.width * 2, initialBox.y + initialBox.height / 2);
+    await page.mouse.up();
+    assert.notEqual(await token.getAttribute('cx'), x);
+    await lab.locator('#reset-pos').click();
     await token.dragTo(pitch, { targetPosition: { x: 72, y: 92 } });
     const edited = await token.getAttribute('cx');
     assert.notEqual(edited, x);
@@ -137,6 +216,8 @@ try {
     assert.equal(await videos.count(), 0);
     await area.locator('#compare summary').click();
     await videos.last().waitFor();
+    await area.locator('#studio').waitFor({ state: 'hidden' });
+    assert.equal(await area.locator('#studio-video').getAttribute('src'), null);
     const options = area.locator('#pair-grid select');
     const ids = () => options.evaluateAll(nodes => nodes.map(el => el.value));
     assert.deepEqual(await ids(), ['c2', 'c1']);
@@ -194,6 +275,12 @@ try {
   await page.setViewportSize({ width: 375, height: 890 });
   await page.goto(pathToFileURL(join(offline, 'index.html')).href);
   await verify(page);
+  await page.reload();
+  await page.locator('[data-tab=clips][aria-selected=true]').waitFor();
+  assert.ok(await page.locator('#tab-clips').evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth;
+  }));
   const standalone = join(f.base, 'report-only.html');
   copyFileSync(join(offline, 'index.html'), standalone);
   await page.goto(pathToFileURL(standalone).href);
@@ -202,6 +289,16 @@ try {
   await page.locator('#media-error').filter({ hasText: '映像付きZIP' }).waitFor();
   assert.equal(await page.locator('#vv-note').isVisible(), false);
   await page.locator('#observation').waitFor();
+  await page.locator('#vv-close').click();
+  await page.locator('[data-tab="3d"]').click();
+  const failed = page.locator('.stage[data-sn-loading=error] .sn-retry-btn');
+  await failed.waitFor({ timeout: 14000 });
+  for (const files of ['blender_3d', 'clips', 'thumbs']) {
+    cpSync(join(offline, files), join(f.base, files), { recursive: true });
+  }
+  await failed.click();
+  await page.frameLocator('#rep3d-iframe').locator('#annotation-ink').waitFor();
+  await page.locator('.stage:not([hidden])[data-sn-loading=false]').waitFor();
   assert.deepEqual(errors, []);
   console.log('Vertex report browser checks passed (ADE + extracted ZIP, no Vertex requests)');
 } finally {

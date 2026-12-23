@@ -96,6 +96,8 @@ def shot_status(audit: dict[str, Any]) -> str:
         return "GKの飛び出しで終了"
     if audit.get("is_shot") is not True:
         return "判定に不一致" if audit.get("is_goal") or outcome in SHOT_OUTCOMES else "none"
+    if audit.get("polarity") == "unverified":
+        return "映像で未確認"
     if restart_setup(audit):
         return "再開前の映像"
     if context_of(audit) in ("unclear", "non_play"):

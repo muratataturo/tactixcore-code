@@ -350,19 +350,21 @@ if (clr) clr.addEventListener('click', () => { studioState.shapes = studioState.
 if (cv) {
   new ResizeObserver(syncActiveAnnoShapes).observe(cv);
   cv.style.pointerEvents = 'none';
-  let drawing = false, sx = 0, sy = 0;
+  let drawing = null, sx = 0, sy = 0;
   cv.addEventListener('pointerdown', e => {
-    if (studioState.tool === 'watch') return;
+    if (!e.isPrimary || e.button !== 0 || drawing !== null || studioState.tool === 'watch') return;
     const r = cv.getBoundingClientRect(); sx = e.clientX - r.left; sy = e.clientY - r.top;
     const hit = studioState.shapes.findIndex(s => s.clip === studioState.activeClip && Math.abs(s.tStart - sv.currentTime) <= 4 && s.tool === 'space' && findSpaceHandleAt(calcSpaceEllipse(projectedShape(s)), sx, sy, 14));
     if (hit >= 0) { studioState.selectedIdx = hit; syncActiveAnnoShapes(); return; }
-    drawing = true;
     cv.setPointerCapture(e.pointerId);
+    drawing = e.pointerId;
     sv.pause();
   });
-  cv.addEventListener('pointercancel', () => { drawing = false; });
+  for (const event of ['pointercancel','lostpointercapture']) {
+    cv.addEventListener(event, e => { if (drawing === e.pointerId) drawing = null; });
+  }
   cv.addEventListener('pointerup', e => {
-    if (!drawing) return; drawing = false;
+    if (drawing !== e.pointerId) return; drawing = null;
     const r = cv.getBoundingClientRect();
     const x2 = e.clientX - r.left, y2 = e.clientY - r.top;
     const label = pitchLabeler(x2 / Math.max(1, r.width), y2 / Math.max(1, r.height));

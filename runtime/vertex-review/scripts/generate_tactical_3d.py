@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from review_evidence import clip_clock, clip_index, context_of, event_title, indexed_annotations, number, rows, shot_status
+from review_evidence import clip_clock, context_of, event_title, indexed_annotations, number, prepare_review, rows, shot_status
 
 
 def _safe_json_for_script(obj: Any) -> str:
@@ -61,7 +61,7 @@ def _separate_markers(tokens: list[dict[str, Any]]) -> None:
         placed.append((token["x"], token["y"]))
 
 
-def _scene_from_clip(
+def scene_from_clip(
     clip: dict[str, Any],
     audit: dict[str, Any],
     anno: dict[str, Any] | None,
@@ -232,18 +232,15 @@ def generate_tactical_3d(
     team_name: str = "分析対象チーム",
 ) -> dict[str, Any]:
     """Build interactive 3D Spatial Pitch Viewer + Tactical Lab + comparison JPEGs."""
-    clip_index(clips)
-    audit_by_id: dict[str, dict[str, Any]] = {}
-    for item in (report_data or {}).get("clip_audits") or []:
-        if isinstance(item, dict) and item.get("clip_id"):
-            audit_by_id[str(item["clip_id"])] = item
+    # A standalone viewer must reject the same ambiguous/missing observations as the report.
+    view, _ = prepare_review({"clip_audits": (report_data or {}).get("clip_audits")}, clips, "own")
+    audit_by_id = {row["clip_id"]: row for row in view["clip_audits"]
+                   if row["play_context"] in ("match", "shootout") and row.get("polarity") != "unverified"}
     anno_by_id = indexed_annotations(clips, seeded_annos)
 
     scenes = [
-        _scene_from_clip(c, audit_by_id.get(str(c.get("id")), {}), anno_by_id.get(str(c.get("id"))))
+        scene_from_clip(c, audit_by_id[c["id"]], anno_by_id.get(c["id"]))
         for c in clips if c["id"] in audit_by_id
-        and context_of(audit_by_id[c["id"]]) in ("match", "shootout")
-        and audit_by_id[c["id"]].get("polarity") != "unverified"
     ]
     if not scenes:
         return {"generated": False, "count": 0}

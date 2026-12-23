@@ -158,12 +158,17 @@ export function inspector(ctx) {
       ratio = Math.max(.29, Math.min(.7, (area.right - event.clientX) / area.width));
       setRatio(ratio);
     }
+    let activePointer = null;
     split.onpointerdown = e => {
+      if (activePointer !== null || !e.isPrimary || e.button !== 0) return;
       split.setPointerCapture(e.pointerId);
+      activePointer = e.pointerId;
       panes.classList.add('dragging');
-      split.onpointermove = slide;
+      split.onpointermove = move => { if (move.pointerId === activePointer) slide(move); };
     };
-    split.onlostpointercapture = () => {
+    split.onlostpointercapture = e => {
+      if (e.pointerId !== activePointer) return;
+      activePointer = null;
       split.onpointermove = null;
       panes.classList.remove('dragging');
       storageSet('localStorage', 'ade.ratio', String(ratio));
