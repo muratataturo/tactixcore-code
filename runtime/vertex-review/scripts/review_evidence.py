@@ -116,6 +116,14 @@ def shot_status(audit: dict[str, Any]) -> str:
     return "counted"
 
 
+def kick_time(clip: dict[str, Any], audit: dict[str, Any]) -> float | None:
+    """Use the same in-clip offset for the shot button, photo and annotation request."""
+    second, duration = audit.get("shot_sec_in_clip"), clip.get("duration_sec")
+    if number(second) and number(duration) and 0 <= second < duration and shot_status(audit) == "counted":
+        return second
+    return None
+
+
 def event_title(audit: dict[str, Any]) -> str:
     if not audit:
         return "映像のみ"
@@ -181,8 +189,21 @@ def indexed_annotations(clips: list[dict], annotations: Any) -> dict[str, dict]:
         for shape in rows(anno.get("shapes")):
             keys = {"space": ("cx", "cy", "rx", "ry"), "arrow": ("x1", "y1", "x2", "y2")}.get(str(shape.get("type")))
             if keys and all(number(shape.get(k)) and 0 <= shape[k] <= 1 for k in keys):
+                shape = dict(shape)
+                if "cardIdx" in shape:
+                    key = str(shape["cardIdx"])
+                    if re.fullmatch(r"[0-9]{1,6}", key):
+                        shape["cardIdx"] = int(key)
+                    else:
+                        shape.pop("cardIdx")
                 shapes.append(shape)
         if shapes:
+            # Only link arrows and descriptions to an unambiguous space.
+            # Missing or repeated keys still get their own numbered pin.
+            indices = Counter(s.get("cardIdx") for s in shapes if s["type"] == "space")
+            for shape in shapes:
+                if indices[shape.get("cardIdx")] != 1:
+                    shape.pop("cardIdx", None)
             result[cid] = {"timeSec": time, "note": anno.get("note"), "shapes": shapes,
                            "spaceCards": rows(anno.get("spaceCards"))}
     return result

@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as td:
     lab = (run_dir / 'tactical_lab/full.html').read_text(encoding='utf-8')
     scenes_doc = json.loads((run_dir / 'blender_3d/reconstruction/viewer/assets/scenes.json').read_text(encoding='utf-8'))
     assert '</script>突破' not in viewer
-    assert '<\\\\/script>突破' in viewer
+    assert '\\\\u003c/script>突破' in viewer
     assert 'Vertex AI 推定 3D' in viewer
     assert 'data-cam="shoulder"' in viewer and 'id="subject"' in viewer and 'id="orbit"' in viewer
     assert 'id="scene-list"' in lab and 'id="pitch"' in lab
@@ -53,6 +53,12 @@ with tempfile.TemporaryDirectory() as td:
     assert 'id="annotation-ink"' in viewer and 'id="video"' in viewer
     assert first['time'] == '映像2・03:15' and first['timeSec'] == 4.25
     assert first['source'] == 'vertex_estimated' and len(first['ink']) == 2
+    assert first['zones'][0]['key']==first['arrows'][0]['key']=='0'
+    x,y=first['zones'][0]['pin']
+    assert 0<x<105 and 0<y<68
+    assert first['still'] is False and second['still'] is False  # No MP4 available
+    assert '@@FRAME_INK@@' not in viewer and 'function paintFrame(' in viewer
+    assert 'id="preview-layout"' in lab and 'id="layout-swap"' in viewer
     assert len(first['tokens']) == len({(t["x"], t["y"]) for t in first["tokens"]})
     assert second['source'] == 'formation_example' and second['ink'] == [] and second['timeSec'] is None
     assert (run_dir / 'blender_3d/reconstruction/clip_01/comparison.jpg').is_file()

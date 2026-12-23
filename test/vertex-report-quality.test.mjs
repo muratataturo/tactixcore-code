@@ -460,3 +460,70 @@ assert identity(clips)==identity(list(reversed(clips)))  # chronological order
 assert identity(clips)!=identity([dict(clips[0],clip_sha256="f"*64)]+clips[1:])
 `);
 });
+
+test('meeting follows supported plans and trusted moments, with separate, self-contained illustrated sheets', () => {
+  checkPython(String.raw`
+from pathlib import Path
+import tempfile
+from team_report import TeamReport, render_team_html
+from review_evidence import indexed_annotations
+from generate_tactical_3d import scene_from_clip
+
+clips=[dict(id=f"c{i}", start_sec=i*20, duration_sec=8) for i in range(1,7)]
+live=dict(observation="横に展開", play_context="match", is_shot=True, shot_sec_in_clip=1,
+          shot_confidence="high", shot_outcome="goal", is_goal=True, shot_team="own")
+audits=[dict(live,clip_id="c1",shot_confidence="low"),dict(live,clip_id="c2"),
+        dict(live,clip_id="c3",restart_setup_only=True),dict(live,clip_id="c4",play_context="non_play"),
+        dict(live,clip_id="c5",play_context="shootout"),dict(live,clip_id="c6",polarity="unverified")]
+plan=dict(priority=1,title="距離</script><i>確認</i>",drill_name="3対3",coaching_cue="左を確認",
+          success_criteria="5回中4回",evidence_clip_ids=["c3","c2","c2","c4","c6","c1"])
+data=dict(clip_audits=audits, next_match_actions=[
+    dict(plan,priority=2,title="受ける前",evidence_clip_ids=["c1"]),plan,
+    dict(plan,priority=3,title="保留",evidence_clip_ids=["c3","c6"])],
+    attack_defense_linkages=[dict(phase="attack",title="左から",clip_ids=["c2"])])
+shape=dict(type="space",cardIdx="0",cx=.45,cy=.56,rx=.12,ry=.05,label="左 <i>",color="#38bdf8")
+arrow=dict(type="arrow",cardIdx=0,x1=.1,y1=.2,x2=.45,y2=.56)
+anno=dict(clipId="c2",timeSec=2.5,shapes=[shape,arrow],note="左を見る。",spaceCards=[dict(spaceIdx=0,kind="中央")])
+scene=dict(id="c2",clipId="c2",waitForScene=True,stillTime=2.5)
+report=TeamReport(data,clips,"own",[scene],[anno,dict(anno,clipId="c4")])
+assert [(p["action"],p["refs"]) for p in report.meeting]==[(0,["c2","c1"]),(1,["c1"])]
+assert report.clips["c2"]["event"]==1 and report.clips["c5"]["eventLabel"]=="PK戦"
+assert not report.kicks
+for valid,offset in ((False,0),(True,1),(False,8),(False,False)):
+    test=TeamReport(data,clips,"own",[dict(scene,kickTime=offset)],[anno])
+    assert ("c2" in test.kicks)==valid
+assert all(report.clips[c]["event"] is None for c in ("c1","c3","c4","c6"))
+assert not report.clips["c4"]["annotation"]
+assert report.clips["c2"]["annotation"]["shapes"][0]["cardIdx"]==0
+ambiguous=indexed_annotations(clips,[dict(anno,shapes=[shape,dict(shape,cx=.7),arrow])])["c2"]
+assert all("cardIdx" not in s for s in ambiguous["shapes"])
+projected=scene_from_clip(clips[1],audits[1],ambiguous)
+assert len({z["key"] for z in projected["zones"]})==2 and projected["arrows"][0]["key"] is None
+
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    path=root/report.stills["c2"]
+    path.parent.mkdir(parents=True)
+    def render(s=scene):
+        files={}
+        html=render_team_html(data,clips,{"team_name":"Test <b>"},"own",[s],"","",seeded_annos=[anno],
+                              still_root=root,handouts=files)
+        return html,files
+    assert not render()[1]
+    path.write_bytes(b"not a frame")
+    assert not render()[1]
+    path.write_bytes(b"\xff\xd8\xfftest\xff\xd9")
+    assert not render(dict(scene,stillTime=3))[1]
+    html,files=render()
+    assert list(files)==["meeting-sheet.html"] and 'href="meeting-sheet.html"' in html
+    assert 'class="pattern-key"' in html and 'data-compare-clips="c2 c1"' in html
+    assert 'data-meeting="0"' in html and 'data-zone="1"' in html and '@@MEETING@@' not in html
+    assert 'id="print-report"' in html and '@page' in html and '@@MATCH_PRINT_CSS@@' not in html
+    assert "data:image/jpeg;base64" not in html and "距離</script>" not in html
+    page=files["meeting-sheet.html"]
+    assert page.count("<article>")==1 and page.count("data:image/jpeg;base64")==1
+    assert "シュート +1秒　注釈 +2.5秒" in page and "5回中4回" in page and "左を確認" in page
+    assert "Test &lt;b&gt;" in page and "距離&lt;/script&gt;" in page
+    assert all(s not in page for s in ("<script","<iframe","<video","clips/",str(root),"report_data.json"))
+`);
+});

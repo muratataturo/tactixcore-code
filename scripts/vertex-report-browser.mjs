@@ -108,7 +108,38 @@ try {
     assert.deepEqual(keys, ['home', '3d', 'insights', 'analytics', 'positions', 'growth', 'patterns', 'actions', 'clips']);
     assert.equal(await area.locator('#panel-home .home-bento .home-card').count(), 2);
     assert.equal(await area.locator('#panel-home .hs-row').count(), 4);
-    assert.deepEqual(await area.locator('.stats strong').allTextContents(), ['2本', '0本', '2場面', '0分20秒']);
+    assert.deepEqual(await area.locator('.stats strong').allTextContents(), ['2本', '1本', '2場面', '0分20秒']);
+    const print = area.locator('#print-report');
+    if (area === iframe) {
+      assert.ok(await print.isHidden());
+    } else {
+      await page.evaluate(() => { window.print = () => { document.body.dataset.printed = 'yes'; }; });
+      await print.click();
+      await page.locator('body[data-printed=yes]').waitFor();
+      await page.emulateMedia({ media: 'print' });
+      assert.equal(await page.locator('#panel-clips .clip-card:visible').count(), 2);
+      assert.equal(await page.locator('#panel-insights .finding:visible').count(), 1);
+      assert.ok(await page.locator('#panel-positions').isHidden());
+      assert.ok(await page.locator('#panel-analytics .shot-row').isVisible());
+      assert.ok(await page.locator('#studio').isHidden() && await print.isHidden());
+      assert.ok(await page.locator('.media:visible img').evaluateAll(imgs => imgs.length && imgs.every(i => i.naturalWidth)));
+      await page.emulateMedia({ media: 'screen' });
+      assert.ok(await page.locator('#panel-clips').isHidden());
+    }
+    await area.locator('[data-tab=analytics]').click();
+    const kick = area.locator('.shot-row .media');
+    if (existsSync(join(offline, 'blender_3d/reconstruction/c1/kick.jpg'))) {
+      assert.match(await kick.innerText(), /キック \+0\.5秒/);
+      await kick.click();
+      await area.locator('#vv-moment[aria-pressed=true]').waitFor();
+      assert.ok(await area.locator('#vv-video').evaluate(el => el.paused && Math.abs(el.currentTime - .5) < .03));
+      assert.ok(await area.locator('#vv-note').isHidden());
+      assert.ok(await area.locator('#vv-next').isHidden());
+      await area.locator('#vv-close').click();
+    } else {
+      assert.doesNotMatch(await kick.innerText(), /キック/);
+    }
+    await area.locator('[data-tab=home]').click();
     await area.locator('.briefing [data-finding-filter=strength]').click();
     await area.locator('[data-filter=strength][aria-pressed=true]').waitFor();
     await area.locator('[data-tab=home]').click();
@@ -125,10 +156,21 @@ try {
       assert.equal(await area.locator('#overlay').isVisible(), true);
     }
     await verifyStudio(area);
-    await area.locator('.hero .primary').click();
+    await area.locator('#panel-home [data-meeting]').click();
+    await area.locator('#overlay').waitFor();
+    assert.ok(await area.locator('#vv-video').evaluate(el => el.paused && Math.abs(el.currentTime - 2.5) < .08));
+    assert.match(await area.locator('#practice').innerText(), /隣を確認[\s\S]*4回中3回/);
+    assert.ok(await area.locator('#vv-moment').isHidden());
+    await area.locator('#vv-wide').click();
+    await area.locator('#vv.is-wide').waitFor();
+    await area.locator('#vv-wide').click();
+    await area.locator('#vv-spaces button').click();
+    await area.locator('#vv-spaces [aria-pressed=true]').waitFor();
+    assert.match(await area.locator('#vv-space-detail').innerText(), /中央 <i>左<\/i>/);
     await area.locator('#vv-3d').click();
     const viewer = area.frameLocator('#rep3d-iframe');
     await viewer.locator('#sc-title').filter({ hasText: '00:30' }).waitFor();
+    await viewer.locator('#sc-zones .space[aria-pressed=true]').waitFor();
     const original = viewer.locator('#video');
     await viewer.locator('#annotation-ink').waitFor();
     assert.ok(await original.evaluate(el => el.paused && Math.abs(el.currentTime - 2.5) < .08));
@@ -157,6 +199,8 @@ try {
     await viewer.locator('#annotation-ink').waitFor();
     await area.locator('[data-mode=lab]').click();
     const lab = area.frameLocator('#rep-lab-iframe');
+    await lab.locator('#lab-zones .zone[aria-pressed=true]').click();
+    await lab.locator('#lab-zones .zone[aria-pressed=false]').waitFor();
     const pitch = lab.locator('#pitch');
     const token = pitch.locator('[data-idx="0"] circle');
     await pitch.waitFor();
@@ -191,8 +235,23 @@ try {
     await lab.locator('#sc-title').filter({ hasText: '00:00' }).waitFor();
     await lab.locator('.scene-item').filter({ hasText: '00:30' }).click();
     await area.locator('#scene option:checked[value=c2]').waitFor({ state: 'attached' });
-    await area.locator('[data-mode="3d"]').click();
+    await lab.locator('#lab-zones .zone').click();
+    await lab.locator('#preview-layout').click();
     await viewer.locator('#sc-title').filter({ hasText: '00:30' }).waitFor();
+    await viewer.locator('#view-after[aria-pressed=true]').waitFor();
+    await viewer.locator('#sc-zones .space[aria-pressed=true]').waitFor();
+    const editInFrame = () => viewer.locator('#c').evaluate(async () => {
+      await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      return [original.tokens[0], revision[0]].every(t => {
+        const p = project(t.x, t.y);
+        return p.x > 0 && p.x < width && p.y > 0 && p.y < height;
+      });
+    });
+    assert.ok(await editInFrame());
+    await viewer.locator('#view-before').click();
+    await viewer.locator('#view-before[aria-pressed=true]').waitFor();
+    assert.ok(await editInFrame());
+    await viewer.locator('#view-after').click();
     await area.locator('[data-mode="lab"]').click();
     assert.equal(await token.getAttribute('cx'), edited);
     await lab.locator('#reset-pos').click();
@@ -210,12 +269,33 @@ try {
     const sheetHtml = readFileSync(await sheet.path(), 'utf8');
     assert.match(sheetHtml, /4回中3回/);
     assert.doesNotMatch(sheetHtml, /<(?:video|script|iframe|img)\b|report_data\.json/i);
+    const illustrated = join(offline, 'meeting-sheet.html');
+    const link = area.locator('.meeting-save a');
+    if (existsSync(illustrated)) {
+      const html = readFileSync(illustrated, 'utf8');
+      assert.ok(html.includes('data:image/jpeg;base64,') && !html.includes('<script'));
+      if (area === iframe) {
+        const [saved] = await Promise.all([page.waitForEvent('download'), link.click()]);
+        assert.equal(saved.suggestedFilename(), 'meeting-sheet.html');
+        assert.equal(readFileSync(await saved.path(), 'utf8'), html);
+      } else {
+        const [printPage] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+        await printPage.locator('article img').waitFor();
+        assert.ok(await printPage.locator('article img').evaluate(el => el.naturalWidth > 0));
+        await printPage.close();
+      }
+    } else {
+      assert.equal(await link.count(), 0);
+    }
     await area.locator('[data-tab=home]').click();
     await area.locator('.shortcuts [data-jump-tab=clips]').click();
     const videos = area.locator('#pair-grid video');
     assert.equal(await videos.count(), 0);
-    await area.locator('#compare summary').click();
+    await area.locator('[data-tab=actions]').click();
+    await area.locator('[data-compare-clips="c2 c1"]').click();
     await videos.last().waitFor();
+    assert.ok(await area.locator('#pair-mark').isHidden());
+    assert.ok(await area.locator('#pair-shot').isHidden());
     await area.locator('#studio').waitFor({ state: 'hidden' });
     assert.equal(await area.locator('#studio-video').getAttribute('src'), null);
     const options = area.locator('#pair-grid select');

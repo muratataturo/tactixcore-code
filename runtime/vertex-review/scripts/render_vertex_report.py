@@ -60,7 +60,7 @@ def esc(value: Any) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
-def standalone_report(data, clips, meta, mode, run_dir, has_base_3d, cost_info, seeded_annos, grounded_growth=None):
+def standalone_report(data, clips, meta, mode, run_dir, has_base_3d, cost_info, seeded_annos, grounded_growth=None, handouts=None):
     viewer = run_dir / "blender_3d/reconstruction/viewer"
     scene_path = run_dir / "blender_3d/reconstruction/viewer/assets/scenes.json"
     lab_path = next((f"tactical_lab/{name}.html" for name in ("full", "index")
@@ -76,29 +76,35 @@ def standalone_report(data, clips, meta, mode, run_dir, has_base_3d, cost_info, 
                 for scene in rows(payload.get("scenes") if isinstance(payload, dict) else None):
                     sid, cid = scene.get("id"), scene.get("clipId") or scene.get("id")
                     if isinstance(sid, str) and CLIP_ID.fullmatch(sid) and isinstance(cid, str):
-                        scenes.append({"id": sid, "clipId": cid,
-                                       "waitForScene": not has_base_3d and payload.get("schema") == "vertex-tactical-3d/v1"})
+                        native = not has_base_3d and payload.get("schema") == "vertex-tactical-3d/v1"
+                        still = (native and sid == cid and scene.get("still") is True and
+                                 (viewer.parent / sid / "comparison.jpg").is_file())
+                        kick = native and sid == cid and (viewer.parent / sid / "kick.jpg").is_file()
+                        scenes.append({"id": sid, "clipId": cid, "waitForScene": native,
+                                       "kickTime": scene.get("kickTime") if kick else None,
+                                       "stillTime": scene.get("timeSec") if still else None})
             except (ValueError, OSError):
                 pass  # An optional spatial artifact must never hide the report.
     note = ("指定された3Dバンドルのうち、映像と対応する場面を表示します。" if has_base_3d else
             "Vertex AI 推定座標ベースの 3D空間・Tactical Lab。選手とボールは練習用の仮配置です。"
             "実際の位置や距離は原映像で確認してください。")
-    return render_team_html(data, clips, meta, mode, scenes, note, lab_path, cost_info, grounded_growth, seeded_annos)
+    return render_team_html(data, clips, meta, mode, scenes, note, lab_path, cost_info, grounded_growth, seeded_annos,
+                            still_root=None if has_base_3d else run_dir, handouts=handouts)
 
 
 def render_own_team_html(
     data: dict, clips: list[dict], meta: dict, playground_root: Path, run_dir: Path,
     has_base_3d: bool = False, cost_info: dict | None = None,
-    grounded_growth: dict | None = None, seeded_annos: list[dict] | None = None,
+    grounded_growth: dict | None = None, seeded_annos: list[dict] | None = None, handouts: dict | None = None,
 ) -> str:
-    return standalone_report(data, clips, meta, "own", run_dir, has_base_3d, cost_info, seeded_annos, grounded_growth)
+    return standalone_report(data, clips, meta, "own", run_dir, has_base_3d, cost_info, seeded_annos, grounded_growth, handouts)
 
 
 def render_opponent_html(
     data: dict, clips: list[dict], meta: dict, playground_root: Path, run_dir: Path,
-    has_base_3d: bool = False, cost_info: dict | None = None, seeded_annos: list[dict] | None = None,
+    has_base_3d: bool = False, cost_info: dict | None = None, seeded_annos: list[dict] | None = None, handouts: dict | None = None,
 ) -> str:
-    return standalone_report(data, clips, meta, "opponent", run_dir, has_base_3d, cost_info, seeded_annos)
+    return standalone_report(data, clips, meta, "opponent", run_dir, has_base_3d, cost_info, seeded_annos, handouts=handouts)
 
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")

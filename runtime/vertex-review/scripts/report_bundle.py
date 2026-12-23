@@ -11,8 +11,8 @@ import zipfile
 from pathlib import Path
 
 ASSET = re.compile(
-    r"index\.html|clips/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.mp4|thumbs/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.jpg|"
-    r"blender_3d/reconstruction/(?:viewer/index\.html|[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/comparison\.jpg)|"
+    r"index\.html|meeting-sheet\.html|clips/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.mp4|thumbs/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.jpg|"
+    r"blender_3d/reconstruction/(?:viewer/index\.html|[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/(?:comparison|kick)\.jpg)|"
     r"tactical_lab/full\.html"
 )
 
@@ -25,7 +25,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def display_assets(root: Path, clips: list[dict], generated: bool) -> dict[str, str]:
+def display_assets(root: Path, clips: list[dict], generated: bool, kick_frames: list[str] | None = None) -> dict[str, str]:
     result = {"index.html": sha256(root / "index.html")}
     for clip in clips:
         cid = clip["id"]
@@ -34,6 +34,9 @@ def display_assets(root: Path, clips: list[dict], generated: bool) -> dict[str, 
         image = f"blender_3d/reconstruction/{cid}/comparison.jpg"
         if generated and (root / image).is_file():
             result[image] = sha256(root / image)
+        if generated and kick_frames and cid in kick_frames:
+            kick = f"blender_3d/reconstruction/{cid}/kick.jpg"
+            result[kick] = sha256(root / kick)
     if generated:
         for page in ("blender_3d/reconstruction/viewer/index.html", "tactical_lab/full.html"):
             result[page] = sha256(root / page)

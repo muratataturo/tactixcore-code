@@ -21,7 +21,7 @@ from report_bundle import display_assets, sha256 as sha256_file
 from render_player_and_coach import render_coach_html, render_player_html
 from render_skill_templates import render_official_coach_html, render_official_player_html
 from generate_tactical_3d import generate_tactical_3d
-from review_evidence import CONTEXTS, clip_clock, clip_index, mmss, number, prepare_review, rows
+from review_evidence import CONTEXTS, clip_clock, clip_index, kick_time, mmss, number, prepare_review, rows
 
 CLIP_REFS = {"type": "ARRAY", "items": {"type": "STRING"}}
 PLAY_CONTEXT = {"type": "STRING", "enum": list(CONTEXTS)}
@@ -1766,8 +1766,8 @@ def main() -> int:
         by_id = {a["clip_id"]: a for a in view.get("clip_audits", [])} if args.mode in ("own", "opponent") else {}
         for clip in clips:
             row = by_id.get(clip["id"], {})
-            offset = row.get("shot_sec_in_clip")
-            if row.get("is_shot") and number(offset) and 0 <= offset < clip["duration_sec"]:
+            offset = kick_time(clip, row)
+            if offset is not None:
                 clip["touch_offset"] = offset
         annotation_clips = [clip for clip in clips if args.mode not in ("own", "opponent")
                             or by_id.get(clip["id"], {}).get("play_context") in ("match", "shootout")]
@@ -1812,10 +1812,12 @@ def main() -> int:
         rr = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
         roster_players = rr.get("players", rr) if isinstance(rr, dict) else list(rr)
 
+    generated = bool(tactical_3d_meta and tactical_3d_meta.get("generated"))
+    handouts = {} if generated and not has_base_3d else None
     if args.mode == "own":
-        html_out = render_own_team_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, grounded_growth=grounded_growth, seeded_annos=seeded_annos)
+        html_out = render_own_team_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, grounded_growth=grounded_growth, seeded_annos=seeded_annos, handouts=handouts)
     elif args.mode == "opponent":
-        html_out = render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, seeded_annos=seeded_annos)
+        html_out = render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, seeded_annos=seeded_annos, handouts=handouts)
     elif args.mode == "player":
         if has_base_3d and (playground_root / ".agents/skills/player-individual-analysis/templates/reference_builder.py").is_file():
             html_out = render_official_player_html(playground_root, view, clips, meta, initial_annotations=seeded_annos, has_base_3d=has_base_3d, run_dir=run_dir, highlight_url=args.highlight_url, cost_info=cost_info)
@@ -1844,7 +1846,12 @@ def main() -> int:
 
     assets = None
     if args.mode in ("own", "opponent") and not has_base_3d:
-        assets = display_assets(run_dir, clips, bool(tactical_3d_meta and tactical_3d_meta.get("generated")))
+        assets = display_assets(run_dir, clips, generated, (tactical_3d_meta or {}).get("kick_frames", []))
+        if handouts and "meeting-sheet.html" in handouts:
+            file = run_dir / "meeting-sheet.html"
+            with file.open("x", encoding="utf-8") as out:
+                out.write(handouts["meeting-sheet.html"])
+            assets[file.name] = sha256_file(file)
     audit["index_html_sha256"] = sha256_file(index_path)
     (run_dir / "vertex_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (run_dir / "evidence.json").write_text(json.dumps({

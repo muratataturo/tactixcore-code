@@ -54,6 +54,15 @@ main { flex:1; min-height:0; padding:14px; display:grid; gap:14px;
 .scene-item small { grid-column:2; grid-row:1; color:var(--muted); font:11px/1.5 ui-monospace,monospace }
 .scene-item span { grid-row:2; grid-column:2 }
 .scene-item[aria-pressed=true] { border-color:var(--accent); background:#ebf4ed }
+@media(min-width:981px) {
+  main { grid-template:"library pitch detail" minmax(305px,1fr) / clamp(170px,16%,208px) minmax(0,1fr) clamp(218px,22%,315px);
+    padding:10px; gap:10px }
+  .side { display:flex; flex-direction:column; gap:10px; max-height:none; min-height:0; scrollbar-width:thin }
+  .library,.card { padding:10px }
+  .scene-item { grid-template-columns:34% 1fr; column-gap:7px; font-size:11.5px }
+  .scene-item img { width:100% }
+  .kpi div { flex-direction:column; line-height:1.4; gap:0; padding:6px 4px }
+}
 @media(max-width:980px) {
   main { grid-template:"pitch" minmax(230px,1fr) "detail" auto "library" auto / minmax(0,1fr); padding:10px; gap:10px }
   .library { padding:8px }
@@ -77,6 +86,22 @@ main { flex:1; min-height:0; padding:14px; display:grid; gap:14px;
   .kpi div { padding:4px 6px; gap:3px }
 }
 
+#board-guide,#lab-zones,#edit-summary { display:flex; gap:6px; flex-wrap:wrap; align-items:center }
+#board-guide { padding:8px 15px; background:white; border-bottom:1px solid var(--line); justify-content:space-between }
+#board-guide:not(:has(.zone)):not(:has(#preview-layout:not([hidden]))) { display:none }
+#lab-zones .zone { display:flex; align-items:center; gap:6px; font-size:11.5px; padding:5px 8px }
+.zone b { display:inline-block; width:18px; color:#071710; border-radius:50%; font:700 11px/18px ui-monospace,monospace }
+#edit-summary { color:var(--accent); font-size:12px; gap:10px }
+#edit-summary strong { font-weight:600; font-variant-numeric:tabular-nums }
+#preview-layout { font-size:11.5px; padding:5px 9px; color:white; background:var(--accent) }
+#lab-zones:empty { display:none }
+@media(max-width:660px) {
+  #board-guide { padding:6px 7px }
+  #lab-zones { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; width:100% }
+  #lab-zones .zone { flex:none; font-size:11px; padding:4px }
+  #edit-summary { font-size:11px; gap:6px; justify-content:space-between; width:100% }
+  #preview-layout { font-size:11px; padding:4px 7px }
+}
 </style>
 </head>
 <body>
@@ -90,6 +115,13 @@ main { flex:1; min-height:0; padding:14px; display:grid; gap:14px;
     <a class="btn" id="v3d-link" href="../blender_3d/reconstruction/viewer/index.html">3Dビューア ↗</a>
   </div>
 </header>
+<div id="board-guide">
+  <div id="lab-zones" role="group" aria-label="注目するスペース"></div>
+  <div id="edit-summary">
+    <strong id="delta"></strong>
+    <button class="btn" type="button" id="preview-layout" hidden>変更案を3Dで見る →</button>
+  </div>
+</div>
 <main>
   <div class="board-wrap">
     <svg id="pitch" viewBox="-1.5 -1.5 108 71" aria-label="Tactical Lab ピッチ"></svg>
@@ -117,7 +149,13 @@ main { flex:1; min-height:0; padding:14px; display:grid; gap:14px;
 const SCENES = @@SCENES_JSON@@;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const svg = document.getElementById("pitch");
-document.getElementById("v3d-link").hidden = parent !== window && window.name === "vertex-review";
+const embedded = parent !== window && window.name === "vertex-review";
+document.getElementById("v3d-link").hidden = embedded;
+const keys=document.getElementById('lab-zones'), preview=document.getElementById('preview-layout');
+let activeZone = null, initialPercent = null;
+function send(type, fields={}) {
+  if (embedded) parent.postMessage({type, id:SCENES[active].id, ...fields}, location.protocol==='file:'?'*':location.origin);
+}
 let showVoronoi = true, showXt = false, drag = null;
 const hashId = location.hash.slice(1);
 let active = Math.max(0, SCENES.findIndex(s => s.id === hashId));
@@ -132,7 +170,7 @@ function el(tag, attrs={}){
 
 // Clip a rectangle by the perpendicular bisectors of the other players.
 // Unlike a grid approximation, the boundary stays smooth as a marker moves.
-function territory(players) {
+function territory(players, render=true) {
   const sites=new Map();
   for(const p of players){
     const key=p.x+','+p.y;
@@ -164,7 +202,7 @@ function territory(players) {
     },0))/2;
     ownArea+=area*a.own/(a.own+a.opp);
     const color=a.own && a.opp ? '#eff6ff' : a.own ? '#2ab1ff' : '#ff7c78';
-    svg.append(el("polygon",{points:cell.map(p=>p.join(',')).join(' '), fill:color, "fill-opacity":.19,
+    if(render) svg.append(el("polygon",{points:cell.map(p=>p.join(',')).join(' '), fill:color, "fill-opacity":.19,
       stroke:color,"stroke-width":.18,"stroke-opacity":.62}));
   }
   return 100*ownArea/(105*68);
@@ -176,6 +214,13 @@ function drawBoard(){
   for(let i=0;i<14;i++)svg.append(el("rect",{x:i*7.5,y:0,width:7.51,height:68,fill:i%2?'#286145':'#306c4e'}));
   const players=tokens.filter(t=>t.team!=='ball');
   const percent=showVoronoi && players.length ? Math.round(territory(players)) : null;
+  const edits = changed();
+  const delta = percent - initialPercent;
+  const change = (delta > 0 ? '+' : '') + delta + 'pt';
+  document.getElementById('delta').textContent = percent == null ? (edits ? '破線は初期位置との差' : '') :
+    '自チームの面積比　' + (edits ? initialPercent + '% → ' + percent + '%（' + change + '）' : percent + '%');
+  document.getElementById('edit-summary').hidden = !edits && percent==null;
+  preview.hidden = !embedded || !edits;
   document.getElementById('kpi-own').textContent=percent==null?'—':percent+'%';
   document.getElementById('kpi-opp').textContent=percent==null?'—':100-percent+'%';
   document.querySelector('.area').hidden=percent==null;
@@ -207,16 +252,33 @@ function drawBoard(){
     el("rect", { x: 99.5, y: 24.84, width: 5.5, height: 18.32, ...mk })
   );
   // Zones & arrows
-  for (const z of (s?.zones || [])){
+  const focus = s.zones[activeZone-1];
+  for (const z of s.zones){
+    if (focus && z !== focus) continue;
     svg.append(el("ellipse", { cx: z.x, cy: z.y, rx: z.rx, ry: z.ry, fill: z.color || "#38bdf8", "fill-opacity": "0.34", stroke: z.color || "#38bdf8", "stroke-width": 0.35 }));
   }
   const defs = el("defs");
   const marker = el("marker", { id: "arr", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: "auto-start-reverse" });
   marker.append(el("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "#facc15" }));
   defs.append(marker); svg.append(defs);
-  for (const ar of (s?.arrows || [])){
+  for (const ar of s.arrows){
+    if (focus && ar.key !== focus.key) continue;
     svg.append(el("line", { x1: ar.x1, y1: ar.y1, x2: ar.x2, y2: ar.y2, stroke: ar.color || "#facc15", "stroke-width": 0.55, "marker-end": "url(#arr)" }));
   }
+  for (const [i,z] of s.zones.entries()) {
+    if (focus && z !== focus) continue;
+    const [x,y] = z.pin;
+    const text = el("text",{x,y:y+.7,"text-anchor":"middle","font-size":2.2,"font-weight":700,fill:"#071710"});
+    text.textContent = i+1;
+    svg.append(el("line",{x1:z.x,y1:z.y,x2:x,y2:y,stroke:z.color,"stroke-width":.24,"stroke-dasharray":".6 .55"}),
+      el("circle",{cx:x,cy:y,r:1.85,fill:z.color,stroke:"#081c16","stroke-width":.3,"data-space":i+1}),text);
+  }
+  if (edits) tokens.forEach((p,i)=>{
+    const start=s.tokens[i];
+    if (p.x===start.x && p.y===start.y) return;
+    svg.append(el("circle",{cx:start.x,cy:start.y,r:1.95,fill:"none",stroke:"#f9facf","stroke-width":.27}),
+      el("line",{x1:start.x,y1:start.y,x2:p.x,y2:p.y,stroke:"#f9facf","stroke-width":.42,"stroke-dasharray":"1 .7"}));
+  });
   // Draggable tokens
   tokens.forEach((tk, idx) => {
     const g = el("g", { cursor: "grab", "data-idx": String(idx), tabindex: "0",
@@ -235,6 +297,7 @@ function drawBoard(){
       if (!delta) return;
       e.preventDefault();
       moveToken(idx, tk.x + delta[0], tk.y + delta[1]);
+      shareLayout();
       svg.querySelector('[data-idx="' + idx + '"]').focus({preventScroll: true});
     });
     g.addEventListener("pointerdown", e => {
@@ -246,10 +309,37 @@ function drawBoard(){
   });
 }
 
+function changed() {
+  return tokens.some((p,i)=>p.x!==SCENES[active].tokens[i].x || p.y!==SCENES[active].tokens[i].y);
+}
+function shareLayout() {
+  send('vertex-layout',{layout:changed() ? tokens.map(p=>[p.x,p.y]) : null});
+}
+preview.onclick=()=>{ shareLayout(); send('vertex-preview'); };
+
+function selectZone(number, notify=false) {
+  activeZone=Number.isInteger(number) && SCENES[active].zones[number-1] ? number : null;
+  [...keys.children].forEach((b,i)=>b.setAttribute('aria-pressed', String(i+1===activeZone)));
+  if (notify) send('vertex-zone',{zone:activeZone});
+  drawBoard();
+}
 function selectScene(idx, requested=false){
   active = Math.max(0, Math.min(SCENES.length - 1, idx));
   const s = SCENES[active]; if (!s) return;
   drag = null;
+  activeZone = null;
+  initialPercent = Math.round(territory(s.tokens.filter(t=>t.team!=='ball'),false));
+  keys.replaceChildren();
+  s.zones.forEach((z,i)=>{
+    const b=document.createElement('button'), pin=document.createElement('b');
+    b.className='btn zone';
+    b.setAttribute('aria-pressed','false');
+    pin.style.background=z.color;
+    pin.textContent=i+1;
+    b.append(pin,z.label);
+    b.onclick=()=>selectZone(activeZone===i+1 ? null : i+1,true);
+    keys.append(b);
+  });
   if (!layouts.has(s.id)) layouts.set(s.id, (s.tokens || []).map(token => ({...token})));
   tokens = layouts.get(s.id);
   document.getElementById("sc-title").textContent = s.title;
@@ -281,13 +371,17 @@ function moveToken(idx, x, y) {
   drawBoard();
 }
 for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
-  svg.addEventListener(event, e => { if (e.pointerId === drag?.pointer) drag = null; });
+  svg.addEventListener(event, e => {
+    if (e.pointerId === drag?.pointer) { drag = null; shareLayout(); }
+  });
 }
 document.getElementById("tog-voronoi").onclick = e => { showVoronoi = !showVoronoi; e.currentTarget.setAttribute("aria-pressed", String(showVoronoi)); drawBoard(); };
 document.getElementById("tog-xt").onclick = e => { showXt = !showXt; e.currentTarget.setAttribute("aria-pressed", String(showXt)); drawBoard(); };
 document.getElementById("reset-pos").onclick = () => {
-  layouts.delete(SCENES[active].id);
-  selectScene(active);
+  tokens = SCENES[active].tokens.map(t=>({...t}));
+  layouts.set(SCENES[active].id,tokens);
+  drawBoard();
+  shareLayout();
 };
 document.getElementById("export-json").onclick = () => {
   const s = SCENES[active];
@@ -303,7 +397,8 @@ SCENES.forEach((s, i) => {
   const sm = document.createElement("small"); sm.textContent = s.time;
   const photo=document.createElement('img');
   photo.loading='lazy';photo.alt='';
-  photo.src='../thumbs/'+encodeURIComponent(s.clipId)+'.jpg';
+  photo.src=s.still ? '../blender_3d/reconstruction/'+encodeURIComponent(s.clipId)+'/comparison.jpg' :
+    '../thumbs/'+encodeURIComponent(s.clipId)+'.jpg';
   photo.onerror=()=>{photo.hidden=true;};
   b.append(photo,l,sm); b.onclick = () => switchTo(i);
   list.append(b);
@@ -317,6 +412,7 @@ function switchTo(i, requested=false) {
 window.addEventListener("message", event => {
   if (parent===window || window.name!=="vertex-review" || event.source!==parent) return;
   if (event.origin!==location.origin && !(location.protocol==='file:' && event.origin==='null')) return;
+  if (event.data?.type==='vertex-board' && event.data.id===SCENES[active].id) selectZone(event.data.zone);
   if (event.data?.type!=="vertex-select") return;
   const i=SCENES.findIndex(s=>s.id===event.data.id);
   if (i>=0) switchTo(i,true);
@@ -329,7 +425,7 @@ window.addEventListener("hashchange", () => {
 selectScene(active,true);
 if (parent !== window && window.name === 'vertex-review') {
   document.addEventListener('keydown', event => {
-    if (event.key==='Escape' && !event.isComposing && !document.fullscreenElement) {
+    if (event.key==='Escape' && !event.isComposing && event.keyCode !== 229 && !event.defaultPrevented && !document.fullscreenElement) {
       parent.postMessage({type:'vertex-collapse'},location.protocol==='file:' ? '*' : location.origin);
     }
   });

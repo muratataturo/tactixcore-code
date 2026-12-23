@@ -10,16 +10,17 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import re
 import shutil
 from pathlib import Path
 from typing import Any
 
-from review_evidence import clip_clock, context_of, event_title, indexed_annotations, number, prepare_review, rows, shot_status
+from review_evidence import clip_clock, context_of, event_title, indexed_annotations, kick_time, number, prepare_review, rows, shot_status
 
 
 def _safe_json_for_script(obj: Any) -> str:
-    return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
+    return json.dumps(obj, ensure_ascii=False).replace("<", "\\u003c")
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -61,6 +62,22 @@ def _separate_markers(tokens: list[dict[str, Any]]) -> None:
         placed.append((token["x"], token["y"]))
 
 
+def _place_keys(zones: list[dict], tokens: list[dict]) -> None:
+    """Keep space labels away from starting positions on the 105 by 68 diagram."""
+    used = [(t["x"], t["y"]) for t in tokens]
+    for zone in zones:
+        candidates = []
+        for x, y in ((0, -1), (0, 1), (-1, 0), (1, 0), (.7, -.72), (-.7, -.72), (.7, .72), (-.7, .72)):
+            px = _clamp(zone["x"] + x * (zone["rx"] + 3.25), 2.5, 102.5)
+            py = _clamp(zone["y"] + y * (zone["ry"] + 3.25), 2.5, 65.5)
+            separation = min((math.hypot(px - a, py - b) for a, b in used), default=6)
+            outside = all(math.hypot((px - z["x"]) / (z["rx"] + 2), (py - z["y"]) / (z["ry"] + 2)) >= 1 for z in zones)
+            candidates.append(((outside, min(separation, 6)), px, py))
+        _, px, py = max(candidates, key=lambda c: c[0])
+        zone["pin"] = [round(px, 2), round(py, 2)]
+        used.append((px, py))
+
+
 def scene_from_clip(
     clip: dict[str, Any],
     audit: dict[str, Any],
@@ -84,7 +101,7 @@ def scene_from_clip(
     cards = (anno or {}).get("spaceCards") or []
     card_by_idx = {str(c.get("spaceIdx", i)): c for i, c in enumerate(rows(cards))}
 
-    for si, sh in enumerate(shapes):
+    for sh in shapes:
         if not isinstance(sh, dict):
             continue
         color = str(sh.get("color") or "#38bdf8")
@@ -97,18 +114,20 @@ def scene_from_clip(
             px, py = _norm_to_pitch(sh.get("cx", 0.5), sh.get("cy", 0.62))
             rx = round(_clamp(sh.get("rx", 0.085), 0.04, 0.16) * 80.0, 2)
             ry = round(_clamp(sh.get("ry", 0.038), 0.02, 0.08) * 140.0, 2)
-            card = card_by_idx.get(str(sh.get("cardIdx", si)), {})
+            key = str(sh.get("cardIdx", f"zone-{len(zones)}"))
+            card = card_by_idx.get(key, {})
             lbl = str(sh.get("label") or f"空間 {len(zones) + 1}")[:18]
             zones.append({
                 "x": px, "y": py, "rx": rx, "ry": ry,
-                "color": color, "label": lbl,
+                "color": color, "label": lbl, "key": key,
                 "kind": str(card.get("kind") or ""),
                 "note": str(card.get("space") or card.get("play") or "")[:140],
             })
         elif sh.get("type") == "arrow":
             x1, y1 = _norm_to_pitch(sh.get("x1", 0.35), sh.get("y1", 0.62))
             x2, y2 = _norm_to_pitch(sh.get("x2", 0.58), sh.get("y2", 0.55))
-            arrows.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2, "color": color})
+            arrows.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2, "color": color,
+                           "key": str(sh["cardIdx"]) if "cardIdx" in sh else None})
 
     # Derive editable tactical tokens anchored around annotated spaces/arrows (or neutral formation).
     if arrows:
@@ -136,6 +155,7 @@ def scene_from_clip(
             {"id": "BALL", "team": "ball", "x": base_x - 6, "y": 34.0, "role": "Ball"},
         ])
     _separate_markers(tokens)
+    _place_keys(zones, tokens)
     annotated = bool(zones or arrows)
     context = context_of(audit)
     phase = {"shootout": "PK戦", "non_play": "プレー外", "unclear": "未確認"}.get(context, "シュート" if is_shot else "戦術局面")
@@ -156,7 +176,7 @@ def scene_from_clip(
         "isDef": is_def,
         "cameraReview": False,
         "timeSec": (anno or {}).get("timeSec") if annotated else None,
-        "ink": [{key: sh[key] for key in ("type", "color", "cx", "cy", "rx", "ry", "x1", "y1", "x2", "y2")
+        "ink": [{key: sh[key] for key in ("type", "color", "cardIdx", "cx", "cy", "rx", "ry", "x1", "y1", "x2", "y2")
                  if key in sh and (key == "type" or key == "color" and isinstance(sh[key], str) or number(sh[key]))}
                 for sh in shapes] if annotated else [],
         "thumb": f"../../../thumbs/{cid}.jpg",
@@ -168,36 +188,57 @@ def scene_from_clip(
     }
 
 
-def _write_comparison_image(src_thumb: Path, dst_jpg: Path, anno: dict[str, Any] | None, clip_path: Path) -> None:
+def _read_frame(cv2, clip_path: Path, time_sec: float):
+    """Do not pass an arbitrary poster off as the decision or the kick."""
+    if not clip_path.is_file():
+        return None
+    cap = cv2.VideoCapture(str(clip_path))
+    try:
+        positioned = cap.set(cv2.CAP_PROP_POS_MSEC, time_sec * 1000)
+        ok, img = cap.read()
+        decoded = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+    finally:
+        cap.release()
+    if not positioned or not ok or img is None or not number(decoded) or abs(decoded - time_sec) > .08:
+        return None
+    w = min(1280, img.shape[1])
+    return cv2.resize(img, (w, round(w * img.shape[0] / img.shape[1])), interpolation=cv2.INTER_AREA)
+
+
+def _write_kick_image(clip_path: Path, dst_jpg: Path, time_sec: float) -> bool:
+    try:
+        import cv2
+        frame = _read_frame(cv2, clip_path, time_sec)
+        return frame is not None and cv2.imwrite(str(dst_jpg), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 91])
+    except Exception:
+        return False  # Optional, like the annotated photo.
+
+
+def _write_comparison_image(src_thumb: Path, dst_jpg: Path, anno: dict[str, Any] | None, clip_path: Path) -> bool:
+    """Return True only for a decoded frame at the verified annotation time."""
     dst_jpg.parent.mkdir(parents=True, exist_ok=True)
     if not src_thumb.is_file():
-        return
+        return False
     shapes = (anno or {}).get("shapes") or []
     time_sec = (anno or {}).get("timeSec")
     if not shapes or not number(time_sec) or not clip_path.is_file():
         shutil.copy2(src_thumb, dst_jpg)
-        return
+        return False
     try:
         import cv2
-        # Overlay only the annotated frame. A mid-clip poster may depict a different play.
-        cap = cv2.VideoCapture(str(clip_path))
-        try:
-            cap.set(cv2.CAP_PROP_POS_MSEC, time_sec * 1000)
-            ok, img = cap.read()
-        finally:
-            cap.release()
-        if not ok or img is None:
+        img = _read_frame(cv2, clip_path, time_sec)
+        if img is None:
             shutil.copy2(src_thumb, dst_jpg)
-            return
-        w = min(800, img.shape[1])
-        img = cv2.resize(img, (w, round(w * img.shape[0] / img.shape[1])), interpolation=cv2.INTER_AREA)
+            return False
         overlay = img.copy()
         h, w = img.shape[:2]
         def _bgr(hx: str) -> tuple[int, int, int]:
             c = (hx or "#38bdf8").lstrip("#")
-            if len(c) != 6:
+            if not re.fullmatch(r"[a-fA-F0-9]{6}", c):
                 return (248, 189, 56)
             return (int(c[4:6], 16), int(c[2:4], 16), int(c[0:2], 16))
+        pins = []
+        stroke = max(2, round(w / 324))
         for sh in shapes:
             if not isinstance(sh, dict):
                 continue
@@ -206,22 +247,54 @@ def _write_comparison_image(src_thumb: Path, dst_jpg: Path, anno: dict[str, Any]
                 cx, cy = round(sh["cx"] * w), round(sh["cy"] * h)
                 rx, ry = max(1, round(sh["rx"] * w)), max(1, round(sh["ry"] * h))
                 cv2.ellipse(overlay, (cx, cy), (rx, ry), 0, 0, 360, col, -1)
-                cv2.ellipse(img, (cx, cy), (rx, ry), 0, 0, 360, col, 2, cv2.LINE_AA)
+                pins.append((cx, cy, rx, ry, col))
+                cv2.ellipse(img, (cx, cy), (rx, ry), 0, 0, 360, col, stroke, cv2.LINE_AA)
             elif sh.get("type") == "arrow":
                 p1 = (round(sh["x1"] * w), round(sh["y1"] * h))
                 p2 = (round(sh["x2"] * w), round(sh["y2"] * h))
-                cv2.arrowedLine(img, p1, p2, col, 2, cv2.LINE_AA, tipLength=0.18)
+                tip = min(.32, .019 * w / max(1, math.dist(p1, p2)))
+                cv2.arrowedLine(img, p1, p2, col, stroke, cv2.LINE_AA, tipLength=tip)
         out = cv2.addWeighted(overlay, 0.24, img, 0.76, 0)
-        cv2.imwrite(str(dst_jpg), out, [int(cv2.IMWRITE_JPEG_QUALITY), 86])
+        radius = max(8, round(w / 64))
+        placed = []
+        for i, (cx, cy, rx, ry, col) in enumerate(pins, 1):
+            dx, dy = rx + radius + 8, ry + radius + 8
+            choices = [(cx, cy-dy), (cx, cy+dy), (cx-dx, cy), (cx+dx, cy),
+                       (cx-round(.7*dx), cy-dy), (cx+round(.7*dx), cy-dy)]
+            def clear(p):
+                x, y = p
+                return (radius+2 < x < w-radius-2 and radius+2 < y < h-radius-2
+                        and all(math.dist(p, q) > 2*radius+3 for q in placed)
+                        and all(math.hypot((x-u)/(a+radius), (y-v)/(b+radius)) >= 1 for u, v, a, b, _ in pins))
+            pos = next((p for p in choices if clear(p)), None)
+            if not pos:
+                pos = (int(_clamp(cx, radius+2, w-radius-2)), int(_clamp(cy-dy, radius+2, h-radius-2)))
+            placed.append(pos)
+            x, y = pos
+            angle = math.atan2((y-cy)/dy, (x-cx)/dx)
+            edge = (round(cx+rx*math.cos(angle)), round(cy+ry*math.sin(angle)))
+            dark = (16, 29, 8)
+            cv2.line(out, edge, pos, col, stroke, cv2.LINE_AA)
+            cv2.circle(out, pos, radius, col, -1, cv2.LINE_AA)
+            cv2.circle(out, pos, radius, dark, stroke-1, cv2.LINE_AA)
+            scale = radius * .05
+            (tw, th), _ = cv2.getTextSize(str(i), cv2.FONT_HERSHEY_SIMPLEX, scale, stroke-1)
+            cv2.putText(out, str(i), (x-tw//2, y+th//2), cv2.FONT_HERSHEY_SIMPLEX, scale, dark, stroke-1, cv2.LINE_AA)
+        if cv2.imwrite(str(dst_jpg), out, [int(cv2.IMWRITE_JPEG_QUALITY), 91]):
+            return True
     except Exception:
-        shutil.copy2(src_thumb, dst_jpg)
+        pass
+    shutil.copy2(src_thumb, dst_jpg)
+    return False
 
 
 def _viewer_template(name: str, title: str, scenes: list[dict[str, Any]]) -> str:
     source = (Path(__file__).resolve().parents[1] / "templates" / name).read_text(encoding="utf-8")
     values = {"TITLE": html.escape(title, quote=True), "COUNT": str(len(scenes)), "SCENES_JSON": _safe_json_for_script(scenes)}
+    if name == "spatial_viewer.html":
+        values["FRAME_INK"] = (Path(__file__).resolve().parents[1] / "templates/frame_ink.js").read_text(encoding="utf-8")
     # Insert data in a single pass so a team name can never expand into a second binding.
-    return re.sub(r"@@(TITLE|COUNT|SCENES_JSON)@@", lambda match: values[match[1]], source)
+    return re.sub(r"@@(TITLE|COUNT|SCENES_JSON|FRAME_INK)@@", lambda match: values[match[1]], source)
 
 
 def generate_tactical_3d(
@@ -252,12 +325,18 @@ def generate_tactical_3d(
     lab_dir.mkdir(parents=True, exist_ok=True)
 
     # Write annotated comparison thumbnails so ./blender_3d/reconstruction/<id>/comparison.jpg never 404s.
+    clip_by_id = {c["id"]: c for c in clips}
     for sc in scenes:
         cid = sc["id"]
         src_thumb = run_dir / "thumbs" / f"{cid}.jpg"
         dst_cmp = run_dir / "blender_3d" / "reconstruction" / cid / "comparison.jpg"
         anno = anno_by_id.get(cid) if sc["source"] == "vertex_estimated" else None
-        _write_comparison_image(src_thumb, dst_cmp, anno, run_dir / "clips" / f"{cid}.mp4")
+        video = run_dir / "clips" / f"{cid}.mp4"
+        sc["still"] = _write_comparison_image(src_thumb, dst_cmp, anno, video)
+        # A kick may occur several seconds before or after the annotated decision.
+        second = kick_time(clip_by_id[cid], audit_by_id[cid])
+        if second is not None and _write_kick_image(video, dst_cmp.with_name("kick.jpg"), second):
+            sc["kickTime"] = second
         if dst_cmp.is_file():
             sc["thumb"] = f"../{cid}/comparison.jpg"
 
@@ -280,6 +359,7 @@ def generate_tactical_3d(
         "generated": True,
         "source": "vertex_estimated",
         "count": len(scenes),
+        "kick_frames": [s["clipId"] for s in scenes if "kickTime" in s],
         "viewer_html": str(viewer_index.relative_to(run_dir)),
         "lab_html": str(lab_index.relative_to(run_dir)),
         "scenes_json": str(scenes_json_path.relative_to(run_dir)),

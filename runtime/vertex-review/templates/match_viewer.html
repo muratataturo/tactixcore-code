@@ -1,0 +1,70 @@
+<dialog id="vv" aria-labelledby="vv-title">
+  <div class="vv-head">
+    <h2 id="vv-title"><span id="vv-ts"></span> <span id="vv-name"></span></h2>
+    <div class="vv-quick">
+      <button id="vv-back" title="3秒戻す">−3秒</button>
+      <button id="vv-forward" title="3秒進める">＋3秒</button>
+      <select id="vv-rate" aria-label="映像の再生速度"><option value="1">1.0x</option><option value=".75">0.75x</option><option value=".5">0.5x</option></select>
+      <button id="vv-edit" aria-label="この瞬間を編集" title="この瞬間を動画編集スタジオで開く">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg><span>編集</span>
+      </button>
+    </div>
+    <button id="vv-close" type="button" autofocus>← 戻る</button>
+  </div>
+  <div class="vv-main">
+    <div class="video-stage">
+      <video id="vv-video" controls playsinline preload="metadata" aria-label="選択した試合映像"></video>
+      <canvas id="overlay" aria-hidden="true" hidden></canvas>
+    </div>
+    <div class="vv-controls">
+      <div class="vv-transport">
+        <button id="vv-play" aria-label="再生">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l14-8z"/><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
+        </button>
+        <span id="vv-time"></span>
+        <div class="vv-track">
+          <input type="range" id="vv-scrub" min="0" max="1" step="0.01" value="0" aria-label="クリップ内の再生位置">
+          <i id="vv-tick" hidden></i><i id="vv-shot" hidden></i>
+        </div>
+        <button id="vv-sound" aria-label="消音">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 6 9H3v6h3l5 5z"/><path d="M15 9a5 5 0 0 1 0 6M18 5a10 10 0 0 1 0 14"/><path d="m16 10 5 5m0-5-5 5"/></svg>
+        </button>
+        <button id="vv-wide" aria-label="映像を拡大" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg>
+        </button>
+      </div>
+      <div class="vv-marks">
+        <button id="vv-lead" aria-pressed="false">直前から見て止める</button>
+        <button id="vv-note" aria-pressed="false">注釈</button>
+        <button id="vv-moment">シュート直前</button>
+        <button id="vv-3d">3D<span>で見る</span></button><button id="vv-lab">Lab<span>で試す</span></button>
+      </div>
+    </div>
+    <p role="status" id="media-error" hidden>映像を開けません。ADEの「成果物・GCS」から映像付きZIPを保存し、展開したフォルダの index.html を開いてください。</p>
+  </div>
+  <div class="vv-side">
+    <div class="vv-meta"><span id="vv-series"></span><span id="vv-counter"></span></div>
+    <div class="vv-scroll">
+      <section id="vv-watch">
+        <h3 id="vv-heading">注目ポイント</h3>
+        <p id="vv-focus"></p>
+        <p id="annotation"></p>
+        <div id="vv-spaces"></div><p id="vv-space-detail" hidden></p>
+      </section>
+      <div id="vv-reading">
+        <div id="vv-topics" role="group" aria-label="解説を選択">
+          <button data-topic="observation">観察</button>
+          <button data-topic="interpretation">解釈</button>
+          <button data-topic="practice">練習案</button>
+        </div>
+        <p id="observation"></p>
+        <p id="interpretation"></p>
+        <div id="practice"></div>
+      </div>
+      <div id="related-actions"></div>
+    </div>
+    <div class="vv-nav">
+      <button id="vv-prev">← 前の映像</button><button id="vv-next">次の映像 →</button>
+    </div>
+  </div>
+</dialog>

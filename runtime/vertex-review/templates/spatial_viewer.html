@@ -53,11 +53,23 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
 #sc-meta,#media-error { font-size:11.8px; color:var(--muted); margin-top:5px }
 #media-error { padding-inline:12px; color:#fec685 }
 #sc-zones { width:100%; display:flex; flex-direction:column; gap:7px }
-.space { background:#172732; padding:7px 10px; border:1px solid #2b3e4b; border-radius:6px }
+.space { background:#172732; padding:5px 8px; border:1px solid #2b3e4b; border-radius:6px; text-align:left }
 #sc-meta { padding-top:8px; border-top:1px solid var(--line) }
 #sc-zones:empty { display:none }
 .space { display:flex; gap:8px; align-items:baseline; font-size:12px; color:#d4e3ec }
-.space b { width:9px; height:9px; flex:none }
+.space b { width:18px; height:18px; flex:none; color:#071710; font:700 11px/18px ui-monospace,monospace; text-align:center }
+.space span { font-weight:500 }
+#sc-zones { flex-flow:row wrap; gap:6px }
+#sc-zone-note { margin-top:-7px; font-size:12px; color:#b5dfcc }
+.space[aria-pressed=true] { border-color:var(--tone) }
+#layout-swap { position:absolute; left:10px; top:44px; display:flex; gap:3px; padding:3px; border-radius:8px; background:#0c1722e8 }
+#layout-swap button { padding:4px 8px; font-size:11px }
+#layout-swap button[aria-pressed=true] { background:#e1ed83; border-color:transparent; color:#091a14 }
+@media(max-width:680px) {
+  #layout-swap { left:auto; top:4px; right:5px }
+  #layout-swap button { padding:3px 5px; font-size:10.5px }
+  .court:has(#layout-swap:not([hidden])) .hint { display:none }
+}
 .timeline { padding:9px 12px; gap:10px; border-top:1px solid var(--line) }
 .scene-nav { flex:1; overflow-x:auto; scrollbar-width:thin; padding:3px }
 .scene-item { flex-shrink:0; white-space:nowrap; font-size:11.5px; font-weight:500 }
@@ -71,7 +83,9 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
   header { padding:8px; gap:7px }
   h1 { font-size:12.5px }
   .badge { font-size:10px }
-  .controls { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding:2px }
+  .controls { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding:2px; width:100% }
+  body.compact .heading { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  body.compact .caption { display:none }
   .controls button,.controls select { flex:none; padding:7px 8px }
   main { display:flex; flex-direction:column }
   .source { display:contents }
@@ -81,8 +95,12 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
   .caption { padding:5px 9px }
   .video-tools { padding:5px 8px }
   .video-tools button { padding:4px 7px }
-  video { height:min(52vw,24dvh); object-fit:contain }
-  .court { min-height:clamp(205px,32dvh,325px) }
+  video { height:min(53vw,24dvh); object-fit:contain }
+  .video-box { order:0 }
+  .video-tools { order:2 }
+  .source .info { order:3 }
+  .caption { order:0 }
+  .court { min-height:clamp(185px,55vw,295px) }
   main { flex:none }
   .hint,.key { font-size:10px; left:7px; width:fit-content }
   .timeline { flex-wrap:wrap }
@@ -120,13 +138,17 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
       <label>速度 <select id="speed"><option value="1">1.0倍</option><option value=".75">0.75倍</option><option value=".5">0.5倍</option></select></label>
     </div>
     <div class="info">
+      <div id="sc-zones" role="group" aria-label="注目するスペース"></div>
+      <p id="sc-zone-note" hidden></p>
       <div class="comment"><h2>この場面の観察</h2><p id="sc-desc"></p><p id="sc-meta"></p></div>
-      <div id="sc-zones"></div>
     </div>
   </div>
   <div class="court">
     <canvas id="c" tabindex="0" aria-label="3Dピッチ。矢印キーで回転、プラスとマイナスで拡大縮小"></canvas>
     <div class="hint">練習用の仮配置　ドラッグで回転</div>
+    <div id="layout-swap" role="group" aria-label="3Dで配置を比較" hidden>
+      <button id="view-before">初期配置</button><button id="view-after">Labの変更案</button>
+    </div>
     <div class="key"><i class="own"></i>自チーム<i class="opp"></i>相手</div>
   </div>
 </main>
@@ -137,35 +159,46 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
 <script>
 'use strict';
 const SCENES = @@SCENES_JSON@@;
+@@FRAME_INK@@
 const byId = id => document.getElementById(id);
 const embedded = parent !== window && window.name === 'vertex-review';
 const canvas = byId('c'), ctx = canvas.getContext('2d');
 const video = byId('video'), overlay = byId('annotation-ink');
 const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
+let original, revision, activeZone = null;
 let scene, width, height, yaw, pitch, target, distance, f, preset = 'focus', zoom = 1;
 const TAU = 2 * Math.PI;
 
-const views = { focus:[-.31,.30], iso:[-.25,.79], top:[0,Math.PI/2], goal:[-Math.PI/2,.23], side:[0,.16], shoulder:[0,.19] };
+const views = { focus:[-.39,.43], iso:[-.25,.79], top:[0,Math.PI/2], goal:[-Math.PI/2,.23], side:[0,.16], shoulder:[0,.19] };
 const subject=byId('subject');
 function anchor() {
   return scene.tokens.find(t=>t.id===subject.value) || scene.tokens[0];
 }
 function bounds() {
   if (preset === 'iso' || preset === 'top') return [[-2,107],[-1,69]];
-  const points = scene.tokens.map(p => [p.x,p.y]);
-  for (const z of scene.zones) points.push([z.x-z.rx,z.y-z.ry],[z.x+z.rx,z.y+z.ry]);
-  for (const a of scene.arrows) points.push([a.x1,a.y1],[a.x2,a.y2]);
+  const focus = preset === 'focus' && scene.zones[activeZone-1];
+  // Fit both ends of each edit even when a distant zone is selected.
+  // Switching between layouts must not move the camera.
+  const points = [];
+  original.tokens.forEach((before,i) => {
+    const after = revision?.[i];
+    if (focus && (!after || (before.x === after.x && before.y === after.y))) return;
+    points.push([before.x,before.y]);
+    if (after) points.push([after.x,after.y]);
+  });
+  for (const z of focus ? [focus] : scene.zones) points.push([z.x-z.rx,z.y-z.ry],[z.x+z.rx,z.y+z.ry]);
+  for (const a of scene.arrows) if (!focus || a.key === focus.key) points.push([a.x1,a.y1],[a.x2,a.y2]);
   return [0,1].map(i => {
     const values = points.map(p => p[i]);
     const lo = Math.min(...values), hi = Math.max(...values);
-    const mid = .5*(lo+hi), half = Math.max(i ? 12 : 15,.5*(hi-lo)+2.5);
+    const mid = .5*(lo+hi), half = Math.max(focus ? 8 : i ? 12 : 15,.5*(hi-lo)+(focus ? 3.8 : 2.5));
     return [mid-half,mid+half];
   });
 }
 function frameCourt() {
   const [xs,ys] = bounds();
   target = [(xs[0]+xs[1])/2,(ys[0]+ys[1])/2];
-  f = Math.max(width,height)*(preset==='side' ? .56 : preset==='focus' ? .97 : 1.04);
+  f = Math.max(width,height)*(preset==='side' ? .56 : preset==='focus' ? 1.06 : 1.04);
   if (preset==='shoulder') {
     const person=anchor();
     // A tactical observer stands behind one model, not a recovered camera.
@@ -389,13 +422,16 @@ function turf() {
   }
 }
 function directions() {
+  const focus = scene.zones[activeZone-1];
   for (const z of scene.zones) {
+    if (focus && z !== focus) continue;
     path(polygon(z.x,z.y,z.rx,z.ry,.07),z.color,2,z.color+'60',true);
     ctx.setLineDash([3,4]);
     path(polygon(z.x,z.y,z.rx*.94,z.ry*.94,.08),'#ffffffa0',.9);
     ctx.setLineDash([]);
   }
   for(const a of scene.arrows) {
+    if (focus && a.key !== focus.key) continue;
     const p = project(a.x1,a.y1,.12), q=project(a.x2,a.y2,.12);
     if (p.depth<.4 || q.depth<.4 || Math.hypot(p.x-q.x,p.y-q.y)<4) continue;
     segment(p,q,'#041c2f75',4.5);
@@ -532,11 +568,14 @@ function paint() {
   ctx.clearRect(0,0,width,height);
   ctx.lineJoin='round';ctx.lineCap='round';
   stadium();turf();
-  if (byId('guides').getAttribute('aria-pressed')==='true') directions();
+  const guides=byId('guides').getAttribute('aria-pressed')==='true';
+  if (guides) directions();
+  if (revision && scene.tokens===revision) drawChanges();
   const labels=[], occupied=[];
   const tokens=scene.tokens.map(t=>({t,p:project(t.x,t.y)})).sort((a,b)=>b.p.depth-a.p.depth);
   for(const {t,p} of tokens) player(t,p,labels);
   for(const {head,label,edge} of labels) marker(head,label,edge,occupied);
+  if (guides) zonePins(occupied, tokens);
 }
 let nextFrame=0;
 function schedule() {
@@ -564,7 +603,7 @@ function cameraMode(key) {
   schedule();
 }
 for(const button of document.querySelectorAll('[data-cam]')) button.onclick=()=>cameraMode(button.dataset.cam);
-byId('reset-cam').onclick=()=>cameraMode('focus');
+byId('reset-cam').onclick=()=>{ selectZone(null,true); cameraMode('focus'); };
 byId('guides').onclick=e=>{
   const toggle=e.currentTarget;
   toggle.setAttribute('aria-pressed',String(toggle.getAttribute('aria-pressed')!=='true'));
@@ -634,29 +673,87 @@ if(document.fullscreenEnabled && document.documentElement.requestFullscreen) {
 }
 
 function showInk() {
-  overlay.hidden=true;
-  if (!scene || !Number.isFinite(scene.timeSec) || video.seeking || !video.paused || !video.videoWidth ||
-      Math.abs(video.currentTime-scene.timeSec)>.08) return;
-  const aspect=Math.min(video.clientWidth/video.videoWidth,video.clientHeight/video.videoHeight);
-  const w=overlay.width=Math.round(aspect*video.videoWidth);
-  const h=overlay.height=Math.round(aspect*video.videoHeight);
-  overlay.style.left=(video.clientWidth-w)/2+'px';overlay.style.top=(video.clientHeight-h)/2+'px';
-  const pen=overlay.getContext('2d');
-  for(const shape of scene.ink) {
-    pen.fillStyle=pen.strokeStyle=/^#[a-f0-9]{6}$/i.test(shape.color)?shape.color:'#b1a2ff';
-    pen.lineWidth=2;pen.beginPath();
-    if(shape.type==='space') {
-      pen.ellipse(shape.cx*w,shape.cy*h,shape.rx*w,shape.ry*h,0,0,TAU);
-      pen.globalAlpha=.24;pen.fill();pen.globalAlpha=1;
-    } else {
-      const x=shape.x2*w,y=shape.y2*h;
-      pen.moveTo(shape.x1*w,shape.y1*h);pen.lineTo(x,y);
-      const angle=Math.atan2(y-shape.y1*h,x-shape.x1*w);
-      for (const t of [angle-.54,angle+.54]) { pen.moveTo(x,y);pen.lineTo(x-7*Math.cos(t),y-7*Math.sin(t)); }
-    }
-    pen.stroke();
+  if (!scene) return;
+  const anno = { timeSec:scene.timeSec, shapes:scene.ink };
+  paintFrame(video, overlay, Number.isFinite(scene.timeSec) ? anno : null, spaceKey(anno)[activeZone-1]);
+}
+
+function selectZone(number, notify=false) {
+  activeZone = Number.isInteger(number) && scene.zones[number-1] ? number : null;
+  const zone=scene.zones[activeZone-1];
+  const note=byId('sc-zone-note');
+  note.textContent=zone ? [zone.kind,zone.note].filter(Boolean).join('　') : '';
+  note.hidden=!note.textContent;
+  [...byId('sc-zones').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===activeZone)));
+  if (zone) {
+    byId('guides').setAttribute('aria-pressed','true');
+    if (notify) atAnnotation();
   }
-  overlay.hidden=false;
+  if (notify) {
+    cameraMode('focus');
+    if (embedded) parent.postMessage({type:'vertex-zone',id:scene.id,zone:activeZone},location.protocol==='file:'?'*':location.origin);
+  }
+  showInk();
+  schedule();
+}
+
+function zonePins(occupied,tokens) {
+  const r=width<430 ? 8 : 10;
+  scene.zones.forEach((z,i)=>{
+    if (activeZone && activeZone!==i+1) return;
+    const p=project(z.x,z.y,.08);
+    if(p.depth<.4 || p.x<0 || p.x>width || p.y<0 || p.y>height) return;
+    // Prefer the near edge. Avoid covering a player or a jersey label.
+    for (const [a,b] of [[0,1],[-.7,.71],[.7,.71],[0,-1],[1,0],[-1,0],[-.7,-.71],[.7,-.71]]) {
+      const q=project(z.x+a*z.rx,z.y+b*z.ry,.08);
+      if(q.depth<.4) continue;
+      const angle=Math.atan2(q.y-p.y,q.x-p.x);
+      const x=q.x+(r+7)*Math.cos(angle), y=q.y+(r+7)*Math.sin(angle);
+      if(x<r+2 || x>width-r-2 || y<r+2 || y>height-r-2) continue;
+      if(occupied.some(o=>Math.abs(o.x-x)<r+15 && Math.abs(o.y-y)<r+10) ||
+         tokens.some(({p})=>Math.abs(p.x-x)<r+p.k*.5 && y<p.y+r && y>p.y-2*p.k-r)) continue;
+      segment(q,{x,y},'#082016',3.5);
+      segment(q,{x,y},z.color,2);
+      disk(x,y,r,z.color,'#081b15',1.6);
+      ctx.fillStyle='#071710'; ctx.font='bold '+Math.round(r*1.28)+'px system-ui';
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(i+1,x,y+.3);
+      occupied.push({x,y});
+      break;
+    }
+  });
+}
+
+function drawChanges() {
+  // The dashed segment compares two practice positions, never a tracked path.
+  ctx.save();
+  revision.forEach((p,i) => {
+    const from=original.tokens[i];
+    if (p.x===from.x && p.y===from.y) return;
+    ctx.setLineDash([]);
+    path(polygon(from.x,from.y,.7,.7,.05),'#f7fbd9',1.8,'#ffffff3d',true);
+    ctx.setLineDash([6,4]);
+    path([[from.x,from.y,.06],[p.x,p.y,.06]],'#f4ff9a',2);
+  });
+  ctx.restore();
+}
+function viewChange(after) {
+  scene=after && revision ? {...original,tokens:revision} : original;
+  byId('view-before').setAttribute('aria-pressed',String(!after));
+  byId('view-after').setAttribute('aria-pressed',String(after));
+  byId('sc-meta').textContent=after ? 'Labで変更した仮配置です。破線は変更前の位置との比較です。' :
+    scene.residual+'。位置や動きは元映像で確認してください。';
+  if (preset==='shoulder') cameraMode(preset);
+  else schedule();
+}
+byId('view-before').onclick=()=>viewChange(false);
+byId('view-after').onclick=()=>viewChange(true);
+function applyLayout(points) {
+  const valid=Array.isArray(points) && points.length===original.tokens.length &&
+    points.every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite) &&
+      p[0]>=0 && p[0]<=105 && p[1]>=0 && p[1]<=68);
+  revision=valid ? original.tokens.map((p,i)=>({...p,x:points[i][0],y:points[i][1]})) : null;
+  byId('layout-swap').hidden=!revision;
+  viewChange(!!revision);
 }
 const freeze=byId('freeze');
 function atAnnotation() {
@@ -678,6 +775,10 @@ window.addEventListener('message',event=>{
   if (parent===window || event.source!==parent) return;
   if (event.origin!==location.origin && !(location.protocol==='file:' && event.origin==='null')) return;
   if (event.data?.type==='vertex-pause') video.pause();
+  if (embedded && event.data?.type==='vertex-board' && event.data.id===scene.id) {
+    applyLayout(event.data.layout);
+    selectZone(event.data.zone);
+  }
   if (embedded && event.data?.type==='vertex-select') {
     const selected=SCENES.find(s=>s.id===event.data.id);
     if (selected) selectScene(selected);
@@ -686,7 +787,10 @@ window.addEventListener('message',event=>{
 new ResizeObserver(showInk).observe(video);
 const list=byId('scene-list');
 function selectScene(selected) {
-  scene=selected;
+  scene=original=selected;
+  revision=null;
+  activeZone=null;
+  byId('layout-swap').hidden=byId('sc-zone-note').hidden=true;
   const previous=subject.value || 'D1';
   subject.replaceChildren(...scene.tokens.filter(t=>t.team!=='ball').map(t=>new Option(t.id,t.id)));
   if ([...subject.options].some(o=>o.value===previous)) subject.value=previous;
@@ -701,22 +805,28 @@ function selectScene(selected) {
   video.defaultPlaybackRate=video.playbackRate=Number(byId('speed').value);
   freeze.disabled=true;
   freeze.hidden=!Number.isFinite(scene.timeSec);
-  byId('marker').textContent=freeze.hidden ? '注釈なし' : '注釈　+'+scene.timeSec.toFixed(1)+'秒';
+  byId('marker').textContent=freeze.hidden ? '注釈なし' : '注釈　+'+scene.timeSec+'秒';
   const spaces=byId('sc-zones');
   spaces.replaceChildren();
-  for (const z of scene.zones) {
-    const row=document.createElement('div'),dot=document.createElement('b'),note=document.createElement('span');
-    row.className='space'; dot.style.background=z.color;
-    note.textContent=[z.label,z.kind,z.note].filter(Boolean).join('　');
-    row.append(dot,note);spaces.append(row);
-  }
+  scene.zones.forEach((z,i) => {
+    const row=document.createElement('button'),dot=document.createElement('b'),note=document.createElement('span');
+    row.className='space'; row.style.setProperty('--tone',z.color);
+    dot.style.background=z.color; dot.textContent=i+1;
+    note.textContent=z.label;
+    row.setAttribute('aria-pressed','false');
+    row.onclick=()=>selectZone(activeZone===i+1 ? null : i+1,true);
+    row.append(dot,note); spaces.append(row);
+  });
   list.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(SCENES[i]===scene)));
   cameraMode(preset);
   if(embedded) parent.postMessage({type:'vertex-scene',id:scene.id,interactive:true,requested:true},location.protocol==='file:'?'*':location.origin);
 }
 const query=new URLSearchParams(location.search);
 const initial=query.get('clip')||query.get('scene');
-if(embedded) document.querySelector('.timeline').hidden=true;
+if(embedded) {
+  document.body.classList.add('compact');
+  document.querySelector('.timeline').hidden=true;
+}
 else {
   for (const s of SCENES) {
     const button=document.createElement('button');
@@ -727,7 +837,7 @@ selectScene(SCENES.find(s=>s.id===initial)||SCENES[0]);
 resize();
 if (parent !== window && window.name === 'vertex-review') {
   document.addEventListener('keydown', event => {
-    if (event.key==='Escape' && !event.isComposing && !document.fullscreenElement) {
+    if (event.key==='Escape' && !event.isComposing && event.keyCode !== 229 && !event.defaultPrevented && !document.fullscreenElement) {
       parent.postMessage({type:'vertex-collapse'},location.protocol==='file:' ? '*' : location.origin);
     }
   });

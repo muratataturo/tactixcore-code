@@ -16,15 +16,20 @@ export function archive(dir, mode = 'own', media = {}) {
     return { id, start_sec: i * 30, duration_sec: 10, clip_sha256: sha(bytes) };
   });
   const data = JSON.stringify({
-    clip_audits: clips.map(c => ({ clip_id: c.id, observation: '横へパス</script><b>test</b>', is_shot: false })),
-    next_match_actions: [{ priority: 1, title: '守備の距離', drill_name: '3対3', success_criteria: '4回中3回', evidence_clip_ids: ['c2'] }],
+    clip_audits: clips.map(c => media.mp4 && c.id === 'c1'
+      ? { clip_id: c.id, observation: '低いシュートをGKが防ぐ', is_shot: true, shot_confidence: 'high',
+          shot_team: 'own', shot_outcome: 'saved', is_goal: false, shot_sec_in_clip: .5 }
+      : { clip_id: c.id, observation: '横へパス</script><b>test</b>', is_shot: false }),
+    next_match_actions: [{ priority: 1, title: '守備の距離', drill_name: '3対3', success_criteria: '4回中3回',
+      coaching_cue: '隣を確認', evidence_clip_ids: media.mp4 ? ['c2', 'c1'] : ['c2'] }],
     tactical_findings: [{ title: 'テスト', clip_ids: ['c2'], category: 'strength' }],
     neutralize_weapons: [{ title: '縦パス', counter_rule: '縦を切る', clip_ids: ['c1'] }],
     training_menus: [{ title: '守備', focus: '背後', success_criteria: '5回中4回', clip_ids: ['c1'] }]
   });
   writeFileSync(join(dir, 'report_data.json'), data);
   writeFileSync(join(dir, 'initial_annotations.json'), JSON.stringify([{ clipId: 'c2', timeSec: 2.5,
-    shapes: [{ type: 'space', cx: .6, cy: .45, rx: .1, ry: .04, color: '#4ade80' }] }]));
+    shapes: [{ type: 'space', cx: .6, cy: .45, rx: .1, ry: .04, color: '#4ade80', label: '中央', cardIdx: 0 }],
+    spaceCards: [{ spaceIdx: 0, kind: '前進', space: '中央 <i>左</i>' }] }]));
   writeFileSync(join(dir, 'vertex_audit.json'), JSON.stringify({
     schema: 'vertex-review-audit/v2', mode, clips, clips_count: clips.length, report_data_sha256: sha(data),
     vertex: { model_requested: 'gemini-4-neon', thinking_level: 'low', usage: {} }
