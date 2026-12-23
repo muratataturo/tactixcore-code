@@ -1,4 +1,4 @@
-import { h, button, tool, ask, copy, duration, notify, showError } from './render.mjs';
+import { h, button, tool, ask, copy, duration, notify, showError, skipShortcut } from './render.mjs';
 import { icon } from './icons.mjs';
 import { trimCommonIndent, parseTerminalFileLinks } from './text.mjs';
 
@@ -97,7 +97,7 @@ export function terminalPanel(ctx, s, draw) {
     'aria-label': '実行するコマンド',
     oninput: e => { s.cmd = e.target.value; s.cmdHistoryIdx = -1; },
     onkeydown: e => {
-      if (e.isComposing || !cmdHistory.length) return;
+      if (skipShortcut(e) || !cmdHistory.length) return;
       if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (s.cmdHistoryIdx === -1) s.cmdDraft = input.value;

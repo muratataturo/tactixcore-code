@@ -1,4 +1,4 @@
-import { $, h, button, tool, ask, modal, select, notify, showError, storageGet, storageSet } from './render.mjs';
+import { $, h, button, tool, ask, modal, select, notify, showError, storageGet, storageSet, skipShortcut } from './render.mjs';
 import { icon } from './icons.mjs';
 import { countSecrets, redactSecrets } from './text.mjs';
 
@@ -635,9 +635,10 @@ export function composer(ctx) {
   };
   $('composer').onsubmit = e => { e.preventDefault(); (ctx.thread().running ? enqueueCurrent() : send()).catch(showError); };
   prompt.onkeydown = e => {
+    if (composing || skipShortcut(e)) return;
     const list = $('suggest');
     const mentionOpen = list?.classList.contains('mention-list');
-    if (mentionOpen && !e.isComposing && !composing && e.keyCode !== 229) {
+    if (mentionOpen) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setActiveMention(activeMention + 1); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setActiveMention(activeMention - 1); return; }
       if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
@@ -649,7 +650,7 @@ export function composer(ctx) {
     const isSend = useModEnter()
       ? (e.key === 'Enter' && (e.metaKey || e.ctrlKey))
       : (e.key === 'Enter' && !e.shiftKey);
-    if (isSend && !e.isComposing && !composing && e.keyCode !== 229) {
+    if (isSend) {
       e.preventDefault();
       (ctx.thread().running ? enqueueCurrent() : send()).catch(showError);
     }

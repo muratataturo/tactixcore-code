@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as td:
     (run_dir / 'thumbs' / 'clip_01.jpg').write_bytes(b'\\xff\\xd8\\xff\\xd9')
     (run_dir / 'thumbs' / 'clip_02.jpg').write_bytes(b'\\xff\\xd8\\xff\\xd9')
     clips = [
-        {'id': 'clip_01', 'mmss': '03:15', 'duration_sec': 16.0},
+        {'id': 'clip_01', 'mmss': '03:15', 'start_sec': 195, 'video_index': 2, 'duration_sec': 16.0},
         {'id': 'clip_02', 'mmss': '12:40', 'duration_sec': 14.0},
     ]
     report_data = {
@@ -28,14 +28,15 @@ with tempfile.TemporaryDirectory() as td:
     }
     seeded = [{
         'clipId': 'clip_01',
-        'note': '右ハーフスペース',
+        'note': '右ハーフスペース', 'timeSec': 4.25,
         'shapes': [
             {'type': 'space', 'cx': 0.65, 'cy': 0.55, 'rx': 0.08, 'ry': 0.04, 'color': '#38bdf8', 'label': '右ハーフ', 'cardIdx': 0},
             {'type': 'arrow', 'x1': 0.45, 'y1': 0.62, 'x2': 0.65, 'y2': 0.55, 'color': '#facc15', 'cardIdx': 0},
         ],
         'spaceCards': [{'spaceIdx': 0, 'kind': '確実なチャンス', 'space': 'CBとSBの間'}]
     }]
-    meta = generate_tactical_3d(clips, report_data, seeded, run_dir, team_name='Demo FC')
+    seeded.append(dict(seeded[0], clipId='clip_02', timeSec=14.0))  # Outside the available frames.
+    meta = generate_tactical_3d(clips, report_data, seeded, run_dir, team_name='Demo FC <i> @@SCENES_JSON@@')
     assert meta['generated'] is True and meta['count'] == 2
     assert meta['source'] == 'vertex_estimated'
     viewer = (run_dir / 'blender_3d/reconstruction/viewer/index.html').read_text(encoding='utf-8')
@@ -45,7 +46,13 @@ with tempfile.TemporaryDirectory() as td:
     assert '<\\\\/script>突破' in viewer
     assert 'Vertex AI 推定 3D' in viewer
     assert 'Voronoi' in lab and '12×8 xT' in lab
-    assert len(scenes_doc['scenes']) == 2
+    first, second = scenes_doc['scenes']
+    assert 'Demo FC &lt;i&gt; @@SCENES_JSON@@' in viewer and 'Demo FC &lt;i&gt; @@SCENES_JSON@@' in lab
+    assert 'id="annotation-ink"' in viewer and 'id="video"' in viewer
+    assert first['time'] == '映像2・03:15' and first['timeSec'] == 4.25
+    assert first['source'] == 'vertex_estimated' and len(first['ink']) == 2
+    assert len(first['tokens']) == len({(t["x"], t["y"]) for t in first["tokens"]})
+    assert second['source'] == 'formation_example' and second['ink'] == [] and second['timeSec'] is None
     assert (run_dir / 'blender_3d/reconstruction/clip_01/comparison.jpg').is_file()
     assert (run_dir / 'blender_3d/reconstruction/clip_02/comparison.jpg').is_file()
 print('TACTICAL_3D_OK')

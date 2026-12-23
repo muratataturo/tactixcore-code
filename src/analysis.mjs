@@ -514,6 +514,10 @@ function planVertexReview(skill, options) {
     ...(template ? { templateSha256: fileSha256(template) } : {}),
     ...(['own', 'opponent'].includes(mode)
       ? { practiceSheetSha256: fileSha256(inside(engine, 'templates/practice_sheet.html', 'file')) } : {}),
+    ...(['own', 'opponent', 'player', 'coach'].includes(mode) ? {
+      spatialViewerSha256: fileSha256(inside(engine, 'templates/spatial_viewer.html', 'file')),
+      tacticalLabSha256: fileSha256(inside(engine, 'templates/tactical_lab.html', 'file'))
+    } : {}),
     ...(rerenderFrom ? { rerenderFrom, dataSha256: sourceData.sha256,
       ...(archive ? { auditSha256: archive.sha256 } : {}) } : {}),
     ...(seededAnnosJson ? { seededAnnosJson, annotationsSha256: loadJson(seededAnnosJson).sha256 } : {}),

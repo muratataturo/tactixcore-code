@@ -3,6 +3,12 @@ import { icon } from './icons.mjs';
 import { splitCjkUrlToken, parseCodeFenceInfo, stripImageAltFootnotes } from './text.mjs';
 
 export const $ = id => document.getElementById(id);
+// WebKit can clear isComposing on the Enter that confirms an IME candidate.
+// Also leave keystrokes claimed by a nested widget with the widget.
+export function skipShortcut(e) {
+  return e.isComposing || e.keyCode === 229 || e.defaultPrevented;
+}
+
 function appendChildren(parent, list) {
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
@@ -83,7 +89,7 @@ export function modal(title, body, cls = '') {
   if (focus) { focus.focus(); focus.select?.(); }
   // Support 1-9 number key shortcuts for choice dialogs when not typing in an input.
   const onKey = e => {
-    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (skipShortcut(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
     if (/^[1-9]$/.test(e.key)) {
       const choices = [...box.querySelectorAll('button.choice:not(:disabled)')];

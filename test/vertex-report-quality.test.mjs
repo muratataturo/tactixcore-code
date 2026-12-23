@@ -370,3 +370,48 @@ raw["next_match_actions"]=[unsupported]
 assert 'download="practice-sheet.html"' not in render_team_html(raw,clips,{},"own",[],"","")
 `);
 });
+
+test('Vertex dashboards count only verified evidence and retain single-video and custom template fallback', () => {
+  checkPython(String.raw`
+from pathlib import Path
+import tempfile
+from team_report import render_team_html, TEMPLATE
+from render_player_and_coach import render_player_html, render_coach_html
+from review_evidence import prepare_review
+c = {"id":"one","video_index":2,"start_sec":35,"duration_sec":10}
+clips = [c, dict(c,id="two",start_sec=40), dict(c,id="three",start_sec=60)]
+audit = {"clip_id":"one", "polarity":"strength", "observation":"パスを引き出す", "active_player_ids":["p"]}
+data = {"clip_audits":[audit, dict(audit, clip_id="two"), dict(audit,clip_id="three"), dict(audit,clip_id="three")],
+        "neutralize_weapons":[{"title":"縦の動き", "clip_ids":["one"]},{"title":"映像なし", "clip_ids":["three"]}],
+        "exploit_weaknesses":[{"title":"攻守の切り替え", "clip_ids":["two"]}],
+        "training_menus":[{"title":"縦パスに対応する", "clip_ids":["one"]}],
+        "player_feedbacks":[{"player_id":"p", "label":"10番", "strength":"サポート", "clip_ids":["one"]}],
+        "strengths":[{"title":"サポート", "clip_ids":["one"]}],
+        "headline":"映像で確認 <b>テスト</b>"}
+meta={"team_name":"<青> @@BRAND@@", "opponent_name":"赤"}
+doc=render_team_html(data,clips,meta,"opponent",[],"","")
+dash=doc.split('id="panel-home"')[1].split('id="panel-insights"')[0]
+assert "&lt;青&gt; @@BRAND@@" in dash and "<青>" not in doc
+assert "<strong>2本</strong>" in dash and "<strong>0分15秒</strong>" in dash
+assert "映像2・00:35" in dash and "映像なし" not in dash
+assert 'data-finding-filter="weapon"' in dash and 'data-finding-filter="weakness"' in dash
+assert 'data-jump-tab="3d"' not in dash and 'id="compare"' in doc
+single=render_team_html(data,[c],meta,"own",[],"","")
+assert 'id="compare"' not in single and 'data-pair="' not in single
+with tempfile.TemporaryDirectory() as tmp:
+    old=Path(tmp)/'old.html'
+    old.write_text(TEMPLATE.read_text(encoding="utf-8").replace("@@BRAND@@","legacy-mark"),encoding="utf-8")
+    html=render_team_html(data,[c],dict(meta,template_file=old),"own",[],"","")
+    assert "legacy-mark" in html
+for mode, render in [("player",render_player_html),("coach",render_coach_html)]:
+    view,_ = prepare_review(data, clips, mode)
+    page=render(view,clips,meta,[])
+    dash=page.split('id="panel-home"')[1].split('id="panel-spatial"')[0]
+    assert 'data-section="spatial"' not in dash
+    assert 'data-jump-clip="one"' in dash and 'data-jump-clip="three"' not in dash
+    assert 'thumbs/one.jpg' in dash and '映像2・00:35' in dash
+    assert 'サポート' in dash and '&lt;b&gt;テスト&lt;/b&gt;' in dash
+    empty=render({},[],meta,[])
+    assert 'id="studioVideo"' not in empty and 'class="preview"' not in empty
+`);
+});

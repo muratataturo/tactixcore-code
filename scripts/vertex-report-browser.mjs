@@ -48,12 +48,17 @@ try {
   await button(page, 'ADE内で表示').click();
   const iframe = page.frameLocator('.report-frame');
   async function verify(area) {
+    await area.locator('.report-lead .stats').waitFor();
+    assert.deepEqual(await area.locator('.stats strong').allTextContents(), ['2本', '0本', '2場面', '0分20秒']);
+    await area.locator('.briefing [data-finding-filter=strength]').click();
+    await area.locator('[data-filter=strength][aria-pressed=true]').waitFor();
+    await area.locator('[data-tab=home]').click();
     await area.locator('.hero .primary').click();
     await area.locator('#vv-video').evaluate(el => el.readyState >= 2 ? null :
       new Promise((done, fail) => { el.onloadeddata = () => done(); el.onerror = () => fail(new Error('video')); }));
     await area.locator('#vv-note').click();
     await area.locator('#overlay').waitFor();
-    const state = await area.locator('video').evaluate(el => [el.paused, el.currentTime]);
+    const state = await area.locator('#vv-video').evaluate(el => [el.paused, el.currentTime]);
     assert.ok(state[0] && Math.abs(state[1] - 2.5) < 0.08);
     if (area === iframe) {
       await button(page, 'パネルを広げる').click();
@@ -63,12 +68,42 @@ try {
     await area.locator('#vv-3d').click();
     const viewer = area.frameLocator('#rep3d-iframe');
     await viewer.locator('#sc-title').filter({ hasText: '00:30' }).waitFor();
+    const original = viewer.locator('#video');
+    await viewer.locator('#annotation-ink').waitFor();
+    assert.ok(await original.evaluate(el => el.paused && Math.abs(el.currentTime - 2.5) < .08));
+    await viewer.locator('[data-cam=top]').click();
+    await viewer.locator('#speed').selectOption('.5');
+    await area.locator('#rep3d-iframe[data-interactive=true]').waitFor();
+    assert.ok(await area.locator('#scene-next').isDisabled());
+    await area.locator('#scene-prev').click();
+    assert.ok(await area.locator('#scene-prev').isDisabled());
+    await viewer.locator('#sc-title').filter({ hasText: '00:00' }).waitFor();
+    assert.equal(await original.getAttribute('src'), '../../../clips/c1.mp4');
+    assert.equal(await viewer.locator('#freeze').isVisible(), false);
+    assert.equal(await viewer.locator('[data-cam=top]').getAttribute('aria-pressed'), 'true');
+    await area.locator('#scene-next').click();
+    await viewer.locator('#annotation-ink').waitFor();
+    assert.equal(await original.evaluate(el => el.playbackRate), .5);
+    await viewer.locator('#rewind').click();
+    await viewer.locator('#annotation-ink').waitFor({ state: 'hidden' });
+    await viewer.locator('#freeze').click();
+    await viewer.locator('#annotation-ink').waitFor();
     await area.locator('[data-mode=lab]').click();
     const lab = area.frameLocator('#rep-lab-iframe');
     const pitch = lab.locator('#pitch');
     const token = pitch.locator('[data-idx="0"] circle');
     await pitch.waitFor();
     await area.locator('.stage:not([hidden])[data-sn-loading=false]').waitFor();
+    const total = await lab.locator('.kpi b').evaluateAll(nodes =>
+      nodes.reduce((sum, el) => sum + parseInt(el.textContent, 10), 0));
+    assert.equal(total, 100);
+    assert.equal(await pitch.locator('polygon').count(), 4);
+    await lab.locator('#tog-voronoi').click();
+    assert.equal(await pitch.locator('polygon').count(), 0);
+    await lab.locator('#tog-voronoi').click();
+    await lab.locator('#tog-xt').click();
+    await lab.locator('#xt-note').waitFor();
+    await lab.locator('#tog-xt').click();
     const x = await token.getAttribute('cx');
     await token.dragTo(pitch, { targetPosition: { x: 72, y: 92 } });
     const edited = await token.getAttribute('cx');
@@ -96,6 +131,38 @@ try {
     const sheetHtml = readFileSync(await sheet.path(), 'utf8');
     assert.match(sheetHtml, /4回中3回/);
     assert.doesNotMatch(sheetHtml, /<(?:video|script|iframe|img)\b|report_data\.json/i);
+    await area.locator('[data-tab=home]').click();
+    await area.locator('.shortcuts [data-jump-tab=clips]').click();
+    const videos = area.locator('#pair-grid video');
+    assert.equal(await videos.count(), 0);
+    await area.locator('#compare summary').click();
+    await videos.last().waitFor();
+    const options = area.locator('#pair-grid select');
+    const ids = () => options.evaluateAll(nodes => nodes.map(el => el.value));
+    assert.deepEqual(await ids(), ['c2', 'c1']);
+    await options.first().selectOption('c1');
+    assert.deepEqual(await ids(), ['c1', 'c2']);
+    await area.locator('#pair-speed').selectOption('.5');
+    await area.locator('#play-pair').click();
+    await videos.evaluateAll(nodes => Promise.all(nodes.map(el => el.currentTime > 0 ? null :
+      new Promise((done, fail) => {
+        const timeout = setTimeout(() => fail(new Error('No paired playback')), 5000);
+        el.addEventListener('timeupdate', function check() {
+          if (el.currentTime <= 0) return;
+          clearTimeout(timeout);
+          el.removeEventListener('timeupdate', check);
+          done();
+        });
+      }))));
+    assert.ok(await videos.evaluateAll(nodes => nodes.length === 2 && nodes.every(el => !el.paused && el.playbackRate === .5)));
+    await area.locator('#play-pair').click();
+    assert.ok(await videos.evaluateAll(nodes => nodes.every(el => el.paused)));
+    await area.locator('#reset-pair').click();
+    assert.ok(await videos.evaluateAll(nodes => nodes.every(el => el.currentTime === 0)));
+    await area.locator('[data-pair=c2]').click();
+    assert.deepEqual(await ids(), ['c2', 'c1']);
+    await area.locator('[data-tab=home]').click();
+    assert.equal(await videos.count(), 0);
     assert.equal(await area.getByRole('tab').count(), 9);
     for (const tab of await area.getByRole('tab').all()) {
       await tab.click();

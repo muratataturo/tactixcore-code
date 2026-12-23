@@ -1,4 +1,4 @@
-import { $, h, button, tool, empty, storageGet, storageSet, storageRemove } from './render.mjs';
+import { $, h, button, tool, empty, storageGet, storageSet, storageRemove, skipShortcut } from './render.mjs';
 import { filesPanel, changesPanel, analysisPanel } from './panels.mjs';
 import { terminalPanel } from './terminal.mjs';
 import { pitchPanel } from './pitch.mjs';
@@ -169,6 +169,7 @@ export function inspector(ctx) {
       storageSet('localStorage', 'ade.ratio', String(ratio));
     };
     split.onkeydown = e => {
+      if (skipShortcut(e)) return;
       if (e.key === 'Home') {
         e.preventDefault();
         setRatio(ratio = .43);

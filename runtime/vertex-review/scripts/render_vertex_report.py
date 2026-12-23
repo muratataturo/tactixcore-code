@@ -10,7 +10,7 @@ from typing import Any
 
 from sn_loading_ux import SN_LOADING_UX_SNIPPET
 from review_evidence import CLIP_ID, rows
-from team_report import render_team_html
+from team_report import BRAND, render_team_html
 
 # Official Vertex AI Global Standard pricing (USD per 1M tokens, verified 2026-12-19).
 # Reasoning / thoughts tokens are billed under output token rates.
@@ -348,16 +348,18 @@ def render_generic_html(
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
 <style>
-:root{{--bg:#0d1713;--panel:#15251e;--line:#243d32;--fg:#eef4f1;--muted:#a4b7ae;--accent:#d3ff4d;--green:#205d43}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}}
-header{{padding:22px 24px;border-bottom:1px solid var(--line);background:#101d18}}
+:root{{--bg:#f8fafc;--panel:white;--line:#dbe3ec;--fg:#0f172a;--muted:#475569;--accent:#0f4c5c;--green:#ecf4f4}}
+*{{box-sizing:border-box;min-width:0}}body{{margin:0;overflow-wrap:anywhere;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP',sans-serif}}
+header{{padding:18px max(14px,(100% - 1280px)/2);border-bottom:1px solid var(--line);background:white}}
+.brand{{display:flex;align-items:center;gap:9px;font-weight:650;font-size:14px;margin-bottom:14px}}
+.brand svg{{width:28px;height:28px}}
 header h1{{margin:0 0 6px;font-size:20px}}header p{{margin:0;color:var(--muted);font-size:12.5px}}
-main{{max-width:1180px;margin:0 auto;padding:20px 24px 48px}}
+main{{max-width:1308px;margin:0 auto;padding:20px 14px 48px}}
 section{{margin-bottom:28px}}h2{{font-size:16px;margin:0 0 12px;border-left:3px solid var(--accent);padding-left:10px}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}}
-.card,.clip-card{{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}}
+.card,.clip-card{{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}}
 .card h3{{margin:0 0 6px;font-size:15px}}.card p,.clip-card p{{margin:6px 0}}
-.kv{{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}}.kv dt{{color:var(--muted);font-weight:600}}.kv dd{{margin:0}}
+.kv{{display:grid;grid-template-columns:minmax(0,32%) minmax(0,1fr);gap:6px 12px;margin:0}}.kv dt{{color:var(--muted);font-weight:600}}.kv dd{{margin:0}}
 .badge{{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--green);color:var(--accent);font-weight:700;font-size:11.5px}}
 .clip-card video{{width:100%;border-radius:8px;background:#000;aspect-ratio:16/9}}
 .clip-meta{{display:flex;gap:8px;align-items:center;margin-top:8px}}.empty{{color:var(--muted)}}
@@ -365,14 +367,16 @@ section{{margin-bottom:28px}}h2{{font-size:16px;margin:0 0 12px;border-left:3px 
 .court-meta{{color:var(--muted);font-size:12.5px;margin:4px 0 0}}
 </style></head><body>
 <header>
+  <div class="brand">{BRAND}Strategy Navigator</div>
   <h1>{title}</h1>
-  <p>スポーツ: {sport_lbl} · スキル: {skill_lbl} · 対象: {team_lbl} · モデル: {model_lbl} ({think_lbl}) · 応答 {wall_lbl}s{cost_txt}</p>
+  <p>{sport_lbl} · {team_lbl} · {len(clips)}本の映像</p>
 </header>
 <main>
   {f'<section><h2>サマリー</h2><div class="card"><p>{summary}</p></div></section>' if summary else ''}
   <section><h2>コート / フィールド図</h2><div class="card">{court_svg}<p class="court-meta">{court_meta}</p></div></section>
   <section><h2>映像クリップ ({len(clips)})</h2><div class="grid">{"".join(clip_cards) or '<p class="empty">クリップなし</p>'}</div></section>
   {"".join(extra_sections)}
+  <details><summary>生成情報</summary><p>{skill_lbl} · {model_lbl} ({think_lbl}) · 応答 {wall_lbl}s{cost_txt}</p></details>
 </main>
 {SN_LOADING_UX_SNIPPET}
 </body></html>"""

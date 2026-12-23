@@ -1,4 +1,4 @@
-import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy, storageGet, storageSet, storageRemove } from './render.mjs';
+import { $, h, button, tool, time, ask, modal, notify, duration, showError, fail, copy, storageGet, storageSet, storageRemove, skipShortcut } from './render.mjs';
 import { icon } from './icons.mjs';
 import { normalizeSearchText, rankFuzzyMatch, parseSseChunks, parseFileJumpQuery, disambiguateFilePaths, formatBytesJa, clampLineNumber } from './text.mjs';
 import { timeline, activeRun } from './timeline.mjs';
@@ -528,7 +528,7 @@ function openFindBar() {
     'aria-label': 'スレッド内を検索',
     oninput: () => runSearch(0),
     onkeydown: e => {
-      if (e.isComposing) return;
+      if (skipShortcut(e)) return;
       if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
       if (e.key === 'Escape') closeFind();
     }
@@ -700,7 +700,7 @@ function quickOpenFile() {
   }
   filter.oninput = () => { clearTimeout(timer); timer = setTimeout(() => load().catch(showError), 100); };
   filter.onkeydown = e => {
-    if (e.isComposing) return;
+    if (skipShortcut(e)) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); }
   };
   void load().catch(showError);
@@ -878,7 +878,7 @@ function palette() {
   }
   filter.oninput = draw;
   filter.onkeydown = e => {
-    if (e.isComposing) return;
+    if (skipShortcut(e)) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); return; }
     if (e.key.startsWith('Arrow') || e.key === 'Enter') {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); select(selected + (e.key === 'ArrowUp' ? -1 : 1)); }
@@ -1281,7 +1281,7 @@ function setup() {
   $('shade').onclick = toggleSidebar;
   // Keep ArrowUp/ArrowDown/Home/End focus inside the sidebar thread list (hermes-agent #173119).
   $('threads').addEventListener('keydown', e => {
-    if (e.isComposing || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    if (skipShortcut(e) || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
     const items = [...$('threads').querySelectorAll('button.thread-item')];
     if (!items.length) return;
     const idx = items.indexOf(document.activeElement);
@@ -1296,7 +1296,7 @@ function setup() {
   compact.addEventListener('change', () => { drawer = false; layout(); });
   narrow.addEventListener('change', () => { view = 'chat'; layout(); });
   document.addEventListener('keydown', e => {
-    if (e.isComposing || switching || $('dialog').open) return;
+    if (skipShortcut(e) || switching || $('dialog').open) return;
     // Match physical key codes alongside key characters for non-Latin layouts (t3code #62925).
     if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) { e.preventDefault(); palette(); }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key.toLowerCase() === 'p' || e.code === 'KeyP')) { e.preventDefault(); quickOpenFile(); }
