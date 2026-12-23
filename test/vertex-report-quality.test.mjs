@@ -15,6 +15,24 @@ function checkPython(body) {
   execFileSync('python3', ['-c', "import sys\nsys.path.insert(0,'runtime/vertex-review/scripts')\n" + body]);
 }
 
+test('Vertex: merge overlapping intervals only within the same match and source video', () => {
+  checkPython(String.raw`
+from review_evidence import measured_seconds, prepare_review
+a=dict(id='a', start_sec=12, duration_sec=8, coach_source={'match':'M1'})
+b=dict(a, id='b', start_sec=15)
+c=dict(a, id='c', coach_source={'match':'M2'})
+d=dict(a, id='d', video_index=2)
+assert measured_seconds([a,b])==11
+assert measured_seconds([c,a,b])==19
+assert measured_seconds([d,a,b,c])==27
+assert measured_seconds([dict(a,coach_source=None),dict(b,coach_source={})])==11
+assert measured_seconds([a,dict(c,duration_sec=0)]) is None
+audits=[dict(clip_id=x['id'], observation='Move', polarity='good') for x in (a,b,c)]
+_,quality=prepare_review({'clip_audits':audits},[a,b,c],'coach')
+assert quality['reviewed_seconds']==19
+`);
+});
+
 test('Vertex: cited observations only, no guessed positions, sample score or duplicate coverage', () => {
   checkPython(String.raw`
 import json

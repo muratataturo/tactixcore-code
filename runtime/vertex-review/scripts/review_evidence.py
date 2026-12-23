@@ -150,7 +150,11 @@ def measured_seconds(clips: list[dict[str, Any]]) -> float | None:
         start, duration = clip.get("start_sec"), clip.get("duration_sec")
         if not number(start) or not number(duration) or start < 0 or duration <= 0:
             return None
-        intervals.append((clip.get("video_index") or 1, start, start + duration))
+        # Match clocks restart at zero even when two fixtures share a single bundle.
+        source = clip.get("coach_source")
+        match = source.get("match") if isinstance(source, dict) else None
+        key = (clip.get("video_index") or 1, match if isinstance(match, str) else "")
+        intervals.append((key, start, start + duration))
     total, end = 0.0, 0.0
     current = None
     for index, start, stop in sorted(intervals):

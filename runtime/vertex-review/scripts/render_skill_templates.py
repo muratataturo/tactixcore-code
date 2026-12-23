@@ -19,6 +19,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from coach_evidence import attach_coach_sources, coach_scenes, reconcile_coach_audits
+from review_evidence import clip_clock, prepare_review, rows
 from sn_loading_ux import SN_LOADING_UX_SNIPPET
 from team_report import script_json
 
@@ -266,153 +268,134 @@ def render_official_coach_html(
     cost_info: dict[str, Any] | None = None,
     run_dir: Path | None = None,
 ) -> str:
-    """Populate the live 8-tab coach-training-review template with 100% Vertex AI JSON."""
-    tpl_path = playground_root / ".agents" / "skills" / "coach-training-review" / "scripts" / "build_training_report.py"
-    if not tpl_path.is_file():
-        raise FileNotFoundError(f"Latest coach skill template not found: {tpl_path}")
+    """Use the official navigation and drawing studio, never the example session's data."""
+    tpl_path = playground_root / ".agents/skills/coach-training-review/scripts/build_training_report.py"
     tpl = _extract_html_template(tpl_path)
+    layout = Path(__file__).resolve().parent.parent / "templates/coach_session.html"
 
-    session_title = meta.get("team_name") or "トレーニング指導分析"
-    game_id = meta.get("game_id") or ""
-    audits = data.get("clip_audits") or []
-    audit_by = {a.get("clip_id"): a for a in audits if isinstance(a, dict)}
-    roster = roster_players or []
-    roster_by = {p.get("id"): p for p in roster if isinstance(p, dict)}
-    label_map: dict[str, str] = {}
+    def fragment(start: str, stop: str) -> str:
+        first = tpl.index(start)
+        return tpl[first:tpl.index(stop, first)]
 
-    clips_js: list[dict[str, Any]] = []
-    for i, c in enumerate(clips):
+    # Keep clip IDs and reconstruction IDs distinct. Join via the matching source media.
+    if run_dir and (run_dir / "clips_manifest.json").is_file():
+        clips = [dict(c) for c in clips]
+        attach_coach_sources(clips, run_dir)
+    checked = reconcile_coach_audits(data.get("clip_audits") or [], clips, roster_players)
+    view, _ = prepare_review({**data, "clip_audits": checked}, clips, "coach")
+    audits = {a["clip_id"]: a for a in view["clip_audits"]}
+    roster = {p["id"]: p for p in rows(roster_players) if isinstance(p.get("id"), str)}
+    feedback = {p["player_id"]: p for p in view["player_feedbacks"] if isinstance(p.get("player_id"), str)}
+    scenes = coach_scenes(run_dir, clips)
+    tags = {"good": "良かった点", "issue": "改善点", "unverified": "要確認"}
+    media = []
+    personal = {}
+    for c in clips:
         cid = c["id"]
-        a = audit_by.get(cid, {})
-        mmss = c.get("mmss") or "00:00"
-        phase_lbl = a.get("drill_phase") or "トレーニング"
-        pol = a.get("polarity") if a.get("polarity") in ("good", "issue") else ("issue" if any(k in (a.get("observation") or "") for k in ("崩れ", "ロスト", "転倒", "遅れ", "改善", "課題", "ミス")) else "good")
-        title = _jp_clip_label(cid, mmss, f"{phase_lbl}・{(a.get('observation') or '')[:18]}")
-        label_map[cid] = title
-        pids = list(a.get("active_player_ids") or [])
-        win = f"w{(i * 4 // max(1, len(clips))) + 1}"
-        clips_js.append({
-            "id": cid, "short": title[:26], "clock": mmss, "window": win,
-            "drill_phase": phase_lbl, "players": pids,
-            "player_labels": [roster_by.get(pid, {}).get("short_name") or pid for pid in pids],
-            "cat": pol, "aspects": [phase_lbl], "tone": pol, "tag": "良かった点" if pol == "good" else "改善ポイント",
-            "title": title, "touch_offset": float(c.get("touch_offset") or 4.0),
+        audit = audits.get(cid, {})
+        pol = audit.get("polarity", "unverified")
+        clock = clip_clock(c) or "—"
+        phase = audit.get("drill_phase") or "練習"
+        detail = audit.get("observation") or "映像でプレーを確認してください。"
+        pids = audit.get("active_player_ids")
+        pids = [p for p in pids if isinstance(p, str) and (p in roster or p in feedback)] if isinstance(pids, list) else []
+        for obs in rows(audit.get("player_observations")):
+            # Identification evidence is retained in the private audit only.
+            personal[(cid, obs["player_id"])] = {
+                "detail": obs["observation"], "coaching_note": obs["coaching_note"],
+                **{k: obs[k] for k in ("title", "aspect", "shirt_number", "at_sec", "focus") if k in obs},
+            }
+        title = audit.get("title") or re.split(r"[。！？]", detail, 1)[0]
+        title = title if len(title) <= 38 else title[:37] + "…"
+        media.append({
+            "id": cid, "clock": clock, "match": (c.get("coach_source") or {}).get("match", ""),
+            "title": title, "drill_phase": phase, "players": list(dict.fromkeys(pids)),
+            "cat": pol, "tag": tags[pol], "touch_offset": c.get("touch_offset", 0),
+            "duration_sec": c.get("duration_sec"), "start_sec": c.get("start_sec"),
+            "is_goal": (c.get("coach_source") or {}).get("kind") == "goal",
             "video": f"clips/{cid}.mp4", "thumb": f"thumbs/{cid}.jpg",
-            "events": [{
-                "player_id": pids[0] if pids else "", "polarity": pol,
-                "title": phase_lbl, "detail": a.get("observation") or "",
-                "coaching_note": a.get("coaching_note") or "",
-            }],
+            "events": [{"polarity": pol, "detail": detail, "coaching_note": audit.get("coaching_note") or ""}],
         })
 
-    # Always emit ALL roster players (never silently drop unobserved players or fake scores!)
-    pf_by = {pf.get("player_id"): pf for pf in (data.get("player_feedbacks") or []) if isinstance(pf, dict)}
-    ordered_pids = [p.get("id") for p in roster if p.get("id")] + [pid for pid in pf_by if pid and pid not in roster_by]
-    players_js: list[dict[str, Any]] = []
-    for pid in ordered_pids:
-        pf = pf_by.get(pid) or {}
-        rp = roster_by.get(pid) or {}
-        matched_clips = [c for c in clips_js if pid in c["players"]]
-        good_n = sum(1 for c in matched_clips if c["cat"] == "good")
-        issue_n = sum(1 for c in matched_clips if c["cat"] == "issue")
-        raw_sc = pf.get("scores") if isinstance(pf.get("scores"), dict) else None
-        scores_obj = {}
-        if matched_clips and raw_sc:
-            for key, label in (("core", "体幹・姿勢"), ("step", "ステップ・切替"),
-                               ("duel_tech", "1対1・技術"), ("defense_decision", "守備・判断")):
-                if type(raw_sc.get(key)) is int and 0 <= raw_sc[key] <= 100:
-                    scores_obj[label] = raw_sc[key]
-        ev_list = [{
-            "clip_id": mc["id"], "clock": mc["clock"], "time_sec": 0, "window": mc["window"],
-            "polarity": mc["cat"], "drill_phase": mc["drill_phase"], "title": mc["title"],
-            "detail": (mc["events"][0]["detail"] if mc["events"] else ""),
-            "tags": [mc["drill_phase"]], "video": mc["video"], "thumb": mc["thumb"],
-        } for mc in matched_clips[:6]]
-        players_js.append({
-            "id": pid, "short_name": pf.get("label") or rp.get("short_name") or pid,
-            "wear_desc": rp.get("wear_desc") or "",
-            "portrait": rp.get("portrait") or "",
-            "accent": rp.get("accent") or "#205d43",
-            "coverage": f"監査 {len(matched_clips)}場面" if matched_clips else "対象クリップ未登場（確認対象外）",
-            "coverage_short": f"{len(matched_clips)}場面" if matched_clips else "未登場",
-            "weapon": pf.get("strength") or ("該当クリップ内の出現なしのため評価対象外" if not matched_clips else "観察事実を確認中"),
-            "issue": pf.get("focus") or ("該当クリップ内の出現なしのため評価対象外" if not matched_clips else "次回クリップで確認"),
-            "cue": pf.get("one_min_message") or ("全クリップ監査で自動更新" if not matched_clips else ""),
-            "scores": scores_obj,
-            "kpis": [{"val": f"{good_n}/{good_n+issue_n}" if good_n+issue_n else "—", "label": pf.get("focus") or "次回の意識テーマ"}],
-            "drill": {"title": "次回重点反復", "aim": pf.get("focus") or "", "how": pf.get("one_min_message") or ""},
-            "matrix": {
-                "physical": f"良好{good_n}・改善{issue_n}" if matched_clips else "未登場",
-                "offense": pf.get("strength") or "—",
-                "defense": pf.get("focus") or "—",
-                "focus": pf.get("one_min_message") or "—",
-            },
-            "good_count": good_n, "issue_count": issue_n, "events": ev_list,
+    players = []
+    for pid in dict.fromkeys([*roster, *feedback]):
+        rp = roster.get(pid, {})
+        pf = feedback.get(pid, {})
+        events = [c for c in media if pid in c["players"] and c["cat"] != "unverified"]
+        primary = {}
+        evidence = {}
+        cited = pf.get("clip_ids") or []
+        invalid_anchor = False
+        for polarity, key in (("good", "highlight_clip_id"), ("issue", "focus_clip_id")):
+            choices = [c["id"] for c in events if c["cat"] == polarity]
+            if pf.get(key) in choices and pf[key] in cited:
+                primary[polarity] = pf[key]
+            elif choices:
+                primary[polarity] = next((cid for cid in choices if cid in cited), choices[0])
+            if pf.get(key) and primary.get(polarity) != pf[key]:
+                invalid_anchor = True
+            evidence[polarity] = personal.get((primary.get(polarity), pid), {})
+        # A summary can still describe a withheld observation when another citation survived.
+        # Use the selected player's own action and cue for structured reports.
+        summary = {} if invalid_anchor else pf
+        strength = evidence["good"].get("detail") or (summary.get("strength") if "good" in primary else "")
+        focus = evidence["issue"].get("coaching_note") or (summary.get("focus") if "issue" in primary else "")
+        scores = summary.get("scores") or {}
+        players.append({
+            "id": pid, "short_name": rp.get("short_name") or pf.get("label") or pid,
+            "role": rp.get("role") or pf.get("label") or "",
+            "primary": primary,
+            "match_numbers": {c["match"]: personal[c["id"], pid]["shirt_number"] for c in events
+                              if c["match"] and "shirt_number" in personal.get((c["id"], pid), {})},
+            "weapon": strength or "", "issue": focus or "",
+            "cue": summary.get("one_min_message") or "",
+            "scores": {name: scores[key] for key, name in (
+                ("core", "体幹・姿勢"), ("step", "ステップ・切替"),
+                ("duel_tech", "対人・技術"), ("defense_decision", "守備・判断"))
+                if isinstance(scores, dict) and type(scores.get(key)) is int and 0 <= scores[key] <= 100},
+            "good_count": sum(c["cat"] == "good" for c in events),
+            "issue_count": sum(c["cat"] == "issue" for c in events),
+            "events": [{"clip_id": c["id"], "polarity": c["cat"], **personal.get((c["id"], pid), {})}
+                       for c in events],
         })
-
-    plan_blocks = data.get("next_session_plan") or []
-    phases_js = []
-    for i, blk in enumerate(plan_blocks):
-        phases_js.append({
-            "id": f"phase{i+1}", "range": blk.get("duration") or f"Block {i+1}",
-            "title": f"Phase {i+1}｜{blk.get('drill') or 'トレーニング局面'}",
-            "focus": blk.get("focus") or "",
-            "good": (data.get("coaching_tempo") or [{}])[min(i, max(0, len(data.get("coaching_tempo") or []) - 1))].get("observation") or "",
-            "issue": blk.get("criteria") or "", "window": f"w{i+1}",
-        })
-
-    # STRICT 3D INTEGRITY: only include SCENES_3D IDs that actually have training_3d/data/<id>.json on disk!
-    clips_by_id = {c["id"]: c for c in clips_js}
-    scenes_3d_js: list[dict[str, Any]] = []
-    t3d_data_dir = (run_dir / "training_3d" / "data") if run_dir else None
-    if t3d_data_dir and t3d_data_dir.is_dir():
-        for jf in sorted(t3d_data_dir.glob("*.json")):
-            sid = jf.stem
-            try:
-                sdoc = json.loads(jf.read_text(encoding="utf-8"))
-            except Exception:
-                sdoc = {}
-            mc = clips_by_id.get(sid)
-            scenes_3d_js.append({
-                "id": sid,
-                "clock": sdoc.get("clock") or (mc["clock"] if mc else "00:00"),
-                "players": sdoc.get("players") or (mc["players"] if mc else []),
-                "phase": sdoc.get("phase") or "attacking",
-                "title": sdoc.get("title") or (mc["title"] if mc else f"トレーニング3D場面 ({sid})"),
-                "note": sdoc.get("note") or (mc["events"][0]["coaching_note"] if (mc and mc["events"]) else ""),
-            })
-
-    annos = initial_annotations or []
-    out = tpl
-    out = re.sub(r"<title>[^<]+</title>", f"<title>Strategy Navigator — {esc(session_title)} コーチ指導分析レポート</title>", out, count=1)
-    out = re.sub(r"<h1>[^<]+</h1>", f"<h1>{esc(session_title)} コーチ指導分析</h1>", out, count=1)
-    out = out.replace("12/13 グランドTR（アドバンス）", esc(session_title))
-    out = out.replace("12/13 グランドTR", esc(session_title))
-    out = out.replace("出場10名", f"登録{len(players_js)}名")
-    out = out.replace("全10名", f"全{len(players_js)}名")
-    out = out.replace(">10名<", f">{len(players_js)}名<")
-    out = out.replace("（89本）", f"（{len(clips_js)}本）")
-    out = out.replace("89本", f"{len(clips_js)}本")
-    if 'rel="icon"' not in out:
-        out = out.replace("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<link rel=\"icon\" href=\"data:,\">", 1)
-    out = out.replace("__PLAYERS__", script_json(players_js))
-    out = out.replace("__CLIPS__", script_json(clips_js))
-    out = out.replace("__CLIP_COUNT__", str(len(clips_js)))
-    out = out.replace("__PHASES__", script_json(phases_js))
-    out = out.replace("__SCENES_3D__", script_json(scenes_3d_js))
-    out = out.replace("__INITIAL_ANNOTATIONS__", script_json(annos))
-
-    cost_txt = f" · ¥{cost_info['total_jpy']}" if cost_info and cost_info.get("estimated") else ""
-    bar = (
-        '<div id="sn-vertex-bar" style="background:#f1f5f3;border-bottom:1px solid #d5ded8;padding:6px 20px;'
-        'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font:12px/1.4 Inter,Noto Sans JP,sans-serif;color:#20342a;">'
-        f'<span><strong>Vertex AI 完全自動生成（抽出した映像・注釈 {len(annos)}件）</strong> · {esc(meta.get("model_version") or meta.get("model"))}{esc(cost_txt)} · {esc(game_id)}</span>'
-        '<a href="../index.html" style="color:#526158;text-decoration:none;">← 統合Hub</a></div>'
-    )
-    out = re.sub(r"(<header\b)", bar + r"\1", out, count=1, flags=re.I)
-    out = out.replace("vid.src = c.video;\n  vid.load();", "vid.poster = c.thumb || '';\n  vid.src = c.video;\n  vid.load();")
-    out = out.replace("</body>", SN_LOADING_UX_SNIPPET + "\n</body>", 1)
-    return _scrub_visible_clip_ids(out, label_map)
+    reviewed = {c["id"] for c in media if c["cat"] != "unverified"}
+    durations = {c["id"]: c.get("duration_sec", 0) for c in clips}
+    annos = [r for r in rows(initial_annotations) if isinstance(r.get("clipId"), str)
+             and r["clipId"] in reviewed and type(r.get("timeSec")) in (int, float)
+             and 0 <= r["timeSec"] < durations[r["clipId"]]]
+    # A legacy replay may still have a meeting script summarizing an excluded clip.
+    tempo = [r for r in view["coaching_tempo"] if r.get("clip_ids") or (
+        "clip_ids" not in r and len(reviewed) == len(media))]
+    session = {
+        "title": meta.get("team_name") or "練習レビュー",
+        "featured": next((c["id"] for c in media if c["cat"] == "good" and c["id"] == meta.get("featured_clip_id")), None),
+        "scope": [meta.get("team_id"), meta.get("game_id"), [c.get("clip_sha256") or c["id"] for c in clips]],
+        "plan": rows(data.get("next_session_plan")), "tempo": tempo,
+    }
+    header = fragment("<!doctype html>", '<section class="hero">')
+    header = re.sub(r'<link [^>]*href="https://fonts\.[^>]+>', "", header)
+    header = re.sub(r"<title>.*?</title>", lambda _: f"<title>{esc(session['title'])} | コーチ指導分析</title>", header, count=1)
+    header = header.replace("</head>", '<link rel="icon" href="data:,"></head>', 1)
+    studio = fragment("var vid = document.getElementById('studio-vid')", "/* Init */")
+    studio = studio.replace("return [p.id, p.id]", "return [p.id, p.short_name]")
+    studio = studio.replace('<img src="', '<img loading="lazy" src="')
+    studio = studio.replace("esc(c.clock) + ' · ' + esc(c.players.join(', '))", "esc(studioLabel(c))")
+    studio = studio.replace("c.clock + ' · ' + c.players.join(', ') + ' · ' + c.drill_phase",
+                            "studioLabel(c) + ' · ' + c.drill_phase")
+    parts = {
+        "HEADER": header,
+        "STUDIO_MARKUP": fragment('<section class="panel" id="panel-studio"', "<script>").replace(
+            "__CLIP_COUNT__", str(len(media))),
+        "HELPERS": fragment("function esc(s)", "function switchTab(id)"),
+        "MODAL": fragment("var modalBg =", "function bindClipButtons("),
+        "STUDIO_JS": studio,
+        "RESPONSIVE": fragment('<script data-sn-responsive-js="v2">', "</body>"),
+        "LOADING": SN_LOADING_UX_SNIPPET,
+        "SESSION": script_json(session), "CLIPS": script_json(media), "PLAYERS": script_json(players),
+        "SCENES_3D": script_json(scenes), "INITIAL_ANNOTATIONS": script_json(annos),
+    }
+    # Replace template tokens in a single pass so content never becomes a template.
+    return re.sub(r"@@([A-Z0-9_]+)@@", lambda match: parts[match[1]], layout.read_text(encoding="utf-8"))
 
 
 DEFAULT_SOCCER_HIGHLIGHT_THEME: dict[str, str] = {

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from render_vertex_report import estimate_vertex_cost, render_generic_html, render_opponent_html, render_own_team_html
+from coach_evidence import attach_coach_sources, coach_coverage, reconcile_coach_audits
 from report_bundle import display_assets, sha256 as sha256_file
 from render_player_and_coach import render_coach_html, render_player_html
 from render_skill_templates import render_official_coach_html, render_official_player_html
@@ -398,14 +399,29 @@ PLAYER_SCHEMA = {
 
 COACH_AUDIT_SCHEMA = {
     "type": "OBJECT",
-    "required": ["clip_id", "drill_phase", "polarity", "observation", "coaching_note", "active_player_ids"],
+    "required": ["clip_id", "drill_phase", "polarity", "observation", "coaching_note", "active_player_ids",
+                 "player_observations"],
     "properties": {
         "clip_id": {"type": "STRING"},
         "drill_phase": {"type": "STRING"},
-        "polarity": {"type": "STRING", "enum": ["good", "issue"]},
+        "polarity": {"type": "STRING", "enum": ["good", "issue", "unverified"]},
         "observation": {"type": "STRING"},
         "coaching_note": {"type": "STRING"},
         "active_player_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "player_observations": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["player_id", "identity_evidence", "identity_at_sec", "at_sec",
+                             "aspect", "title", "observation", "coaching_note"],
+                "properties": {
+                    "player_id": {"type": "STRING"}, "shirt_number": {"type": "INTEGER"},
+                    "identity_evidence": {"type": "STRING"}, "identity_at_sec": {"type": "NUMBER"},
+                    "at_sec": {"type": "NUMBER"}, "aspect": {"type": "STRING"}, "title": {"type": "STRING"},
+                    "observation": {"type": "STRING"}, "coaching_note": {"type": "STRING"},
+                },
+            },
+        },
     },
 }
 
@@ -413,7 +429,7 @@ COACH_SCHEMA = {
     "type": "OBJECT",
     "required": [
         "headline", "summary", "player_feedbacks", "coaching_tempo",
-        "next_session_plan", "clip_audits", "limitations"
+        "next_session_plan", "limitations"
     ],
     "properties": {
         "headline": {"type": "STRING"},
@@ -426,6 +442,8 @@ COACH_SCHEMA = {
                 "properties": {
                     "player_id": {"type": "STRING"},
                     "clip_ids": CLIP_REFS,
+                    "highlight_clip_id": {"type": "STRING"},
+                    "focus_clip_id": {"type": "STRING"},
                     "label": {"type": "STRING"},
                     "strength": {"type": "STRING"},
                     "focus": {"type": "STRING"},
@@ -469,7 +487,6 @@ COACH_SCHEMA = {
                 },
             },
         },
-        "clip_audits": {"type": "ARRAY", "items": COACH_AUDIT_SCHEMA},
         "limitations": {"type": "ARRAY", "items": {"type": "STRING"}},
     },
 }
@@ -1158,8 +1175,10 @@ def run_single_clip_audit(
             vertexai=True, project=project, location=location, credentials=creds,
             http_options=shared_http_options,
         )
+        match = (clip.get("coach_source") or {}).get("match")
+        match_hint = f" | 試合ID {match}" if match else ""
         parts = [
-            types.Part.from_text(text=prompt_prefix + f"\n[CLIP {clip['id']} | 時刻 {clip['mmss']} | 長さ {clip['duration_sec']}秒]"),
+            types.Part.from_text(text=prompt_prefix + f"\n[CLIP {clip['id']} | 時刻 {clip['mmss']} | 長さ {clip['duration_sec']}秒{match_hint}]"),
             types.Part.from_text(text="素材1: 音声付き動画クリップ（3fps・フルフレーム）"),
             types.Part.from_bytes(data=Path(clip["proxy_path"]).read_bytes(), mime_type="video/mp4"),
         ]
@@ -1397,6 +1416,9 @@ def main() -> int:
     if not clips:
         raise RuntimeError("No playable clips found. Check for blank frames or invalid clip windows.")
 
+    if args.mode == "coach" and args.base_bundle:
+        attach_coach_sources(clips, Path(args.base_bundle).resolve())
+
     # Neutral clip metadata only (never pass human tactical labels into the prompt!)
     clip_ids_str = ", ".join(c["id"] for c in clips)
     audit_metas: list[dict[str, Any]] = []
@@ -1490,13 +1512,22 @@ def main() -> int:
         if args.roster_json and Path(args.roster_json).is_file():
             raw_r = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
             roster_data = raw_r.get("players", raw_r) if isinstance(raw_r, dict) else list(raw_r)
-        roster_brief = json.dumps([{k: p[k] for k in ("id", "kit", "role") if k in p} for p in rows(roster_data)], ensure_ascii=False) if roster_data else ""
+        roster_brief = json.dumps([{k: p[k] for k in ("id", "kit", "role", "match_numbers") if k in p}
+                                   for p in rows(roster_data)], ensure_ascii=False) if roster_data else ""
         audit_prompt = (
             f"あなたはサッカートレーニング・コーチング専門アナリストです。セッション「{args.team_name}」（ウェア特徴: {args.own_kit}）の"
             "トレーニング動画クリップ（3fps・音声付き）を監査し、厳密なJSONを返してください。\n"
             + (f"- 登録選手ID一覧: {roster_brief}\n" if roster_brief else "")
             + "- active_player_ids は登録されたIDのうち、ウェアや番号で本人の関与を確認できた選手だけ。識別できなければ空配列。\n"
-            + "- polarity: 良いフォーム・成功実行は good、修正余地・バランス崩れ・ミス・ロストは issue。\n"
+            + "- 配球、受ける前の動き、サポート、フィニッシュ、守備の寄せとカバー、GKの順に関与者を確かめる。"
+              "player_observations に本人と行動を映像で確認できた選手を一人一件ずつ記す。人数や件数を埋めない。"
+              "不明な場合は空配列。名簿の役割だけで特定しない。\n"
+            + "- match_numbers があれば試合IDの番号を使う。別の試合の番号を流用しない。shirt_number は映像の番号。"
+              "identity_evidence は識別根拠、identity_at_sec は本人を確認できた時点、at_sec は注目する動きの時点。"
+              "時刻は両方ともクリップ冒頭を0とした秒数。aspect は短い観点名、title は動作の見出し、"
+              "observation は本人の動きと結果、coaching_note は次の行動を一つ示す。チームの説明を各人に転記しない。\n"
+            + "- polarity: 良いフォーム・成功実行は good、明確な修正点は issue。自チームの得点までつながった攻撃は good。\n"
+            + "- 映像の末尾まで追い、パスの受け手と次のプレー、シュート後の結果を確認する。画面外や映像の途切れをロストと断定しない。結果不明は unverified。\n"
             + "- drill_phase はメニュー局面（W-up / 基礎 / 対人 / ゲーム等）、coaching_note はコーチの声かけのタイミング・質・改善点。\n"
             "- 映っていない・聞こえない内容は推測せず、観察事実のみを自然な日本語で記述する。"
         )
@@ -1505,18 +1536,23 @@ def main() -> int:
             model=args.model, thinking_level=args.thinking_level, clips=clips,
             prompt_prefix=audit_prompt, schema=COACH_AUDIT_SCHEMA, concurrency=args.audit_concurrency,
         )
+        checked = reconcile_coach_audits(base_audits, clips, roster_data)
         syn_prompt = (
             f"以下はトレーニングセッション「{args.team_name}」の{len(base_audits)}クリップ監査ログです。\n"
-            + (f"登録選手一覧JSON:\n{json.dumps([{k:p.get(k) for k in ('id','short_name','kit','role') if k in p} for p in roster_data], ensure_ascii=False)}\n" if roster_data else "")
-            + "これを根拠に、コーチ指導分析レポートJSONを作成してください。\n"
+            + (f"登録選手一覧JSON:\n{roster_brief}\n" if roster_brief else "")
+            + "unverified は判断保留とし、評価・課題・指導文・得点数から除外する。それ以外の記録を根拠に、コーチ指導分析レポートJSONを作成してください。\n"
             "- player_feedbacks は映像で本人と動きを確認した選手だけに限り、根拠の clip_ids と観察に基づく4観点の評価（100点満点の参考値）を添える。識別できない選手を採点しない。\n"
+            "- 選手ごとに player_observations を集め、良かった点と改善点を別々の根拠に結ぶ。片方しかなければ他方は空欄。得点を失敗として扱わない。\n"
+            "- clip_ids から本人の代表場面を選ぶ。良かった点のIDは highlight_clip_id、改善点のIDは focus_clip_id。該当なしは省略。\n"
             "- coaching_tempo は聞き取れた声かけと直後の反応から改善案を記し、clip_ids を添える。根拠がなければ空配列にする。\n"
             "- next_session_plan は次回90分メニュー（合計90分になる4〜5ブロック）。\n"
-            "- clip_audits は全クリップを保持すること。自然な指導用日本語で書く。\n"
-            f"監査ログ:\n{json.dumps(base_audits, ensure_ascii=False)}"
+            "- 個別の監査ログは再出力しない。自然な指導用日本語で書く。\n"
+            f"監査ログ:\n{json.dumps(checked, ensure_ascii=False)}"
         )
         client = build_client(args.vertex_project, args.vertex_location, args.vertex_account)
         parsed, syn_meta = call_vertex_json(client, args.model, args.thinking_level, [types.Part.from_text(text=syn_prompt)], COACH_SCHEMA)
+        # Keep the original evidence for audit/replay. Asking synthesis to regenerate every
+        # observation wastes output tokens and can truncate larger multi-player reviews.
         parsed["clip_audits"] = base_audits
         total_usage = sum_usage([audit_summary["usage"], syn_meta["usage"]])
         vmeta = {
@@ -1726,7 +1762,18 @@ def main() -> int:
     report_data_path = run_dir / "report_data.json"
     report_data_path.write_text(json.dumps(parsed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    view, quality = (prepare_review(parsed, clips, args.mode) if args.mode != "custom" else (parsed, None))
+    roster_players: list[dict[str, Any]] | None = None
+    if args.roster_json and Path(args.roster_json).is_file():
+        rr = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
+        roster_players = rr.get("players", rr) if isinstance(rr, dict) else list(rr)
+    display_data = parsed
+    if args.mode == "coach":
+        checked = reconcile_coach_audits(parsed.get("clip_audits", []), clips, roster_players)
+        display_data = {**parsed, "clip_audits": checked}
+        if source_data and any(row.get("review_reason") for row in checked):
+            # An older synthesis may still summarize the rejected observation.
+            display_data.update(headline="", summary="", coaching_tempo=[], player_feedbacks=[], next_session_plan=[])
+    view, quality = (prepare_review(display_data, clips, args.mode) if args.mode != "custom" else (parsed, None))
     audit = {
         "schema": "vertex-review-audit/v2",
         "mode": args.mode,
@@ -1741,6 +1788,8 @@ def main() -> int:
         "report_data_sha256": sha256_file(report_data_path),
     }
     audit["report_quality"] = quality
+    if args.mode == "coach":
+        audit["player_coverage"] = coach_coverage(view["clip_audits"], roster_players)
     audit["rerender"] = bool(source_data)
     # Save the clip ledger before any optional annotation/renderer can fail.
     (run_dir / "vertex_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -1802,15 +1851,14 @@ def main() -> int:
             print(f"[vertex-review] warning: generate_tactical_3d skipped: {type(exc).__name__}", file=sys.stderr)
             tactical_3d_meta = {"generated": False, "error": type(exc).__name__}
 
+    if has_base_3d and args.mode == "coach" and not spatial_links:
+        spatial_links = [{"label": "3D空間", "href": "blender_3d/reconstruction/viewer/index.html"}]
+        if (run_dir / "tactical_lab/index.html").is_file():
+            spatial_links.append({"label": "Tactical Lab", "href": "tactical_lab/index.html"})
     if not spatial_links and tactical_3d_meta and tactical_3d_meta.get("generated"):
         spatial_links = [{"label": "3D空間（推定）", "href": "blender_3d/reconstruction/viewer/index.html"},
                          {"label": "Tactical Lab", "href": "tactical_lab/full.html"}]
     memory_status = load_personalization_and_memory(playground_root, args.team_id, args.player_name, args.mode)
-
-    roster_players: list[dict[str, Any]] | None = None
-    if args.roster_json and Path(args.roster_json).is_file():
-        rr = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
-        roster_players = rr.get("players", rr) if isinstance(rr, dict) else list(rr)
 
     generated = bool(tactical_3d_meta and tactical_3d_meta.get("generated"))
     handouts = {} if generated and not has_base_3d else None
