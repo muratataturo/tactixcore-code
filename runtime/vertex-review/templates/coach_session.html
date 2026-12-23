@@ -1,0 +1,652 @@
+@@HEADER@@
+<style>
+.review-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.review-grid>*{min-width:0}
+.review-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.review-row.between{justify-content:space-between}
+.review-heading{margin:0 0 16px}
+.review-heading h2,.review-grid h3,.review-card h3{margin:0;line-height:1.45}
+.review-heading h2{font-size:20px}.review-grid h3,.review-card h3{font-size:16px}
+.review-grid p,.review-card p,.review-heading p{margin:5px 0;color:var(--text-2);font-size:13px}
+.review-card .btn,.review-row .btn{white-space:normal;line-height:1.45}
+.review-muted{font-size:12px;color:var(--text-3)}
+.review-title{font-weight:650;font-size:15px}
+.review-label{font-size:12px;font-weight:600;color:var(--accent);margin-bottom:5px}
+.review-stat{display:flex;align-items:baseline;gap:6px}
+.review-stat b{font-size:23px;line-height:1.3;font-variant-numeric:tabular-nums}
+.review-row .pchip,.player-strip .pchip{padding:7px 13px;font-size:13px;white-space:nowrap;flex-shrink:0}
+.review-intro{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,48%);gap:20px;align-items:center;margin-bottom:20px}
+.review-intro img{width:100%;aspect-ratio:16/9;border-radius:10px;display:block;object-fit:cover}
+.review-intro h2{font-size:clamp(22px,2.4vw,30px);margin:10px 0;line-height:1.4;letter-spacing:-.025em}
+.review-intro p{line-height:1.85;margin:0 0 16px;color:var(--text-2)}
+.review-section{margin:18px 0 10px;font-size:16px;font-weight:600}
+.review-roster{grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr))}
+.review-person{display:flex;align-items:center;text-align:left;gap:12px;color:inherit;transition:border .15s}
+.review-person:hover{border-color:var(--accent)}
+.review-num{display:grid;place-items:center;font-size:17px;font-weight:700;color:var(--accent);background:var(--accent-soft);min-width:46px;height:46px;flex-shrink:0;border-radius:10px;padding:4px}
+.review-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));margin-top:12px}
+.review-card{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.review-card img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.review-card-info{padding:14px;display:flex;flex-direction:column;gap:7px;flex:1}
+.review-card-info p{margin:0 0 6px}
+@media(min-width:850px){
+ #player-detail-root .review-cards:has(>article:only-child){display:block}
+ #player-detail-root article:only-child{display:grid;grid-template-columns:minmax(300px,40%) 1fr;align-items:center}
+ #player-detail-root article:only-child .review-card-info{padding:24px;gap:14px}
+ #player-detail-root article:only-child .review-card-info h3{font-size:20px}
+ #player-detail-root article:only-child .review-card-info p{font-size:14px}
+}
+.review-table :is(th,td):first-child{position:sticky;left:0;background:var(--surface,#fff)}
+.review-card-info .btn{font-size:12px;padding:8px 11px}
+.review-intro .btn{min-height:40px}
+.review-card .review-row:last-child{margin-top:auto}
+.review-coach{border-left:3px solid var(--accent);margin-top:14px}
+.review-media{border-radius:8px;overflow:hidden;background:#111;aspect-ratio:16/9;margin-bottom:10px}
+.review-media video{width:100%;height:100%;display:block}
+.review-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+.review-compare select{display:block;width:100%;font:inherit;text-overflow:ellipsis;font-weight:600;padding:8px 10px;border-radius:8px;color:var(--text);background:var(--surface);border:1px solid var(--border);margin-bottom:10px}
+.review-summary{line-height:1.75;margin:0 0 14px}
+.review-viewer{height:clamp(500px,68vh,840px);border:1px solid var(--border);border-radius:10px;overflow:hidden;background:#111}
+.review-viewer iframe{border:0;display:block;width:100%;height:100%}
+.review-table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
+.review-table th,.review-table td{padding:14px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+.review-table th{background:var(--surface-2);white-space:nowrap}
+.review-table tr:last-child td{border:0}
+.review-table td:first-child{min-width:145px}.review-table td:nth-child(n+3){min-width:210px}
+.review-plan{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(460px,100%),1fr))}
+.review-plan label{display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:13px}
+.review-plan input{accent-color:var(--accent);width:17px;height:17px;flex-shrink:0}
+.review-cue{background:var(--accent-soft);border-radius:7px;padding:10px 12px;margin-top:8px}
+.review-stats{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}
+.review-actions{margin:14px 0}
+.review-empty{padding:22px;line-height:1.8}
+.review-coach{margin-top:0;border-left:1px solid var(--border)}
+.review-coach .review-grid{gap:12px;margin:16px 0 12px}
+.review-message{border-radius:8px;padding:14px 16px;background:var(--surface-2)}
+.review-message h4{font-size:14px;line-height:1.5;margin:0}
+.review-message p{margin:5px 0 0;line-height:1.72;font-size:14px;color:var(--text)}
+.review-message .review-muted{font-variant-numeric:tabular-nums}
+.review-message.good{background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
+.review-message.issue,.review-card[data-cat="issue"] .review-cue{background:color-mix(in srgb,#de8b29 10%,var(--surface))}
+.review-message.issue h4{color:#a94b14}
+.review-message.good h4{color:var(--accent)}
+.review-card-info .review-cue{font-size:13px;line-height:1.68;margin:0 0 8px}
+.review-frame{position:relative}
+.review-frame>span{position:absolute;bottom:8px;right:9px;background:rgba(12,23,18,.81);color:white;font-size:11px;border-radius:4px;padding:3px 7px}
+.review-field{display:flex;align-items:center;gap:8px;font-size:13px}
+.review-field select{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px;max-width:100%}
+.review-modal-stage{position:relative}
+.review-modal-stage video{object-fit:contain}
+#actor-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#actor-tools .btn{white-space:normal}
+#actor-tools .review-muted{font-size:12px}
+#actor-ring{border:2px solid #f3ff7b;border-radius:50%;position:absolute;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 0 1px #081618a8,0 1px 6px #0005}
+#actor-ring span{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:#f3ff7b;color:#142b22;padding:0 5px;border-radius:4px;font-size:12px;font-weight:800;white-space:nowrap}
+#actor-tools{margin-top:10px}
+#actor-copy{margin-left:auto}
+textarea[data-copy-fallback]{width:100%;min-height:8em}
+#modal-detail{line-height:1.7;white-space:pre-line}
+.modal-box{max-height:95dvh;overflow:auto}
+.modal-vid{max-height:68dvh}
+.modal-head>div{flex:1}
+.modal-head .btn{flex-shrink:0}
+#modal-title{white-space:normal!important}
+#lab3d-scene-strip{display:flex;flex-wrap:wrap}
+#lab3d-scene-strip .pchip{white-space:normal;text-align:left}
+#review-3d-hint{padding:10px 14px}
+[hidden]{display:none!important}
+@media(max-width:900px){.review-intro{grid-template-columns:1fr 1fr;gap:16px}.review-cols{gap:10px}.review-compare .card{padding:10px}.review-viewer{height:76dvh}}
+@media(max-width:700px){
+ .review-cols,.review-intro{grid-template-columns:1fr}
+ .review-intro img{grid-row:1;max-height:225px}
+ .review-intro{gap:14px}.review-viewer{height:max(640px,82dvh)}
+ .modal-head{flex-wrap:wrap;gap:6px;padding:10px}.modal-head>div{flex-basis:100%;flex-wrap:wrap}
+ .modal-vid{max-height:54dvh}.review-stats{gap:12px}.review-stat b{font-size:19px}
+ #lab3d-scene-strip{flex-wrap:nowrap;overflow-x:auto}
+ #lab3d-scene-strip .pchip{max-width:80vw}
+}
+@media print{
+ body[data-active-tab="next"] #panel-next{display:block!important}
+ .review-heading button,.review-actions,#panel-next button{display:none!important}
+ .review-plan{display:block} .topbar{display:none!important}
+ .review-plan .card{break-inside:avoid;margin-bottom:8px;padding:10px}
+}
+</style>
+<main class="main">
+  <section class="panel active" role="tabpanel" id="panel-home"></section>
+  <section class="panel" role="tabpanel" id="panel-lab3d">
+    <div class="review-heading review-row between">
+      <div><h2>3D空間ビュー</h2><p>時刻で場面を選べます。3Dは攻撃の一部を再現しています。前後のプレーは動画で確認してください。</p></div>
+      <div class="review-row" id="lab3d-controls">
+        <button class="btn" data-view="viewer">3D</button><button class="btn" data-view="board">戦術ボード</button>
+        <a class="btn" target="_blank" rel="noopener" id="btn-lab3d-full">全画面で開く ↗</a>
+      </div>
+    </div>
+    <div id="lab3d-scene-strip" class="player-strip" role="tablist" aria-label="代表場面"></div>
+    <div id="lab3d-host" class="review-viewer" hidden>
+      <iframe id="lab3d-frame" title="3D空間ビュー / Tactical Lab" allowfullscreen></iframe>
+    </div>
+    <div class="card review-row between" id="lab3d-info-card"></div>
+  </section>
+  <section class="panel" role="tabpanel" id="panel-players">
+    <div class="review-heading review-row between"><h2>選手別カルテ</h2>
+      <div class="review-row"><button class="btn" data-step="-1" id="btn-prev-player">← 前の選手</button><button class="btn" data-step="1" id="btn-next-player">次の選手 →</button></div>
+    </div>
+    <div class="player-strip" id="player-strip" role="group" aria-label="選手選択"></div>
+    <div id="player-detail-root"></div>
+  </section>
+  <section class="panel" role="tabpanel" id="panel-coaching">
+    <div class="review-heading"><h2>指導・比較</h2><p>選手を選ぶと、その選手の良かった点と改善点を並べて確認できます。</p></div>
+    <div id="coaching-review-root"></div>
+  </section>
+  <section class="panel" role="tabpanel" id="panel-timeline">
+    <div class="review-heading review-row between"><h2>練習タイムライン</h2><span id="tl-match-count"></span></div>
+    <div id="timeline-root"></div>
+  </section>
+  <section class="panel" role="tabpanel" id="panel-matrix">
+    <div class="review-heading"><h2>マトリクス</h2><p>選手名を押すと、根拠となった映像をカルテで確認できます。</p></div>
+    <div id="matrix-root" class="card table-wrap"></div>
+  </section>
+  <section class="panel" role="tabpanel" id="panel-next">
+    <div class="review-heading review-row between"><h2>次回練習設計</h2><button class="btn" id="print-plan">チェックシートを印刷</button></div>
+    <div class="review-plan" id="next-plan-root"></div>
+  </section>
+  @@STUDIO_MARKUP@@
+<script>
+'use strict';
+var CLIPS = @@CLIPS@@;
+var PLAYERS = @@PLAYERS@@;
+var SCENES_3D = @@SCENES_3D@@;
+var INITIAL_ANNOTATIONS = @@INITIAL_ANNOTATIONS@@;
+var SESSION = @@SESSION@@;
+var STORAGE_KEY = 'sn_training_notes_v2:' + JSON.stringify(SESSION.scope);
+var activeTab = 'home', originTab = 'home', originScroll = 0;
+@@HELPERS@@
+@@MODAL@@
+@@STUDIO_JS@@
+
+
+const byId = id => document.getElementById(id);
+const mediaById = new Map(CLIPS.map(c => [c.id, c]));
+const byClip = new Map(SCENES_3D.filter(s => s.clip_id).map(s => [s.clip_id, s]));
+const matchLabel = name => /^M\d+$/.test(name) ? '第' + name.slice(1) + '試合' : name;
+const gameTime = c => [matchLabel(c.match), c.clock].filter(Boolean).join(' ');
+const label = c => [gameTime(c), c.title].filter(Boolean).join(' · ');
+const personalClip = (clip, player) => {
+  const detail = player?.events.find(e => e.clip_id === clip.id);
+  return detail?.detail ? {...clip, title:detail.title, player, entry:detail, events:[detail]} : clip;
+};
+function playerLabel(c, player) {
+  const n = player?.match_numbers?.[c.match];
+  return n == null ? player?.short_name : '#' + n + ' ' + player.short_name.replace(/^#\d+\s*/, '');
+}
+const timeOrder = (a,b) => (a.match || '').localeCompare(b.match || '', 'ja', {numeric:true})
+  || (a.start_sec || 0) - (b.start_sec || 0);
+function moments(p) {
+  const list = p.events.map(e => personalClip(mediaById.get(e.clip_id), p)).sort(timeOrder);
+  const pick = cat => list.find(c => c.id === p.primary[cat] && c.cat === cat) || list.find(c => c.cat === cat);
+  return {list, good:pick('good'), issue:pick('issue')};
+}
+function studioLabel(c) {
+  return [gameTime(c), ...c.players.map(id => playerLabel(c, PLAYERS.find(p => p.id === id)))].filter(Boolean).join(' · ');
+}
+const tag = c => '<span class="pill ' + (c.cat === 'unverified' ? 'warn' : c.cat) + '">' + esc(c.tag) + '</span>';
+const firstGood = mediaById.get(SESSION.featured) || CLIPS.find(c => c.cat === 'good' && byClip.has(c.id) && c.players.length)
+    || CLIPS.find(c => c.cat === 'good') || CLIPS[0];
+const statusText = (p) => p.events.length ? '良かった点 ' + p.good_count + '　改善点 ' + p.issue_count : '個別の評価なし';
+const noData = msg => '<div class="card review-empty">' + esc(msg) + '</div>';
+let activePlayer = PLAYERS.find(p => p.events.length) || PLAYERS[0];
+let filter = 'all', playerMatch = '', timelineFilter = 'all', matchFilter = '', pidFilter = '', comparePlayer = '';
+let scene = byClip.get(firstGood?.id) || SCENES_3D[0], sceneMode = 'viewer';
+let copyText = '';
+
+function switchTab(id) {
+  if (!byId('panel-' + id)) return;
+  if (activeTab !== id) {
+    document.querySelectorAll('.panel video').forEach(v => v.pause());
+    if (activeTab === 'lab3d') {
+      // Keep the frame while hidden. Removing src aborts the scene fetch and resets playback.
+      pauseEmbedded();
+      byId('lab3d-host').hidden = true;
+    }
+  }
+  activeTab = id;
+  document.body.dataset.activeTab = id;
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === id);
+    b.setAttribute('aria-selected', String(b.dataset.tab === id));
+  });
+  document.querySelectorAll('section.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + id));
+  if (id === 'studio') { resizeCanvas(); redrawCanvas(); }
+  if (id === 'lab3d') renderLab3d();
+  if (id === 'coaching') initCompare();
+  document.querySelector('.tab-btn.active')?.scrollIntoView({block:'nearest', inline:'center'});
+  window.scrollTo(0, 0);
+}
+
+function playButton(c, caption) {
+  return '<button type="button" class="btn btn-primary" data-patent-trigger="timeline-button-only" data-play-clip="' +
+    esc(c.id) + '"' + (c.player ? ' data-watch-player="' + esc(c.player.id) + '"' : '') + '>' + esc(caption) + '</button>';
+}
+function actions(c, includeScene = true) {
+  return '<div class="review-row">' + playButton(c, c.clock + ' を再生') +
+    (includeScene && byClip.has(c.id) ? '<button type="button" class="btn" data-open-3d="' + esc(c.id) + '">3Dで見る</button>' : '') +
+    '<button type="button" class="btn" data-edit-clip="' + esc(c.id) + '">動画スタジオ</button></div>';
+}
+function card(c) {
+  const obs = c.entry;
+  const details = [gameTime(c), obs?.shirt_number != null && '映像 #' + obs.shirt_number, obs?.aspect].filter(Boolean);
+  return '<article class="card review-card" data-clip-id="' + esc(c.id) + '" data-cat="' + esc(c.cat) + '">' +
+    '<div class="review-frame"><img loading="lazy" decoding="async" alt="" src="' + esc(c.thumb) + '">' +
+    (Number.isFinite(c.duration_sec) ? '<span>' + Math.round(c.duration_sec) + '秒</span>' : '') +
+    '</div><div class="review-card-info"><div class="review-row">' + tag(c) + '<span class="review-muted">' +
+    esc(details.join(' · ')) + '</span></div><h3>' + esc(c.title) + '</h3><p>' + esc(c.events[0].detail) + '</p>' +
+    (obs ? '<div class="review-cue"><strong>' + (c.cat === 'good' ? 'もう一度やるなら' : '次に試すこと') +
+      '</strong>　' + esc(obs.coaching_note) + '</div>' : '') + actions(c) + '</div></article>';
+}
+function playerLink(p) {
+  return '<button class="card review-person" data-open-player="' + esc(p.id) + '"><span class="review-num">' +
+    esc(p.short_name.match(/^#\d+/)?.[0] || p.id) + '</span><span><span class="review-title">' +
+    esc(p.short_name.replace(/^#\d+\s*/, '') || p.short_name) + '</span><br><span class="review-muted">' + esc(statusText(p)) + '</span></span></button>';
+}
+function renderHome() {
+  const c = firstGood;
+  const stat = (value, name) => '<div class="review-stat"><b>' + value + '</b><span class="review-muted">' + name + '</span></div>';
+  const jump = (id, text) => '<button class="btn" data-jump-tab="' + id + '">' + text + ' →</button>';
+  byId('panel-home').innerHTML =
+    '<div class="review-heading review-row between"><div><div class="review-label">コーチ指導分析</div><h2>' + esc(SESSION.title) + '</h2></div>' +
+    '<div class="review-stats">' + stat(CLIPS.length, 'クリップ') + stat(SCENES_3D.length, '3D場面') +
+    stat(CLIPS.filter(x => x.cat === 'good').length, '良かった場面') + stat(CLIPS.filter(x => x.cat === 'issue').length, '改善したい場面') +
+    (CLIPS.some(x => x.cat === 'unverified') ? stat(CLIPS.filter(x => x.cat === 'unverified').length, '要確認') : '') + '</div></div>' +
+    (c ? '<article class="card review-intro"><div><div class="review-row">' + tag(c) + '<span class="review-muted">' + esc(gameTime(c)) +
+      '</span></div><h2>' + esc(c.title) + '</h2><p>' + esc(c.events[0].detail) + '</p>' + actions(c) +
+      '</div><img src="' + esc(c.thumb) + '" alt=""></article>' : noData('視聴できるクリップはありません。')) +
+    '<div class="review-row review-actions">' + jump('lab3d', '3D空間ビュー') + jump('coaching', '指導・比較') +
+    jump('timeline', '全クリップ') + jump('next', '次回の練習') + '</div>' +
+    '<h3 class="review-section">選手別カルテ</h3><p class="review-muted">' +
+    PLAYERS.filter(p => p.events.length).length + ' / ' + PLAYERS.length + '人に個別所見　良かった点 ' +
+    PLAYERS.reduce((sum,p) => sum + p.good_count,0) + '件　改善点 ' + PLAYERS.reduce((sum,p) => sum + p.issue_count,0) +
+    '件</p><div class="review-grid review-roster">' + PLAYERS.map(playerLink).join('') +
+    '</div><p class="review-muted">映像で本人の動きを確認できた場面を、選手ごとに1件ずつ数えています。同じ攻撃に複数人が関わるため、映像の本数と所見の合計は異なる場合があります。</p>';
+}
+
+function chips(options, key, value) {
+  return options.map(([id, name]) => '<button class="pchip' + (value === id ? ' active' : '') +
+    '" aria-pressed="' + (value === id) + '" data-' + key + '="' + esc(id) + '">' + esc(name) + '</button>').join('');
+}
+function renderPlayer() {
+  const p = activePlayer, root = byId('player-detail-root');
+  if (!p) { root.innerHTML = noData('個別の記録はありません。'); return; }
+  const strip = byId('player-strip');
+  strip.innerHTML = chips(PLAYERS.map(x => [x.id, x.short_name]), 'open-player', p.id);
+  strip.scrollLeft = Math.max(0, strip.querySelector('.active').offsetLeft - strip.offsetLeft - 30);
+  const {list, good, issue} = moments(p);
+  const top = good || issue;
+  const strength = good ? p.weapon || good.events[0].detail : '';
+  const focus = issue ? p.issue || issue.events[0].coaching_note || issue.events[0].detail : '';
+  const phrase = p.cue || (!issue && top?.events[0].coaching_note);
+  const scores = Object.entries(p.scores).map(([k,v]) => '<span class="pill">' + esc(k) + ' ' + v + '</span>').join('');
+  const numbers = Object.entries(p.match_numbers);
+  const shirts = numbers.some(([,n]) => !p.short_name.startsWith('#' + n + ' ')) ?
+    '　映像の背番号　' + numbers.sort().map(([m,n]) => matchLabel(m) + ' #' + n).join(' ／ ') : '';
+  const head = '<div class="review-row between"><div><span class="review-title">' + esc(p.short_name) +
+    '</span><div class="review-muted">' + esc(p.role + shirts) + '</div></div><div class="review-row">' + scores +
+    '<span class="pill">' + esc(statusText(p)) + '</span></div></div>';
+  copyText = '';
+  if (!top) {
+    root.innerHTML = '<div class="card">' + head + '</div>' + noData('今回の映像で本人の関与を確認できた場面はありません。');
+    return;
+  }
+  const when = c => gameTime(c) + (c.entry?.shirt_number != null ? '　映像 #' + c.entry.shirt_number : '');
+  const summary = (c, text) => !c ? '' :
+    '<div class="review-message ' + c.cat + '"><div class="review-row between"><h4>' + esc(c.tag) +
+    '</h4><span class="review-muted">' + esc(when(c)) + '</span></div><p>' + esc(text) + '</p></div>';
+  copyText = [p.short_name, strength && '良かった点（' + when(good) + '）\n' + strength,
+    focus && '改善点（' + when(issue) + '）\n' + issue.events[0].detail +
+      (focus !== issue.events[0].detail ? '\n次に試すこと　' + focus : ''),
+    phrase && '次の合言葉　' + phrase].filter(Boolean).join('\n\n');
+  const choices = [...new Set(list.map(c => c.match).filter(Boolean))].sort();
+  const pool = list.filter(c => !playerMatch || c.match === playerMatch);
+  const selected = (cat) => pool.filter(c => cat === 'all' || c.cat === cat || (cat === '3d' && byClip.has(c.id)));
+  // Lead with a paired example and alternate both types so feedback is visible on mobile.
+  const promote = (cat, first) => selected(cat).sort((a,b) => Number(b === first) - Number(a === first));
+  const goodList = promote('good', good), issueList = promote('issue', issue);
+  const visible = filter === 'all' ? Array.from({length:Math.max(goodList.length, issueList.length)},
+    (_,i) => [goodList[i], issueList[i]]).flat().filter(Boolean) : selected(filter);
+  const opts = [['all','すべて'],['good','良かった点'],['issue','改善点']];
+  if (list.some(c => byClip.has(c.id))) opts.push(['3d','3D']);
+  root.innerHTML = '<section class="card review-coach">' + head +
+    '<div class="review-grid">' + summary(good,strength) + summary(issue,focus) + '</div>' +
+    '<div class="review-row between"><div><div class="review-label">1分フィードバック</div>' +
+    (phrase ? '<strong>' + esc(phrase) + '</strong>' : '') + '</div><div class="review-row">' +
+    '<button class="btn" id="copy-feedback">LINE／メモ用にコピー</button>' +
+    (good && issue ? '<button class="btn" data-compare-player="' + esc(p.id) + '">良かった点と改善点を比較</button>' : '') +
+    playButton(top, '代表クリップを再生') + '</div></div></section>' +
+    '<div class="review-row review-actions between"><div class="review-row">' +
+    chips(opts.map(([id,text]) => [id,text + ' (' + selected(id).length + ')']), 'pf', filter) + '</div>' +
+    (choices.length > 1 ? '<div class="review-row">' +
+      chips([['','全試合'], ...choices.map(m => [m,matchLabel(m)])], 'player-match', playerMatch) + '</div>' : '') +
+    '</div><div class="review-grid review-cards">' +
+    (visible.map(card).join('') || noData('この条件に該当する場面はありません。')) + '</div>';
+}
+async function copyFeedback(text = copyText, host = byId('player-detail-root')) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    let field = host.querySelector('textarea[data-copy-fallback]');
+    if (!field) {
+      field = document.createElement('textarea');
+      field.dataset.copyFallback = '';
+      field.setAttribute('aria-label', 'コピー用フィードバック');
+      host.append(field);
+    }
+    field.value = text;
+    field.select();
+    try { if (!document.execCommand('copy')) throw new Error(); }
+    catch { showToast('選択した文章をコピーしてください'); return; }
+    field.remove();
+  }
+  showToast('フィードバックをコピーしました');
+}
+
+function renderTimeline() {
+  const person = PLAYERS.find(p => p.id === pidFilter);
+  const pool = CLIPS.filter(c => (!matchFilter || c.match === matchFilter) && (!pidFilter || c.players.includes(pidFilter)));
+  const selected = id => pool.filter(c => id === 'all' || c.cat === id || (id === '3d' && byClip.has(c.id)));
+  const counts = id => selected(id).length;
+  const list = selected(timelineFilter).sort(timeOrder).map(c => personalClip(c,person));
+  const matches = [...new Set(CLIPS.map(c => c.match).filter(Boolean))].sort();
+  const annotated = PLAYERS.filter(p => p.events.length);
+  byId('tl-match-count').textContent = list.length + ' / ' + CLIPS.length + ' クリップ';
+  byId('timeline-root').innerHTML =
+    '<div class="review-row review-actions">' +
+    chips([['all','すべて'],['good','良かった点 (' + counts('good') + ')'],['issue','改善点 (' + counts('issue') + ')'],
+      ...(CLIPS.some(c => c.cat === 'unverified') ? [['unverified','要確認 (' + counts('unverified') + ')']] : []),['3d','3D (' + counts('3d') + ')']], 'polarity', timelineFilter) +
+    '</div>' + (matches.length > 1 ? '<div class="review-row review-actions">' +
+      chips([['','全試合'], ...matches.map(m => [m, matchLabel(m)])], 'match', matchFilter) + '</div>' : '') +
+    (annotated.length ? '<div class="review-row">' + chips([['','全員'], ...annotated.map(p=>[p.id,p.short_name])], 'pid', pidFilter) + '</div>' : '') +
+    '<div class="review-grid review-cards">' + (list.map(card).join('') || noData('この条件に該当する場面はありません。')) + '</div>';
+}
+
+
+function renderLab3d() {
+  const frame = byId('lab3d-frame'), info = byId('lab3d-info-card');
+  if (!scene) {
+    byId('lab3d-controls').hidden = true;
+    info.innerHTML = '利用できる3Dデータがありません。<button class="btn" data-jump-tab="timeline">映像を見る</button>';
+    return;
+  }
+  if (!scene.board) sceneMode = 'viewer';
+  const url = scene[sceneMode], c = mediaById.get(scene.clip_id);
+  byId('lab3d-scene-strip').innerHTML = chips(SCENES_3D.map(s => {
+    const linked = mediaById.get(s.clip_id);
+    return [s.id, linked ? gameTime(linked) : (s.label.match(/^M\d+ \d+:\d+/)?.[0] || s.label)];
+  }), 'sc3d', scene.id);
+  const strip = byId('lab3d-scene-strip');
+  strip.scrollLeft = Math.max(0, strip.querySelector('.active').offsetLeft - strip.offsetLeft - 30);
+  byId('lab3d-controls').querySelectorAll('[data-view]').forEach(b => {
+    const view = b.dataset.view;
+    b.hidden = !scene[view];
+    b.classList.toggle('btn-primary', view === sceneMode);
+    b.setAttribute('aria-pressed', String(view === sceneMode));
+  });
+  byId('btn-lab3d-full').href = url;
+  byId('lab3d-host').hidden = false;
+  if (frame.dataset.selectedUrl !== url) {
+    frame.parentElement.dataset.snLoading = 'true';
+    frame.dataset.selectedUrl = url;
+    frame.src = url;
+  }
+  info.innerHTML = '<div><div class="review-title">' + esc(c ? label(c) : scene.label) +
+    '</div><div class="review-muted">' + (c ? '3D区間　' + esc(scene.label) + '<br>' : '') + esc(c ? c.events[0].coaching_note : 'この場面の実映像は3D画面内でも再生できます。') +
+    '</div></div>' + (c ? actions(c, false) : (scene.video ? '<button class="btn" data-patent-trigger="timeline-button-only" id="scene-video">実映像を再生</button>' : ''));
+}
+// The embedded viewer also has a scene selector. Keep the report's replay target in sync.
+byId('lab3d-frame').addEventListener('load', e => {
+  const frame = e.currentTarget;
+  const selector = frame.contentDocument?.getElementById('clip');
+  if (!selector) return;
+  selector.addEventListener('change', () => {
+    const next = SCENES_3D.find(s => s.id === selector.value);
+    if (!next || activeTab !== 'lab3d') return;
+    scene = next; frame.dataset.selectedUrl = next.viewer; renderLab3d();
+  });
+});
+function pauseEmbedded() {
+  const doc = byId('lab3d-frame').contentDocument;
+  const reference = doc?.getElementById('referenceVideo');
+  const play = doc?.getElementById('play');
+  // A buffering reference can be paused while the 3D clock is still playing.
+  if (reference && (!reference.paused || play?.getAttribute('aria-label') === '停止')) play?.click();
+  doc?.querySelectorAll('video').forEach(v => v.pause());
+}
+// A marker is valid for a single reviewed frame. Hide it during playback or scrubbing.
+const stage = document.createElement('div');
+stage.className = 'review-modal-stage';
+modalVid.before(stage);
+stage.append(modalVid);
+stage.insertAdjacentHTML('beforeend', '<div hidden id="actor-ring" aria-hidden="true"><span></span></div>');
+stage.insertAdjacentHTML('afterend', '<div hidden id="actor-tools">' +
+  '<button type="button" class="btn" id="actor-seek" data-patent-trigger="timeline-button-only"></button>' +
+  '<span class="review-muted" id="actor-hint"></span>' +
+  '<button type="button" class="btn" id="actor-copy">この所見をコピー</button></div>');
+const ring = byId('actor-ring'), seek = byId('actor-seek');
+let marker = null, returnFocus = null;
+function positionMarker() {
+  ring.hidden = true;
+  if (!marker?.focus || !modalVid.paused || modalVid.seeking || !modalVid.videoWidth ||
+      Math.abs(modalVid.currentTime - marker.at_sec) > .016 || !stage.clientWidth) return;
+  const k = Math.min(modalVid.clientWidth / modalVid.videoWidth, modalVid.clientHeight / modalVid.videoHeight);
+  const w = k * modalVid.videoWidth, h = k * modalVid.videoHeight;
+  const [x,y,height] = marker.focus;
+  const size = Math.max(18, height * h * 1.22);
+  ring.style.width = ring.style.height = size + 'px';
+  ring.style.left = ((modalVid.clientWidth - w) / 2 + w*x) + 'px';
+  ring.style.top = ((modalVid.clientHeight - h) / 2 + h*y) + 'px';
+  ring.hidden = false;
+}
+['seeked','seeking','play','pause','timeupdate','loadeddata'].forEach(e => modalVid.addEventListener(e, positionMarker));
+if ('ResizeObserver' in window) new ResizeObserver(positionMarker).observe(stage);
+else window.addEventListener('resize',positionMarker);
+function setActor(c) {
+  returnFocus = document.activeElement;
+  marker = c?.entry;
+  byId('actor-tools').querySelector('textarea[data-copy-fallback]')?.remove();
+  ring.hidden = true;
+  modalVid.defaultPlaybackRate = modalVid.playbackRate = 1;
+  byId('actor-tools').hidden = !Number.isFinite(marker?.at_sec);
+  if (byId('actor-tools').hidden) return;
+  const name = playerLabel(c,c.player);
+  ring.firstChild.textContent = marker.shirt_number == null ? '注目' : '#' + marker.shirt_number;
+  seek.textContent = '注目場面で止める　' + fmtSec(marker.at_sec);
+  byId('actor-hint').textContent = name + (marker.focus ? ' の位置を静止画に表示します。' : ' の動きに注目。');
+}
+byId('actor-copy').onclick = () => {
+  const parts = ['modal-sub','modal-title','modal-detail'].map(id => byId(id).textContent);
+  copyFeedback(parts.join('\n'), byId('actor-tools'));
+};
+seek.onclick = () => {
+  if (!marker) return;
+  modalVid.pause();
+  modalVid.currentTime = marker.at_sec;
+  positionMarker();
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && modalBg.classList.contains('open')) closeCinemaModal();
+});
+new MutationObserver(() => {
+  if (modalBg.classList.contains('open')) {
+    modalBg.querySelector('.modal-box').scrollTop = 0;
+    byId('btn-modal-close').focus({preventScroll:true});
+  } else {
+    marker = null;
+    returnFocus?.focus({preventScroll:true});
+  }
+}).observe(modalBg,{attributes:true, attributeFilter:['class']});
+function showWatch(clipId, playerId) {
+  const clip = mediaById.get(clipId);
+  if (!clip) return;
+  const c = personalClip(clip, PLAYERS.find(p => p.id === playerId));
+  pauseEmbedded();
+  document.querySelectorAll('video').forEach(v => v.pause());
+  setActor(c);
+  byId('btn-modal-edit').hidden = false;
+  const note = c.entry?.coaching_note;
+  const detail = c.events[0].detail + (note ? '\n' + (c.cat === 'good' ? 'もう一度やるなら' : '次に試すこと') + '　' + note : '');
+  const sub = [gameTime(c), c.tag, c.player && playerLabel(c,c.player), c.entry?.aspect].filter(Boolean).join(' · ');
+  openCinemaModal(clipId, c.title, detail, sub);
+}
+function initCompare(force = false) {
+  const root = byId('coaching-review-root');
+  if (!force && root.dataset.player === comparePlayer) return;
+  root.querySelectorAll('video').forEach(v => v.pause());
+  root.dataset.player = comparePlayer;
+  const eligible = PLAYERS.filter(p => p.good_count && p.issue_count);
+  const player = eligible.find(p => p.id === comparePlayer);
+  const pair = player && moments(player);
+  const ref = pair?.good || firstGood;
+  const other = pair?.issue || CLIPS.find(c => c.cat === 'issue' && c !== ref) || CLIPS.find(c => c !== ref);
+  if (!other) {
+    root.innerHTML = (ref ? card(ref) : '') + noData('比較には2本の映像が必要です。');
+    return;
+  }
+  function side(key, selected, name) {
+    return '<div class="card"><select id="compare-' + key + '" aria-label="' + name + '">' +
+      (pair ? pair.list.filter(c => c.cat === selected.cat) : CLIPS).map(c => '<option value="' + esc(c.id) + '"' +
+        (c.id === selected.id ? ' selected' : '') + '>' + esc(label(c)) + '</option>').join('') +
+      '</select><div class="review-media"><video id="dual-vid-' + key + '" controls playsinline preload="auto"></video></div>' +
+      '<div id="compare-text-' + key + '"></div></div>';
+  }
+  const picker = eligible.length ? '<label class="review-field review-actions">比較する選手<select id="compare-player">' +
+    '<option value="">チーム全体</option>' + eligible.map(p => '<option value="' + esc(p.id) + '"' +
+      (p === player ? ' selected' : '') + '>' + esc(p.short_name) + '</option>').join('') + '</select></label>' : '';
+  root.innerHTML = picker + '<div class="review-grid review-cols review-compare">' + side('good', ref, '左の映像') +
+    side('fix', other, '右の映像') + '</div><div class="review-row review-actions">' +
+    '<button type="button" class="btn btn-primary" id="dual-play">同時再生</button><button class="btn" id="dual-pause">一時停止</button>' +
+    '<button class="btn" id="dual-reset">先頭に戻す</button><button class="btn" id="dual-speed">0.5倍速</button>' +
+    '<span role="status" id="dual-message"></span></div>' +
+    '<div id="meeting-comments"></div>';
+  if (picker) byId('compare-player').onchange = e => {
+    comparePlayer = e.target.value;
+    initCompare();
+    byId('compare-player').focus({preventScroll:true});
+  };
+  function meeting() {
+    if (player) return;
+    const visible = ['good','fix'].map(id => byId('compare-' + id).value);
+    byId('meeting-comments').innerHTML = SESSION.tempo.filter(t => !t.clip_ids?.length || t.clip_ids.some(id => visible.includes(id))).map(t=>'<div class="card review-summary"><strong>' + esc(t.topic) + '</strong><p>' +
+      esc(t.observation) + '</p><div class="review-cue">' + esc(t.coaching_tip) + '</div></div>').join('');
+  }
+  const videos = Array.from(root.querySelectorAll('video'));
+  const stop = () => videos.forEach(v => v.pause());
+  function reset() { stop(); videos.forEach(v => { if (v.readyState) v.currentTime = 0; }); }
+  let speed = 1;
+  for (const key of ['good', 'fix']) {
+    const select = byId('compare-' + key), v = byId('dual-vid-' + key);
+    const update = () => {
+      reset();
+      const c = personalClip(mediaById.get(select.value), player);
+      v.poster = c.thumb; v.src = c.video; v.defaultPlaybackRate = v.playbackRate = speed;
+      byId('compare-text-' + key).innerHTML = tag(c) +
+        (player ? '　' + esc(playerLabel(c,player)) + ' · ' + esc(gameTime(c)) : '') +
+        '<p>' + esc(c.events[0].detail) + '</p>' +
+        (c.events[0].coaching_note ? '<div class="review-cue">' + esc(c.events[0].coaching_note) + '</div>' : '');
+      byId('dual-message').textContent = '';
+      meeting();
+    };
+    select.onchange = update;
+    update();
+  }
+  byId('dual-play').onclick = async () => {
+    if (videos.some(v => v.ended)) reset();
+    byId('dual-message').textContent = '';
+    try { await Promise.all(videos.map(v => v.play())); }
+    catch { stop(); byId('dual-message').textContent = '各映像の再生ボタンからも確認できます。'; }
+  };
+  byId('dual-pause').onclick = stop;
+  byId('dual-reset').onclick = reset;
+  byId('dual-speed').onclick = () => {
+    speed = speed === 1 ? .5 : 1;
+    videos.forEach(v => { v.defaultPlaybackRate = v.playbackRate = speed; });
+    byId('dual-speed').textContent = speed === 1 ? '0.5倍速' : '等速に戻す';
+  };
+}
+function renderMatrix() {
+  byId('matrix-root').innerHTML = '<table class="review-table"><thead><tr><th>選手</th><th>対象場面</th><th>強み</th><th>次回のテーマ</th><th>合言葉</th></tr></thead><tbody>' +
+    PLAYERS.map(p => '<tr><td><button class="btn" data-open-player="' + esc(p.id) + '">' + esc(p.short_name) + '</button></td>' +
+      '<td>' + esc(statusText(p)) + '</td><td>' + esc(p.weapon || '—') + '</td><td>' + esc(p.issue || '—') + '</td><td>' +
+      esc(p.cue || '—') + '</td></tr>').join('') + '</tbody></table>';
+}
+function renderPlan() {
+  const root = byId('next-plan-root');
+  root.innerHTML = SESSION.plan.map((b,i) => '<article class="card"><div class="review-label">' + (i+1) + '　' + esc(b.duration) +
+    '</div><h3 class="review-title">' + esc(b.drill) + '</h3><p>' + esc(b.focus) + '</p>' +
+    (b.cue ? '<div class="review-cue">' + esc(b.cue) + '</div>' : '') +
+    (b.criteria ? '<label><input type="checkbox" value="' + i + '">' + esc(b.criteria) + '</label>' : '') +
+    '</article>').join('') || noData('次回の練習メニューは未登録です。');
+  root.querySelectorAll('input').forEach(box => {
+    const key = STORAGE_KEY + ':check:' + box.value;
+    try { box.checked = localStorage.getItem(key) === '1'; } catch {}
+    box.onchange = () => {
+      try { localStorage.setItem(key, box.checked ? '1' : '0'); }
+      catch { showToast('この端末ではチェックを保存できません'); }
+    };
+  });
+  byId('print-plan').onclick = () => window.print();
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.tab || d.jumpTab) {
+    byId('studio-return-bar').classList.remove('show');
+    switchTab(d.tab || d.jumpTab);
+  } else if (d.openPlayer || d.step) {
+    const n = PLAYERS.length;
+    if (!n) return;
+    activePlayer = d.step ? PLAYERS[(PLAYERS.indexOf(activePlayer) + Number(d.step) + n) % n] : PLAYERS.find(p => p.id === d.openPlayer);
+    filter = 'all'; playerMatch = ''; switchTab('players'); renderPlayer();
+  } else if (d.pf || 'playerMatch' in d) {
+    if (d.pf) filter = d.pf;
+    if ('playerMatch' in d) { playerMatch = d.playerMatch; filter = 'all'; }
+    renderPlayer();
+    const key = d.pf ? 'pf' : 'playerMatch';
+    Array.from(byId('player-detail-root').querySelectorAll('button')).find(x => x.dataset[key] === d[key])?.focus({preventScroll:true});
+  } else if (d.comparePlayer) {
+    comparePlayer = d.comparePlayer;
+    initCompare(true);
+    switchTab('coaching');
+  } else if (d.polarity || 'match' in d || 'pid' in d) {
+    if (d.polarity) timelineFilter = d.polarity;
+    if ('match' in d) matchFilter = d.match;
+    if ('pid' in d) pidFilter = d.pid;
+    renderTimeline();
+  } else if (d.playClip) showWatch(d.playClip, d.watchPlayer);
+  else if (d.editClip) openInStudio(d.editClip);
+  else if (b.getAttribute('data-open-3d')) {
+    scene = byClip.get(b.getAttribute('data-open-3d'));
+    sceneMode = 'viewer'; switchTab('lab3d');
+  } else if (d.sc3d || d.view) {
+    if (d.sc3d) scene = SCENES_3D.find(s => s.id === d.sc3d);
+    if (d.view) sceneMode = d.view;
+    renderLab3d();
+  } else if (b.id === 'scene-video' && scene?.video) {
+    pauseEmbedded();
+    setActor(null);
+    modalClipId = null;
+    byId('btn-modal-edit').hidden = true;
+    byId('modal-sub').textContent = '3D同期映像';
+    byId('modal-title').textContent = scene.label;
+    byId('modal-detail').textContent = '';
+    modalVid.src = scene.video;
+    modalBg.classList.add('open'); modalVid.play().catch(() => {});
+  } else if (b.id === 'copy-feedback') copyFeedback();
+});
+renderHome(); renderPlayer(); renderTimeline(); renderMatrix(); renderPlan();
+renderStudioClipFilters();
+if (firstGood) loadStudioClip(firstGood.id);
+</script>
+@@RESPONSIVE@@
+@@LOADING@@
+</body>
+</html>
