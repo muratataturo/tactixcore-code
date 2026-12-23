@@ -30,7 +30,7 @@ main { display:grid; grid-template-columns:minmax(280px,38%) minmax(0,1fr); flex
 .source { background:#060a0f; display:flex; flex-direction:column; border-right:1px solid var(--line) }
 .video-tools,.caption { justify-content:space-between; flex-wrap:wrap; padding:9px 12px; color:var(--muted); font-size:11.5px }
 .caption b { color:var(--text); font-size:12px }
-.video-box { margin:auto; position:relative; width:100% }
+.video-box { margin:0; position:relative; width:100% }
 video { width:100%; display:block; max-height:54dvh; background:black }
 #annotation-ink { position:absolute; pointer-events:none }
 .video-tools button { flex-shrink:0 }
@@ -46,13 +46,15 @@ video { width:100%; display:block; max-height:54dvh; background:black }
 .key i { margin-right:-4px }
 .key .own { background:#39b8f0 }
 .key .opp { background:#f56a57 }
-.info { padding:12px 14px; background:var(--panel); border-top:1px solid var(--line); align-items:start; gap:16px }
-.comment { flex:1 }
+.info { flex:1 1 155px; flex-direction:column; overflow:auto; scrollbar-width:thin; padding:16px; background:var(--panel); border-top:1px solid var(--line); align-items:start; gap:16px }
+.comment { width:100% }
 h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
 #sc-desc { font-size:12.6px; line-height:1.72 }
 #sc-meta,#media-error { font-size:11.8px; color:var(--muted); margin-top:5px }
 #media-error { padding-inline:12px; color:#fec685 }
-#sc-zones { flex:0 0 36%; display:flex; flex-direction:column; gap:5px }
+#sc-zones { width:100%; display:flex; flex-direction:column; gap:7px }
+.space { background:#172732; padding:7px 10px; border:1px solid #2b3e4b; border-radius:6px }
+#sc-meta { padding-top:8px; border-top:1px solid var(--line) }
 #sc-zones:empty { display:none }
 .space { display:flex; gap:8px; align-items:baseline; font-size:12px; color:#d4e3ec }
 .space b { width:9px; height:9px; flex:none }
@@ -63,17 +65,19 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
 @media(max-width:940px) {
   .heading { flex:1 0 100% }
   main { grid-template-columns:minmax(230px,37%) 1fr }
-  .info { flex-wrap:wrap; gap:8px }
-  #sc-zones { flex:1 0 100%; flex-flow:row wrap; gap:6px 16px }
+  .info { gap:8px; padding:10px }
 }
 @media(max-width:680px) {
   header { padding:8px; gap:7px }
   h1 { font-size:12.5px }
   .badge { font-size:10px }
   .controls { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding:2px }
-  .controls button { flex:none; padding:7px 8px }
+  .controls button,.controls select { flex:none; padding:7px 8px }
   main { display:flex; flex-direction:column }
-  .source { border:0 }
+  .source { display:contents }
+  .court { order:1 }
+  .info { order:2 }
+  #sc-zones { flex-flow:row wrap }
   .caption { padding:5px 9px }
   .video-tools { padding:5px 8px }
   .video-tools button { padding:4px 7px }
@@ -84,7 +88,7 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
   .timeline { flex-wrap:wrap }
   .scene-nav { flex:1 0 100% }
   #sc-desc { font-size:12px }
-  .info { padding:10px 12px; flex:1; align-content:start }
+  .info { padding:10px 12px; flex:none }
   .hint { top:5px }
   .key { bottom:5px }
 }
@@ -94,9 +98,11 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
 <header>
   <div class="heading"><span class="badge">Vertex AI 推定 3D</span><h1 id="sc-title" aria-live="polite"></h1></div>
   <div class="controls" role="group" aria-label="カメラ">
-    <button data-cam="focus">局面を拡大</button><button data-cam="iso">全体俯瞰</button>
+    <button data-cam="focus">自由視点</button><button data-cam="iso">全体俯瞰</button>
+    <button data-cam="shoulder">選手肩越し</button><select id="subject" aria-label="視点の選手" hidden></select>
     <button data-cam="top">真上</button><button data-cam="goal">ゴール裏</button>
-    <button data-cam="side">サイド</button><button id="reset-cam">視点リセット</button>
+    <button data-cam="side">タッチライン</button><button id="orbit" aria-pressed="false">360°周回</button>
+    <button id="guides" aria-pressed="true">戦術図</button><button id="reset-cam">リセット</button>
     <button id="expand" hidden>全画面</button>
   </div>
 </header>
@@ -113,6 +119,10 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
       <button id="rewind">先頭へ戻す</button>
       <label>速度 <select id="speed"><option value="1">1.0倍</option><option value=".75">0.75倍</option><option value=".5">0.5倍</option></select></label>
     </div>
+    <div class="info">
+      <div class="comment"><h2>この場面の観察</h2><p id="sc-desc"></p><p id="sc-meta"></p></div>
+      <div id="sc-zones"></div>
+    </div>
   </div>
   <div class="court">
     <canvas id="c" tabindex="0" aria-label="3Dピッチ。矢印キーで回転、プラスとマイナスで拡大縮小"></canvas>
@@ -120,10 +130,6 @@ h2 { font-size:12px; color:#9fdabd; margin:0 0 3px }
     <div class="key"><i class="own"></i>自チーム<i class="opp"></i>相手</div>
   </div>
 </main>
-<div class="info">
-  <div class="comment"><h2>この場面の観察</h2><p id="sc-desc"></p><p id="sc-meta"></p></div>
-  <div id="sc-zones"></div>
-</div>
 <nav class="timeline" aria-label="全@@COUNT@@場面">
   <div class="scene-nav" id="scene-list"></div>
   <a class="link" id="lab-link" href="../../../tactical_lab/full.html">Tactical Lab ↗</a>
@@ -139,7 +145,11 @@ const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
 let scene, width, height, yaw, pitch, target, distance, f, preset = 'focus', zoom = 1;
 const TAU = 2 * Math.PI;
 
-const views = { focus:[-.33,.70], iso:[-.25,.87], top:[0,Math.PI/2], goal:[-Math.PI/2,.38], side:[0,.36] };
+const views = { focus:[-.31,.30], iso:[-.25,.79], top:[0,Math.PI/2], goal:[-Math.PI/2,.23], side:[0,.16], shoulder:[0,.19] };
+const subject=byId('subject');
+function anchor() {
+  return scene.tokens.find(t=>t.id===subject.value) || scene.tokens[0];
+}
 function bounds() {
   if (preset === 'iso' || preset === 'top') return [[-2,107],[-1,69]];
   const points = scene.tokens.map(p => [p.x,p.y]);
@@ -155,7 +165,15 @@ function bounds() {
 function frameCourt() {
   const [xs,ys] = bounds();
   target = [(xs[0]+xs[1])/2,(ys[0]+ys[1])/2];
-  f = Math.max(width,height)*1.22;
+  f = Math.max(width,height)*(preset==='side' ? .56 : preset==='focus' ? .97 : 1.04);
+  if (preset==='shoulder') {
+    const person=anchor();
+    // A tactical observer stands behind one model, not a recovered camera.
+    target=[person.x+6*Math.sin(yaw)+.78*Math.cos(yaw), person.y-6*Math.cos(yaw)+.78*Math.sin(yaw)];
+    distance=12.4;
+    f=Math.max(width,height)*.79*zoom;
+    return;
+  }
   distance = 0;
   for (const x of xs) for (const y of ys) for (const z of [0,2.5]) {
     const [u,v,d] = camera(x,y,z);
@@ -174,16 +192,34 @@ function project(x,y,z=0) {
   const [u,v,d] = camera(x,y,z), depth = distance+d, k = f/Math.max(depth,1);
   return { x:width/2+u*k, y:height*.51-v*k, k, depth };
 }
+// Clip in camera space before projection. A low viewpoint can put the
+// touchline and part of a stand behind the camera.
 function path(points, stroke, weight=1, fill, closed=false) {
+  const near=.35;
+  const vertices=points.map(p=>camera(...p));
+  if (!vertices.length) return;
+  const screen=(v,d,move)=>ctx[move?'moveTo':'lineTo'](width/2+f*v[0]/d,height*.51-f*v[1]/d);
   ctx.beginPath();
-  for (const [i,p] of points.entries()) {
-    const q=project(...p);
-    if (i) ctx.lineTo(q.x,q.y); else ctx.moveTo(q.x,q.y);
+  let started=false;
+  let a=closed ? vertices.at(-1) : vertices[0], da=distance+a[2];
+  for (const b of vertices) {
+    const db=distance+b[2];
+    if ((da<near)!==(db<near)) {
+      const t=(near-da)/(db-da);
+      screen([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])],near,!started);
+      started=closed || db>=near;
+    }
+    if (db>=near) {
+      screen(b,db,!started);
+      started=true;
+    }
+    a=b; da=db;
   }
   if (closed) ctx.closePath();
   if (fill) { ctx.fillStyle=fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle=stroke; ctx.lineWidth=weight; ctx.stroke(); }
 }
+
 function box(x,y,w,h,fill,stroke,weight) {
   path([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],stroke,weight,fill,true);
 }
@@ -217,16 +253,122 @@ function goal(x,dir) {
   path([[back,a],[back,a,h],[x,a,h],[x,b,h],[back,b,h],[back,b]],white,1.4);
   path([[x,a],[x,a,h],[x,b,h],[x,b]],white,2.1);
 }
-function turf() {
-  const chalk='rgba(244,255,238,.86)';
-  // The skirt, boards, markings and net share the same perspective as the players.
-  box(-6,-5,117,78,'#284839','#94aeb0',1);
-  for (let i=0;i<20;i++) {
-    const x=i*5.25;
-    box(x,0,5.27,68,i%2 ? '#4c965a' : '#599f5f');
+function sky() {
+  // Keep the horizon tied to camera tilt, even when the lens is zoomed.
+  const horizon=height*.51-f*Math.tan(pitch)+Math.min(height*.16,f*.15);
+  const sky=ctx.createLinearGradient(0,Math.min(-1,horizon-height*.33),0,Math.max(0,horizon));
+  sky.addColorStop(0,'#548ed2'); sky.addColorStop(.52,'#afd5f8');
+  sky.addColorStop(.85,'#fae6d9'); sky.addColorStop(1,'#ffd6b6');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,width,height);
+  if (horizon<0) {
+    const shade=ctx.createRadialGradient(width/2,height/2,0,width/2,height/2,Math.max(width,height)*.68);
+    shade.addColorStop(0,'#687f78');shade.addColorStop(1,'#28413e');
+    ctx.fillStyle=shade;ctx.fillRect(0,0,width,height);
+    return;
   }
+  const sx=width/2+Math.sin(yaw+.9)*f*.58, sy=horizon-f*.14, size=f*.43;
+  const glow=ctx.createRadialGradient(sx,sy,0,sx,sy,size);
+  glow.addColorStop(0,'#fffdd6f5');glow.addColorStop(.12,'#ffe8b0aa');glow.addColorStop(1,'#fff2d600');
+  ctx.fillStyle=glow;ctx.fillRect(0,0,width,height);
+  // Distant, low silhouettes beyond the open stands.
+  for (let j=0;j<2;j++) {
+    ctx.beginPath();ctx.moveTo(0,horizon+height);
+    for (let x=0;x<=width+5;x+=5) {
+      const t=(x-width/2)/f-yaw+j*.91;
+      const ridge=Math.sin(13*t)+.34*Math.sin(31*t)+.21*Math.cos(51*t)+.075*Math.cos(117*t);
+      ctx.lineTo(x,horizon-f*(.044-j*.023+ridge*.013));
+    }
+    ctx.lineTo(width,horizon+height);ctx.fillStyle=j?'#849ba6':'#a5b3bf';ctx.fill();
+  }
+}
+function grandstand(length,point) {
+  // The banks widen at the corners. Markings, steps and rails all share world units.
+  const band=(d,z,back,h,color,trim)=>{
+    path([point(-d,d,z),point(length+d,d,z),point(length+back,back,h),point(-back,back,h)],null,0,color,true);
+    if(trim)path([point(-back,back,h),point(length+back,back,h)],trim,1);
+  };
+  band(4,0,20,0,'#51616c');
+  band(18,6.1,18,7.6,'#a2bcca99','#f7fafb');
+  for (let i=-12;i<=length+12;i+=8) path([point(i,18,6.1),point(i,18,7.55)],'#d9e6ec',1);
+  for (let j=2;j>=0;j--) {
+    const d=6+j*4, z=1+j*1.7;
+    band(d,z,d+4,z+1.8,['#536c85','#47617a','#617c94'][j],'#d5e3eb');
+    for(let i=0;i<4;i++) {
+      const a=d+i+.24, h=z+i*.45;
+      path([point(-a,a,h),point(length+a,a,h)],'#263e5599',1.5);
+      path([point(-a,a,h+.16),point(length+a,a,h+.16)],'#acc4d97d',.85);
+    }
+    for(let k=-1;k<=Math.ceil(length/13)+1;k++) {
+      const x=k*13;
+      if(x < -d || x>length+d) continue;
+      path([point(x-.72,d,z),point(x+.72,d,z),point(x+.72,d+4,z+1.8),point(x-.72,d+4,z+1.8)],null,0,'#bac6cb',true);
+      path([point(x,d,z+.6),point(x,d+4,z+2.4)],'#e7ecee',.9);
+      path([point(x,d,z),point(x,d,z+.65)],'#eef6fa',1);
+    }
+    band(d,z-.52,d,z,'#35495d','#dee6ec');
+    path([point(-d,d,z+.49),point(length+d,d,z+.49)],'#ffffffbb',.78);
+  }
+  band(4,0,4,1,'#1b3447','#ff6636');
+  for (let i=2;i<length;i+=9) {
+    path([point(i,4,.06),point(i,4,.93)],'#9eb4bf',.6);
+    path([point(i+.6,4,.43),point(i+1.8,4,.43)],'#f3f6f4bb',1.25);
+  }
+}
+function floodlight(x,y) {
+  const p=project(x,y,17);
+  if (p.depth<2 || p.x<-40 || p.x>width+40 || p.y>height+60) return;
+  const r=clamp(p.k*.7,2,19);
+  const base=project(x,y,4);
+  segment(base,p,'#5a7085',r*.48);segment(base,p,'#e7edf1',r*.23);
+  const shine=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,r*4.8);
+  shine.addColorStop(0,'#fffffbae');shine.addColorStop(1,'#ffffff00');
+  disk(p.x,p.y,r*4.8,shine);
+  ctx.fillStyle='#486178';ctx.fillRect(p.x-2.25*r,p.y-1.2*r,4.5*r,2.4*r);
+  for (const i of [-1.5,-.5,.5,1.5]) for (const j of [-.5,.5]) {
+    disk(p.x+i*r,p.y+j*r,r*.43,'#ffffed','#fbe5d1',.5);
+  }
+}
+function stadium() {
+  sky();
+  const x=target[0]-distance*Math.cos(pitch)*Math.sin(yaw);
+  const y=target[1]+distance*Math.cos(pitch)*Math.cos(yaw);
+  box(-19,-19,143,106,'#647b88');
+  box(-11,-11,127,90,'#435766');
+  box(-8,-8,121,84,'#749074');
+  box(-6,-6,117,80,'#518151');
+  const balcony=pitch>.55;
+  if(y>0 || balcony)grandstand(105,(u,d,z)=>[u,-d,z]);
+  if(y<68 || balcony)grandstand(105,(u,d,z)=>[u,68+d,z]);
+  if(x>0 || balcony)grandstand(68,(u,d,z)=>[-d,u,z]);
+  if(x<105 || balcony)grandstand(68,(u,d,z)=>[105+d,u,z]);
+  if (pitch<1.1) for (const a of [-1,1]) for (const b of [-1,1]) {
+    if ((x-52.5)*a<53 && (y-34)*b<34) floodlight(52.5+62*a,34+44*b);
+  }
+}
+
+const grass=document.createElement('canvas');
+grass.width=grass.height=192;
+{
+  const surface=grass.getContext('2d'), noise=surface.createImageData(192,192);
+  let seed=17;
+  for (let i=0;i<noise.data.length;i+=4) {
+    seed=48271*seed%2147483647;
+    noise.data.set(seed%2 ? [239,255,165,seed%24] : [16,52,27,seed%26],i);
+  }
+  surface.putImageData(noise,0,0);
+}
+
+function turf() {
+  const chalk='rgba(244,255,238,.91)';
+  // The skirt, boards, markings and net share the same perspective as the players.
+  box(-4,-4,113,76,'#337753');
+  const stripe=105/18;
+  for (let i=0;i<18;i++) {
+    box(i*stripe,0,stripe+.025,68,i%2 ? '#368753' : '#48995e');
+  }
+  box(0,0,105,68,ctx.createPattern(grass,'repeat'));
   const light=ctx.createLinearGradient(0,0,0,height);
-  light.addColorStop(0,'#c9ecac34'); light.addColorStop(.65,'#09291809'); light.addColorStop(1,'#142f2069');
+  light.addColorStop(0,'#fff29357'); light.addColorStop(.58,'#a3f19311'); light.addColorStop(1,'#153c2952');
   box(0,0,105,68,light, chalk,1.3);
   path([[52.5,0],[52.5,68]],chalk,1.35);
   path(polygon(52.5,34,9.15,9.15),chalk,1.25);
@@ -241,15 +383,9 @@ function turf() {
       const angle = d>0 ? (y===0 ? 0 : -Math.PI/2) : (y===0 ? Math.PI/2 : Math.PI);
       path(polygon(x,y,1,1,0,angle,Math.PI/2),chalk,1);
       path([[x,y],[x,y,1.5]],'#fff',1.1);
-      path([[x,y,1.5],[x+.6,y,1.28],[x,y,1.06]],null,0,'#ffbe43',true);
+      path([[x,y,1.5],[x+.6,y,1.28],[x,y,1.06]],null,0,'#fc451c',true);
     }
     goal(x,-d);
-  }
-  for (const y of [-3.8,71.8]) {
-    for(let i=0;i<18;i++){
-      const x=i*6-1.5;
-      path([[x,y],[x+5.95,y],[x+5.95,y,.95],[x,y,.95]],'#b5cad256',.6,i%3 ? '#193548':'#16636a',true);
-    }
   }
 }
 function directions() {
@@ -261,7 +397,7 @@ function directions() {
   }
   for(const a of scene.arrows) {
     const p = project(a.x1,a.y1,.12), q=project(a.x2,a.y2,.12);
-    if (Math.hypot(p.x-q.x,p.y-q.y)<4) continue;
+    if (p.depth<.4 || q.depth<.4 || Math.hypot(p.x-q.x,p.y-q.y)<4) continue;
     segment(p,q,'#041c2f75',4.5);
     segment(p,q,a.color,2.8);
     ctx.save(); ctx.translate(q.x,q.y); ctx.rotate(Math.atan2(q.y-p.y,q.x-p.x));
@@ -294,9 +430,9 @@ function marker(p,label,edge,placed) {
 
 function player(t,point,labels) {
   const {x,y}=t, k=point.k;
-  if (point.depth<1 || point.x<-30 || point.x>width+30 || point.y<-25 || point.y>height+90) return;
+  if (point.depth<1 || point.x<-60 || point.x>width+60 || point.y<-25 || point.y>height+220) return;
   if(t.team==='ball') {
-    const ball=project(x,y,.16), r=clamp(k*.18,3.3,10);
+    const ball=project(x,y,.14), r=clamp(k*.14,3.3,16);
     disk(point.x+1,point.y+1.6,r,'#0005');
     sphere(ball,r,'#fff','#c6d3d6'); disk(ball.x,ball.y,r*.4,'#222');
     return;
@@ -308,45 +444,95 @@ function player(t,point,labels) {
   const angle = ball ? Math.atan2(ball.y-y,ball.x-x) : own ? 0 : Math.PI;
   const co=Math.cos(angle),si=Math.sin(angle);
   // Illustrative standing models face the marker. Enlarge distant figures to keep each one legible.
-  const scale=clamp((width>520?20:13.5)/k,1.15,4);
+  const scale=preset==='shoulder'?1:clamp((width>520?21:14)/k,1.1,4);
   const unit=scale*k;
   function joint(side,forward,z) {
     return project(x+scale*(co*forward-si*side),y+scale*(si*forward+co*side),z*scale);
   }
-  const shade=(a,b,c,w)=>{segment(a,b,'#0a1d3085',unit*w+1.2);segment(a,b,c,unit*w);};
-  const shadow=joint(.52,-.8,0);
-  segment(point,shadow,'#0f2c2473',unit*.38);
-  ctx.beginPath();ctx.ellipse(point.x,point.y,unit*.46,unit*.22,0,0,TAU);ctx.fillStyle='#16341fa6';ctx.fill();
-  const upper=joint(0,.08,1.37), waist=joint(0,0,.97);
+  if (pitch>1.39) {
+    disk(point.x,point.y,clamp(unit*.42,5,22),shirt,'#fff',1.45);
+    labels.push({head:{...point,y:point.y-unit*.32},label:t.id,edge:light});
+    return;
+  }
+  // Rounded tapered segments share projected joints. The normal across each
+  // segment controls the kit highlight, including when seen from close behind.
+  const cloth=[light,shirt,dark], pants=own ? ['#43628d',shorts,'#090f23'] : ['#ffffff',shorts,'#aebec7'];
+  const skin=['#ebc5ab','#bd896c','#82503a'];
+  const boot=['#818795','#242839','#0c111c'];
+  function taper(a,b,ra,rb,palette) {
+    const length=Math.hypot(b.x-a.x,b.y-a.y)||.01;
+    const dx=(b.y-a.y)/length,dy=(a.x-b.x)/length;
+    const r=unit*Math.max(ra,rb), l=unit*ra, m=unit*rb;
+    const g=ctx.createLinearGradient(a.x-r*dx,a.y-r*dy,a.x+r*dx,a.y+r*dy);
+    const reverse=dx+.35*dy<0;
+    g.addColorStop(0,palette[reverse?2:0]);g.addColorStop(.48,palette[1]);g.addColorStop(1,palette[reverse?0:2]);
+    ctx.beginPath();
+    ctx.moveTo(a.x-l*dx,a.y-l*dy);ctx.lineTo(b.x-m*dx,b.y-m*dy);
+    ctx.quadraticCurveTo(b.x-dy*m,b.y+dx*m,b.x+m*dx,b.y+m*dy);
+    ctx.lineTo(a.x+l*dx,a.y+l*dy);
+    ctx.quadraticCurveTo(a.x+dy*l,a.y-dx*l,a.x-l*dx,a.y-l*dy);
+    ctx.closePath();ctx.fillStyle=g;ctx.fill();
+    ctx.strokeStyle='#14201955';ctx.lineWidth=.52;ctx.stroke();
+  }
   const sides=[-1,1].sort((a,b)=>joint(b,0,0).depth-joint(a,0,0).depth);
+  const lit=(side,forward,height)=>project(
+    x+scale*(co*forward-si*side-.68*height),y+scale*(si*forward+co*side+.48*height),0);
+  ctx.save();
+  ctx.translate(point.x,point.y);ctx.scale(1,.28+.5*Math.sin(pitch));
+  const contact=ctx.createRadialGradient(0,0,.04*unit,0,0,.62*unit);
+  contact.addColorStop(0,'#1325139c');contact.addColorStop(1,'#10281300');
+  disk(0,0,.62*unit,contact);ctx.restore();
+  for (const sign of sides) segment(lit(sign*.22,sign*.16,0),lit(sign*.1,0,.94),'#0a231f59',unit*.117);
+  segment(lit(0,0,.9),lit(0,.18,1.46),'#0a231f62',unit*.34);
+  const shadow=lit(0,.19,1.67);
+  disk(shadow.x,shadow.y,unit*.105,'#0a231f55');
   for(const sign of sides) {
-    const foot=joint(sign*.23,sign*.15,.08), knee=joint(sign*.17,.11+sign*.085,.48);
-    shade(foot,joint(sign*.23,sign*.15+.14,.065),'#182029',.13);
-    shade(foot,knee,shirt,.14);
-    segment(knee,joint(sign*.17,.11+sign*.085,.42),'#fff',unit*.13);
-    shade(knee,joint(sign*.14,0,.87),'#c09677',.155);
-    shade(joint(sign*.15,.07,.62),joint(sign*.11,0,.94),shorts,.215);
+    const a=sign*.15, foot=joint(sign*.22,a,.085), knee=joint(sign*.185,.12+sign*.11,.48);
+    taper(joint(sign*.22,a-.035,.047),joint(sign*.235,a+.17,.043),.058,.072,boot);
+    taper(joint(.11*sign,0,.9),knee,.107,.069,skin);
+    taper(knee,foot,.06,.037,skin);
+    taper(joint(sign*.19,.106+sign*.114,.41),foot,.073,.042,cloth);
+    segment(joint(sign*.19,.106+sign*.114,.395),joint(sign*.194,.088+sign*.116,.375),'#f5f6f4',unit*.124);
+    taper(joint(sign*.22,a,.055),joint(sign*.235,a+.16,.038),.045,.049,boot);
+    taper(joint(sign*.1,0,.93),joint(sign*.153,.073+sign*.066,.61),.116,.108,pants);
   }
-  shade(waist,upper,dark,.43);
-  segment({x:waist.x-.04*unit,y:waist.y},{x:upper.x-.04*unit,y:upper.y},shirt,unit*.34);
-  for(const sign of sides) {
-    const elbow=joint(.32*sign,-.055*sign,1.09);
-    shade(elbow,joint(.36*sign,.14-.065*sign,.86),'#c49e7f',.12);
-    shade(elbow,joint(.22*sign,.07,1.39),shirt,.16);
-    segment(joint(.22*sign,.07,1.4),joint(.1*sign,.08,1.43),light,.07*unit);
+  function arm(sign) {
+    const shoulder=joint(sign*.212,.105,1.4), elbow=joint(sign*.308,-.035*sign,1.095);
+    const hand=joint(sign*.37,.226-.14*sign,.945);
+    taper(shoulder,elbow,.066,.058,skin);
+    taper(elbow,hand,.057,.036,skin);
+    sphere(hand,unit*.049,skin[0],skin[2]);
+    taper(shoulder,joint(sign*.276,.044-.038*sign,1.22),.089,.079,cloth);
+    segment(shoulder,joint(.136*sign,.095,1.441),light,.022*unit);
   }
-  const head=joint(0,.105,1.64);
-  sphere(head,unit*.166,'#dfb99b','#855338');
-  disk(head.x-.012*unit,head.y-.055*unit,unit*.148,'#2a2527');
-  if (pitch>1.28) disk(point.x,point.y,Math.max(4,unit*.34),shirt,'#fff',1.3);
-  labels.push({head:joint(0,.11,1.87),label:t.id,edge:light});
+  const waist=joint(0,0,.935), chest=joint(0,.11,1.4);
+  const breadth=.18+.061*Math.abs(co*Math.sin(yaw)-si*Math.cos(yaw));
+  arm(sides[0]);
+  taper(joint(0,.121,1.4),joint(0,.186,1.586),.093,.073,skin);
+  taper(joint(0,0,.81),joint(0,.02,.956),.166,.198,pants);
+  taper(waist,chest,.176,breadth,cloth);
+  segment(joint(-.17,.135,1.41),joint(.17,.135,1.41),shirt,unit*.065);
+  if(unit>39 && co*Math.sin(yaw)-si*Math.cos(yaw)>.63) {
+    const mid=joint(0,.006,1.245);
+    ctx.fillStyle=own?'#093258':'#fff9e3';ctx.textBaseline='middle';ctx.textAlign='center';
+    ctx.font='bold '+Math.round(unit*.155)+'px system-ui';ctx.fillText(t.id,mid.x,mid.y);
+  }
+  arm(sides[1]);
+  const head=joint(0,.194,1.628);
+  sphere(head,unit*.126,skin[0],skin[2]);
+  const hair=joint(0,.166,1.676);
+  ctx.beginPath();ctx.ellipse(hair.x,hair.y,unit*.126,unit*.099,0,0,TAU);
+  ctx.fillStyle='#27222a';ctx.fill();
+  labels.push({head:joint(0,.19,1.81),label:t.id,edge:light});
 }
+
 function paint() {
   if (!scene || !width || !height) return;
   frameCourt();
   ctx.clearRect(0,0,width,height);
   ctx.lineJoin='round';ctx.lineCap='round';
-  turf();directions();
+  stadium();turf();
+  if (byId('guides').getAttribute('aria-pressed')==='true') directions();
   const labels=[], occupied=[];
   const tokens=scene.tokens.map(t=>({t,p:project(t.x,t.y)})).sort((a,b)=>b.p.depth-a.p.depth);
   for(const {t,p} of tokens) player(t,p,labels);
@@ -367,25 +553,58 @@ function cameraMode(key) {
   preset=key;
   [yaw,pitch]=views[key];
   if (key==='goal' && !scene.isDef) yaw=Math.PI/2;
+  subject.hidden=key!=='shoulder';
+  if (!subject.hidden) {
+    const t=anchor(), ball=scene.tokens.find(t=>t.team==='ball') || {x:52.5,y:34};
+    yaw=Math.atan2(ball.x-t.x,t.y-ball.y);
+  }
+  stopOrbit();
   zoom=1;
   document.querySelectorAll('[data-cam]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cam===key)));
   schedule();
 }
 for(const button of document.querySelectorAll('[data-cam]')) button.onclick=()=>cameraMode(button.dataset.cam);
 byId('reset-cam').onclick=()=>cameraMode('focus');
+byId('guides').onclick=e=>{
+  const toggle=e.currentTarget;
+  toggle.setAttribute('aria-pressed',String(toggle.getAttribute('aria-pressed')!=='true'));
+  schedule();
+};
+subject.onchange=()=>cameraMode('shoulder');
+let orbitId=0,lastTime=0;
+function stopOrbit(){
+  cancelAnimationFrame(orbitId);
+  orbitId=0;
+  byId('orbit').setAttribute('aria-pressed','false');
+}
+function orbit(t){
+  yaw+=Math.max(0,Math.min(t-lastTime,75))*.00024;
+  lastTime=t; schedule();
+  orbitId=requestAnimationFrame(orbit);
+}
+byId('orbit').onclick=()=>{
+  if (orbitId) return stopOrbit();
+  if (preset!=='focus') cameraMode('focus');
+  byId('orbit').setAttribute('aria-pressed','true');
+  lastTime=performance.now(); orbitId=requestAnimationFrame(orbit);
+};
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) stopOrbit(); });
 let drag=null;
 canvas.onpointerdown=e=>{
-  if (e.button!==0 || drag) return;
+  if (!e.isPrimary || e.button!==0 || drag) return;
+  stopOrbit();
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch};
   canvas.setPointerCapture(e.pointerId);
 };
 canvas.onpointermove=e=>{
   if(!drag || e.pointerId!==drag.id) return;
   yaw=drag.yaw+(e.clientX-drag.x)*.009;
-  pitch=clamp(drag.pitch-(e.clientY-drag.y)*.008,.23,Math.PI/2);
+  pitch=clamp(drag.pitch-(e.clientY-drag.y)*.008,.08,Math.PI/2);
   schedule();
 };
-canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=()=>{ drag=null; };
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
+  if (e.pointerId===drag?.id) drag=null;
+};
 canvas.addEventListener('wheel',e=>{
   if(e.ctrlKey || e.metaKey) return;
   const updated=clamp(zoom*Math.exp(-e.deltaY*.002),.6,2.8);
@@ -397,11 +616,11 @@ canvas.onkeydown=e=>{
   if(e.key==='ArrowRight') yaw+=.1;
   else if(e.key==='ArrowLeft') yaw-=.1;
   else if(e.key==='ArrowUp') pitch=Math.min(Math.PI/2,pitch+.09);
-  else if(e.key==='ArrowDown') pitch=Math.max(.23,pitch-.09);
+  else if(e.key==='ArrowDown') pitch=Math.max(.08,pitch-.09);
   else if(e.key==='+'||e.key==='=') zoom=Math.min(2.8,zoom*1.1);
   else if(e.key==='-') zoom=Math.max(.6,zoom/1.1);
   else return;
-  e.preventDefault();schedule();
+  e.preventDefault();stopOrbit();schedule();
 };
 new ResizeObserver(resize).observe(canvas);
 const expand=byId('expand');
@@ -468,6 +687,9 @@ new ResizeObserver(showInk).observe(video);
 const list=byId('scene-list');
 function selectScene(selected) {
   scene=selected;
+  const previous=subject.value || 'D1';
+  subject.replaceChildren(...scene.tokens.filter(t=>t.team!=='ball').map(t=>new Option(t.id,t.id)));
+  if ([...subject.options].some(o=>o.value===previous)) subject.value=previous;
   byId('sc-title').textContent=scene.title;
   byId('sc-meta').textContent=scene.residual+'。位置や動きは元映像で確認してください。';
   byId('sc-desc').textContent=scene.desc || '観察記録はありません。';
@@ -503,6 +725,13 @@ else {
 }
 selectScene(SCENES.find(s=>s.id===initial)||SCENES[0]);
 resize();
+if (parent !== window && window.name === 'vertex-review') {
+  document.addEventListener('keydown', event => {
+    if (event.key==='Escape' && !event.isComposing && !document.fullscreenElement) {
+      parent.postMessage({type:'vertex-collapse'},location.protocol==='file:' ? '*' : location.origin);
+    }
+  });
+}
 </script>
 </body>
 </html>

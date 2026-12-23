@@ -1,6 +1,6 @@
 {
   "name": "tactixcore-code",
-  "version": "0.136.0",
+  "version": "0.137.0",
   "private": true,
   "description": "Local agent development environment and CLI for soccer analysis and coding",
   "type": "module",
@@ -27,6 +27,8 @@
     "runtime/opponent-scouting-gameplan/templates/*.html",
     "runtime/vertex-review/scripts/*.py",
     "runtime/vertex-review/templates/*.html",
+    "runtime/vertex-review/templates/video_studio.css",
+    "runtime/vertex-review/templates/video_studio.js",
     "docs/analysis-inputs.md",
     "docs/opponent-scouting-gameplan.md",
     "docs/own-team-antigravity.md",

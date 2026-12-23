@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory() as td:
     assert '</script>突破' not in viewer
     assert '<\\\\/script>突破' in viewer
     assert 'Vertex AI 推定 3D' in viewer
+    assert 'data-cam="shoulder"' in viewer and 'id="subject"' in viewer and 'id="orbit"' in viewer
+    assert 'id="scene-list"' in lab and 'id="pitch"' in lab
     assert 'Voronoi' in lab and '12×8 xT' in lab
     first, second = scenes_doc['scenes']
     assert 'Demo FC &lt;i&gt; @@SCENES_JSON@@' in viewer and 'Demo FC &lt;i&gt; @@SCENES_JSON@@' in lab
@@ -55,6 +57,11 @@ with tempfile.TemporaryDirectory() as td:
     assert second['source'] == 'formation_example' and second['ink'] == [] and second['timeSec'] is None
     assert (run_dir / 'blender_3d/reconstruction/clip_01/comparison.jpg').is_file()
     assert (run_dir / 'blender_3d/reconstruction/clip_02/comparison.jpg').is_file()
+    first_row = report_data["clip_audits"][0]
+    for invalid in ([first_row, first_row], [dict(first_row,polarity='unverified')], [dict(first_row,observation=" ")]):
+        result = generate_tactical_3d(clips, {"clip_audits":invalid}, seeded, run_dir / "excluded")
+        assert result == {"generated":False, "count":0}
+        assert not (run_dir / "excluded").exists()
 print('TACTICAL_3D_OK')
 `;
   const out = execFileSync('python3', ['-c', py], { encoding: 'utf8' });

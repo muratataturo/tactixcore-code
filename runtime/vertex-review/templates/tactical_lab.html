@@ -5,62 +5,78 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>@@TITLE@@ | Tactical Lab</title>
 <style>
-:root { color-scheme:dark; --bg:#080e14; --panel:#101b24; --line:#2b3a48; --ink:#edf4f9; --muted:#afbecc;
-  --accent:#9be4bd; --own:#67ceff; --opp:#ffa499 }
+:root { color-scheme:light; --bg:#f6f9f7; --panel:#fff; --line:#dce6df; --ink:#172b26; --muted:#52675e;
+  --accent:#205d43; --own:#126995; --opp:#ae4534 }
 * { box-sizing:border-box; min-width:0 }
 [hidden] { display:none !important }
-body { margin:0; font:13px/1.68 Inter,"Noto Sans JP",-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;
-  background:var(--bg); color:var(--ink); height:100dvh; display:flex; flex-direction:column; overflow-wrap:anywhere }
-header,.header-label,.toggles { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
-header { background:linear-gradient(#18232d,#10181f); border-bottom:1px solid var(--line); padding:8px 12px;
-  justify-content:space-between; gap:10px }
+body { margin:0; font:13px/1.65 Inter,-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+  background:var(--bg); color:var(--ink); height:100dvh; display:flex; flex-direction:column; overflow-wrap:anywhere;
+  font-feature-settings:"palt" 1; -webkit-font-smoothing:antialiased }
+header,.header-label,.toggles,.library h2 { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+header { background:white; border-bottom:1px solid var(--line); padding:11px 16px; justify-content:space-between; gap:10px }
 .header-label { gap:10px }
-#sc-title { font-size:14px }
-.badge { font-size:11.5px; padding:2px 9px; border-radius:20px; background:#153426; color:#aff2ce; border:1px solid #37664f; font-weight:600 }
-.btn { background:#192631; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 9px;
-  font:inherit; font-size:11.8px; font-weight:600; cursor:pointer; text-decoration:none }
-.btn:hover,.scene-item:hover { border-color:#72c8a4 }
-.btn[aria-pressed=true],.scene-item[aria-pressed=true] { background:#235740; border-color:#55a57f }
-:focus-visible { outline:2px solid #7fcfff; outline-offset:2px }
-main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(248px,26%) }
-.board-wrap { display:flex; align-items:center; justify-content:center; padding:12px; min-height:260px }
-#pitch { width:100%; height:100%; max-width:calc((100dvh - 80px) * 1.53); aspect-ratio:108/71; background:#264c3b;
-  border-radius:8px; border:1px solid #344c48; touch-action:none }
+#sc-title { font-size:14px; font-weight:600 }
+.badge { font-size:11.5px; padding:2px 9px; border-radius:6px; background:#e9f4eb; color:var(--accent); font-weight:600 }
+.btn { background:white; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:6px 11px;
+  font:inherit; font-size:12px; font-weight:500; cursor:pointer; text-decoration:none }
+.btn:hover,.scene-item:hover { border-color:#89b3a0 }
+.btn[aria-pressed=true] { color:white; background:var(--accent); border-color:var(--accent) }
+:focus-visible { outline:2px solid #126995; outline-offset:2px }
+main { flex:1; min-height:0; padding:14px; display:grid; gap:14px;
+  grid-template:"library pitch" minmax(270px,1fr) "library detail" minmax(160px,auto) / minmax(215px,22%) minmax(0,1fr) }
+.board-wrap { grid-area:pitch; display:flex; align-items:center; justify-content:center; border-radius:10px;
+  min-height:0; background:linear-gradient(160deg,#254c3d,#162d26); overflow:hidden }
+#pitch { display:block; width:100%; height:100%; touch-action:none; max-width:100% }
 #pitch g:focus-visible { outline:none }
 #pitch g:focus-visible circle { stroke:white; stroke-width:.67 }
-.side { background:var(--panel); border-left:1px solid var(--line); padding:12px; overflow:auto;
-  scrollbar-width:thin; display:flex; flex-direction:column; gap:12px }
-.side>* { flex-shrink:0 }
-.card { font-size:12.5px; line-height:1.72 }
-.card h2 { color:var(--accent); font-size:12px; margin:0 0 5px }
-.card+.card { border-top:1px solid var(--line); padding-top:10px }
+.side { grid-area:detail; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:14px; max-height:235px; overflow:auto }
+.library,.card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; box-shadow:0 1px 2px #12291e08 }
+.library { grid-area:library; display:flex; flex-direction:column; min-height:0 }
+.library h2,.card h2 { font-size:13px; margin:0 0 6px; font-weight:600 }
+.library h2 { justify-content:space-between; margin-bottom:12px }
+.library h2 small { color:var(--accent); font-size:11px; border-radius:6px; padding:2px 7px; background:#e9f4eb }
+.card { font-size:12.5px; line-height:1.66 }
 .card p { margin:5px 0 }
-.kpi { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-block:8px 4px }
-.kpi div { background:#162634; border:1px solid var(--line); border-radius:7px; padding:7px; text-align:center; font-size:11.5px }
-.kpi b { display:block; font-size:21px; color:var(--own); font-variant-numeric:tabular-nums }
+.kpi { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:9px 0 }
+.kpi div { background:#eef7fb; color:#354f5b; border-radius:6px; padding:5px 10px; text-align:center; font-size:11.5px;
+  display:flex; justify-content:space-between; align-items:center; gap:6px }
+.kpi div+div { background:#fef2ed }
+.kpi b { font-size:19px; font-family:ui-monospace,monospace; font-weight:600; color:var(--own) }
 #kpi-opp { color:var(--opp) }
+.area { height:6px; margin:8px 0 12px; border-radius:6px; background:#e46c58; overflow:hidden }
+.area span { display:block; height:100%; background:#259ace }
 .muted { color:var(--muted); font-size:11.5px }
-.scene-list { display:grid; gap:5px; padding-bottom:6px }
-.scene-item { display:flex; align-items:center; gap:8px; width:100%; text-align:left; background:#101922;
-  border:1px solid var(--line); border-radius:7px; padding:7px 9px; color:var(--ink); font-size:12px; cursor:pointer }
-.scene-item small { color:#d6e1ed; margin-left:auto; font-size:11px; white-space:nowrap }
-@media(max-width:820px) {
-  main { grid-template-columns:1fr; grid-template-rows:minmax(215px,56%) minmax(200px,1fr) }
-  .side { border:0; border-top:1px solid var(--line) }
-  .board-wrap { padding:8px; min-height:0 }
-  .kpi { margin-block:5px }
-  .kpi div { padding:5px 9px; display:flex; justify-content:center; align-items:center; gap:5px }
+.scene-list { display:flex; flex-direction:column; gap:6px; margin:-3px; padding:3px; overflow:auto; scrollbar-width:thin }
+.scene-item { display:grid; grid-template-columns:76px 1fr; grid-template-rows:auto auto; column-gap:9px; width:100%;
+  text-align:left; background:white; border:1px solid var(--line); border-radius:7px; padding:6px; color:var(--ink);
+  font:inherit; font-size:12px; line-height:1.45; cursor:pointer; flex:none }
+.scene-item img { grid-row:1/3; width:76px; aspect-ratio:16/9; object-fit:cover; border-radius:5px; align-self:center }
+.scene-item small { grid-column:2; grid-row:1; color:var(--muted); font:11px/1.5 ui-monospace,monospace }
+.scene-item span { grid-row:2; grid-column:2 }
+.scene-item[aria-pressed=true] { border-color:var(--accent); background:#ebf4ed }
+@media(max-width:980px) {
+  main { grid-template:"pitch" minmax(230px,1fr) "detail" auto "library" auto / minmax(0,1fr); padding:10px; gap:10px }
+  .library { padding:8px }
+  .library h2 { display:none }
+  .scene-list { flex-direction:row; overflow-x:auto; padding:3px; margin:-3px }
+  .scene-item { width:192px }
+  .side { gap:10px; max-height:225px }
   .kpi b { font-size:17px }
 }
-@media(max-width:530px) {
+@media(max-width:660px) {
   header { padding:8px; gap:7px }
   .toggles { display:grid; grid-template-columns:1fr 1fr; width:100% }
   .btn { padding:6px 3px; text-align:center }
   #sc-title { font-size:12px }
-  main { grid-template-rows:max(205px, min(65vw,55%)) minmax(230px,1fr) }
-  .board-wrap { padding:4px }
-  .side { padding:9px 10px; gap:9px }
+  main { min-height:auto; grid-template-rows:min(64vw,325px) auto auto; padding:7px; gap:7px }
+  .side { display:block; max-height:none; overflow:visible }
+  .card { padding:10px }
+  .card+.card { margin-top:7px }
+  .library { max-height:105px }
+  .kpi { margin:6px 0 }
+  .kpi div { padding:4px 6px; gap:3px }
 }
+
 </style>
 </head>
 <body>
@@ -78,7 +94,10 @@ main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) m
   <div class="board-wrap">
     <svg id="pitch" viewBox="-1.5 -1.5 108 71" aria-label="Tactical Lab ピッチ"></svg>
   </div>
-  <aside class="side">
+  <aside class="library"><h2>シーンライブラリ <small id="total"></small></h2>
+    <div class="scene-list" id="scene-list" aria-label="場面の一覧"></div>
+  </aside>
+  <div class="side">
     <div class="card">
       <h2>練習用の仮配置</h2>
       <div class="muted" id="sc-meta"></div>
@@ -86,20 +105,20 @@ main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) m
         <div><b id="kpi-own">—</b><span>自チームの面積比</span></div>
         <div><b id="kpi-opp">—</b><span>相手の面積比</span></div>
       </div>
+      <div class="area" aria-hidden="true"><span id="area-own"></span></div>
       <p>選手をドラッグするか、選択して矢印キーで動かします。</p>
       <div class="muted">各選手に最も近い領域の広さを比べます。変更はこの画面で場面ごとに保持します。</div>
       <p id="xt-note" class="muted" hidden>黄色の濃さは右のゴールに近いほど高くなる参考値です。映像からの実測値とは異なります。</p>
     </div>
     <div class="card"><h2>この場面の観察</h2><p id="sc-desc"></p></div>
-    <div class="scene-list" id="scene-list" aria-label="場面の一覧"></div>
-  </aside>
+  </div>
 </main>
 <script>
 const SCENES = @@SCENES_JSON@@;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const svg = document.getElementById("pitch");
 document.getElementById("v3d-link").hidden = parent !== window && window.name === "vertex-review";
-let showVoronoi = true, showXt = false, dragIdx = -1;
+let showVoronoi = true, showXt = false, drag = null;
 const hashId = location.hash.slice(1);
 let active = Math.max(0, SCENES.findIndex(s => s.id === hashId));
 let tokens = [];
@@ -159,6 +178,8 @@ function drawBoard(){
   const percent=showVoronoi && players.length ? Math.round(territory(players)) : null;
   document.getElementById('kpi-own').textContent=percent==null?'—':percent+'%';
   document.getElementById('kpi-opp').textContent=percent==null?'—':100-percent+'%';
+  document.querySelector('.area').hidden=percent==null;
+  document.getElementById('area-own').style.width=(percent || 0)+'%';
   document.getElementById('xt-note').hidden=!showXt;
   // Optional 12x8 xT-inspired threat grid (higher toward right attacking box)
   if (showXt){
@@ -216,7 +237,11 @@ function drawBoard(){
       moveToken(idx, tk.x + delta[0], tk.y + delta[1]);
       svg.querySelector('[data-idx="' + idx + '"]').focus({preventScroll: true});
     });
-    g.addEventListener("pointerdown", e => { dragIdx = idx; svg.setPointerCapture(e.pointerId); });
+    g.addEventListener("pointerdown", e => {
+      if (drag || !e.isPrimary || e.button !== 0) return;
+      svg.setPointerCapture(e.pointerId);
+      drag = { index:idx, pointer:e.pointerId };
+    });
     svg.append(g);
   });
 }
@@ -224,7 +249,7 @@ function drawBoard(){
 function selectScene(idx, requested=false){
   active = Math.max(0, Math.min(SCENES.length - 1, idx));
   const s = SCENES[active]; if (!s) return;
-  dragIdx = -1;
+  drag = null;
   if (!layouts.has(s.id)) layouts.set(s.id, (s.tokens || []).map(token => ({...token})));
   tokens = layouts.get(s.id);
   document.getElementById("sc-title").textContent = s.title;
@@ -233,22 +258,31 @@ function selectScene(idx, requested=false){
   document.getElementById("sc-desc").textContent = s.desc || "";
   document.getElementById("v3d-link").href = `../blender_3d/reconstruction/viewer/index.html?clip=${encodeURIComponent(s.id)}`;
   document.querySelectorAll(".scene-item").forEach((b, i) => b.setAttribute("aria-pressed", String(i === active)));
+  // Center the selection while preserving a complete first row in the library.
+  const first=list.firstElementChild, horizontal=list.scrollWidth>list.clientWidth;
+  const step=horizontal?first.offsetWidth+6:first.offsetHeight+6;
+  const visible=Math.max(1,Math.floor((horizontal?list.clientWidth:list.clientHeight)/step));
+  const start=list.children[Math.max(0,active-Math.floor(visible/2))];
+  list.scrollTop=horizontal?0:start.offsetTop-first.offsetTop;
+  list.scrollLeft=horizontal?start.offsetLeft-first.offsetLeft:0;
   drawBoard();
 }
 
 svg.addEventListener("pointermove", e => {
-  if (dragIdx < 0) return;
+  if (drag?.pointer !== e.pointerId) return;
   const matrix = svg.getScreenCTM();
   if (!matrix) return;
   const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
-  moveToken(dragIdx, pt.x, pt.y);
+  moveToken(drag.index, pt.x, pt.y);
 });
 function moveToken(idx, x, y) {
   tokens[idx].x = Number(Math.max(3, Math.min(102, x)).toFixed(2));
   tokens[idx].y = Number(Math.max(3, Math.min(65, y)).toFixed(2));
   drawBoard();
 }
-for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(event, () => { dragIdx = -1; });
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  svg.addEventListener(event, e => { if (e.pointerId === drag?.pointer) drag = null; });
+}
 document.getElementById("tog-voronoi").onclick = e => { showVoronoi = !showVoronoi; e.currentTarget.setAttribute("aria-pressed", String(showVoronoi)); drawBoard(); };
 document.getElementById("tog-xt").onclick = e => { showXt = !showXt; e.currentTarget.setAttribute("aria-pressed", String(showXt)); drawBoard(); };
 document.getElementById("reset-pos").onclick = () => {
@@ -262,11 +296,16 @@ document.getElementById("export-json").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 };
 const list = document.getElementById("scene-list");
+document.getElementById('total').textContent=SCENES.length+'場面';
 SCENES.forEach((s, i) => {
   const b = document.createElement("button"); b.type = "button"; b.className = "scene-item";
   const l = document.createElement("span"); l.textContent = s.shortLabel;
   const sm = document.createElement("small"); sm.textContent = s.time;
-  b.append(l, sm); b.onclick = () => switchTo(i);
+  const photo=document.createElement('img');
+  photo.loading='lazy';photo.alt='';
+  photo.src='../thumbs/'+encodeURIComponent(s.clipId)+'.jpg';
+  photo.onerror=()=>{photo.hidden=true;};
+  b.append(photo,l,sm); b.onclick = () => switchTo(i);
   list.append(b);
 });
 function switchTo(i, requested=false) {
@@ -288,6 +327,13 @@ window.addEventListener("hashchange", () => {
   if (i >= 0 && i !== active) selectScene(i);
 });
 selectScene(active,true);
+if (parent !== window && window.name === 'vertex-review') {
+  document.addEventListener('keydown', event => {
+    if (event.key==='Escape' && !event.isComposing && !document.fullscreenElement) {
+      parent.postMessage({type:'vertex-collapse'},location.protocol==='file:' ? '*' : location.origin);
+    }
+  });
+}
 </script>
 </body>
 </html>

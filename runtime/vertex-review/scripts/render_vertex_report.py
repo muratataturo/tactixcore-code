@@ -76,7 +76,8 @@ def standalone_report(data, clips, meta, mode, run_dir, has_base_3d, cost_info, 
                 for scene in rows(payload.get("scenes") if isinstance(payload, dict) else None):
                     sid, cid = scene.get("id"), scene.get("clipId") or scene.get("id")
                     if isinstance(sid, str) and CLIP_ID.fullmatch(sid) and isinstance(cid, str):
-                        scenes.append({"id": sid, "clipId": cid})
+                        scenes.append({"id": sid, "clipId": cid,
+                                       "waitForScene": not has_base_3d and payload.get("schema") == "vertex-tactical-3d/v1"})
             except (ValueError, OSError):
                 pass  # An optional spatial artifact must never hide the report.
     note = ("指定された3Dバンドルのうち、映像と対応する場面を表示します。" if has_base_3d else

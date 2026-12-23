@@ -68,6 +68,16 @@ test('worktree inspect detects gitignored local files and removes worktree safel
   assert.ok(inspected.ignored.includes('.env.local'));
   assert.ok(inspected.dirty.some(d => d.path === 'index.mjs'));
 
+  // Detaching after inspection must not unlink the checkout or delete its original branch.
+  const runGit = args => execFileSync('git', args, { cwd: snap.rootPath, encoding: 'utf8' }).trim();
+  runGit(['switch', '-q', '--detach']);
+  await assert.rejects(c.dispatch('worktreeInspect', { id }), { code: 'WORKTREE_CHANGED' });
+  await assert.rejects(c.action('worktreeRemove', { confirm: true, deleteBranch: true }, id),
+    { code: 'WORKTREE_CHANGED' });
+  assert.equal(runGit(['rev-parse', snap.thread.branch]), head);
+  assert.equal((await c.read(id)).branch, snap.thread.branch);
+  runGit(['switch', '-q', snap.thread.branch]);
+
   await c.action('worktreeRemove', { confirm: true, deleteBranch: true }, id);
   const after = await c.read(id);
   assert.equal(after.branch, null);
