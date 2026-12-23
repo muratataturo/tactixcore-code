@@ -77,6 +77,9 @@ function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVid
       team: Type.String({ minLength: 1, maxLength: 80 }),
       video: Type.String({ minLength: 1, maxLength: 2048 }),
       opponent: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+      teamName: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+      player: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+      maxClips: Type.Optional(Type.Integer({ minimum: 4, maximum: 40 })),
       ownKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
       opponentName: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
       opponentKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
@@ -95,6 +98,9 @@ function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVid
         team: params.team,
         videos: [params.video],
         opponent: params.opponent,
+        teamName: params.teamName,
+        maxClips: params.maxClips,
+        player: params.player,
         ownKit: params.ownKit,
         opponentName: params.opponentName,
         opponentKit: params.opponentKit,
@@ -106,7 +112,7 @@ function fileTools({ workspace, mode, signal, progress, propose, onPlan, planVid
         thinkingLevel: params.thinkingLevel ?? 'medium'
       });
       onPlan?.(planned);
-      progress('動画分析計画を作成', planned.fields.team_id + ' / ' + planned.fields.coverage);
+      progress('動画分析計画を作成', planned.fields.coverage);
       return withSteers('Plan card created for human approval (SHA-256: ' + planned.fields.plan_sha256.slice(0, 14) + '). Ask the user to review and click 分析を実行 to run it.');
     }
   });

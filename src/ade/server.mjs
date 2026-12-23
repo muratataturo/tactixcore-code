@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, createWriteStream, lstatSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
@@ -198,6 +200,40 @@ function streamEvents(host, req, res, activeStreams) {
   sendCursorSafe();
 }
 
+// Only pinned standalone team reviews get a bundle. The isolated helper verifies
+// the display files against evidence.json before streaming any bytes to the client.
+async function sendReportBundle(res, bundle) {
+  const helper = fileURLToPath(new URL('../../runtime/vertex-review/scripts/report_bundle.py', import.meta.url));
+  const child = spawn('python3', ['-I', '-B', helper, bundle.engineDir, bundle.bundleDigest], {
+    stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: { PATH: process.env.PATH }
+  });
+  const finished = once(child, 'close').then(([code]) => code, () => -1);
+  const controller = new AbortController();
+  const stop = () => {
+    controller.abort();
+    if (child.exitCode === null && !child.killed) child.kill();
+  };
+  res.once('close', stop);
+  try {
+    for await (const chunk of child.stdout) {
+      if (res.destroyed) return;
+      if (!res.headersSent) res.writeHead(200, {
+        ...headers, 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="review.zip"'
+      });
+      if (!res.write(chunk)) await once(res, 'drain', { signal: controller.signal });
+    }
+    ensure(await finished === 0 && res.headersSent, 'UNVERIFIED', '閲覧ファイルの照合または ZIP の作成に失敗しました。', 409);
+    res.end();
+  } catch (error) {
+    if (res.headersSent) res.destroy();
+    else if (!res.destroyed) throw error;
+  } finally {
+    res.off('close', stop);
+    stop();
+    await finished;
+  }
+}
+
 export async function startAde(options) {
   const pages = loadAssets();
   const host = createHost(options);
@@ -250,6 +286,12 @@ export async function startAde(options) {
           && (!fields['sec-fetch-site'] || fields['sec-fetch-site'] === 'same-origin' || fields['sec-fetch-site'] === 'none')
           && fields.cookie?.split(/;\s*/).some(c => authorized(c, Buffer.from(reportCookie(handle)))),
         'DENIED', 'レポートを開き直してください。', 403);
+        if (relPath === 'review.zip') {
+          const bundle = host.reportBundle(handle);
+          ensure(bundle, 'NO_REPORT', 'このレポートの ZIP は利用できません。', 404);
+          await sendReportBundle(res, bundle);
+          return;
+        }
         const resolved = host.resolveReportArtifact(handle, relPath);
         if (!resolved) {
           res.writeHead(404, { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'text/plain; charset=utf-8' });
@@ -265,7 +307,8 @@ export async function startAde(options) {
           'Referrer-Policy': 'no-referrer',
           'X-Content-Type-Options': 'nosniff',
           'Content-Type': contentType,
-          ...(ext === '.html' || ext === '.htm' ? { 'Content-Security-Policy': REPORT_CSP } : {}),
+          ...(ext === '.html' || ext === '.htm' ? { 'Content-Security-Policy': resolved.interactive
+            ? REPORT_CSP : "default-src 'none'; sandbox; frame-ancestors 'none'" } : {}),
           ...(download ? { 'Content-Disposition': `attachment; filename="${basename(resolved.path).replace(/[^A-Za-z0-9._-]/g, '_')}"` } : {})
         };
         if (!download && (ext === '.mp4' || ext === '.webm') && fields.range) {

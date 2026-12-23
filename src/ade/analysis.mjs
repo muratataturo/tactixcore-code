@@ -35,7 +35,10 @@ function inputs(form, registry) {
   const spec = { skill, team: line(team, 80) };
   if (skill === 'soccer-opponent' || videoSkill?.mode === 'opponent') spec.opponent = line(opponent, 80);
   if (skill === 'soccer-player') spec.player = line(player, 80);
-  if (videoSkill?.mode === 'player' && player) spec.player = line(player, 80);
+  if (videoSkill?.mode === 'player' && (videoSkill.requiredIds.includes('player') || player)) {
+    ensure(player, 'BAD_INPUTS', '選手 ID を入力してください。背番号などを使ったローカルの識別子を指定できます。');
+    spec.player = line(player, 80);
+  }
   if (manifests.includes(skill)) {
     spec.game = line(game, 80);
     spec.input = line(input, 1024);
@@ -59,7 +62,7 @@ function inputs(form, registry) {
       if (playerName) spec.playerName = line(playerName, 80);
       if (playerKit) spec.playerKit = line(playerKit, 120);
       if (maxClips !== undefined) {
-        const n = Math.round(Number(maxClips));
+        const n = Number(maxClips);
         ensure(Number.isInteger(n) && n >= 4 && n <= 40, 'BAD_MAX_CLIPS', 'クリップ数は 4〜40 の範囲で指定してください。');
         spec.maxClips = n;
       }
@@ -79,7 +82,9 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
     const registry = loadVideoSkillRegistry({ playgroundRoot: root });
     const spec = inputs(form, registry);
     try {
-      const videos = spec.videos?.map(url => {
+      const rerenderFrom = spec.rerenderFrom && local(root, spec.rerenderFrom);
+      const archived = rerenderFrom && existsSync(join(dirname(rerenderFrom), 'vertex_audit.json'));
+      const videos = archived ? [] : spec.videos?.map(url => {
         if (!/^https:\/\//i.test(url)) return local(allowedInputRoots, url);
         const source = new URL(url);
         ensure(!source.username && !source.password, 'MEDIA_URL');
@@ -105,13 +110,15 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
           playerKit: spec.playerKit,
           maxClips: spec.maxClips,
           clipsSpec: spec.clipsSpec ? local(root, spec.clipsSpec) : undefined,
-          rerenderFrom: spec.rerenderFrom ? local(root, spec.rerenderFrom) : undefined,
+          rerenderFrom,
           seededAnnosJson: spec.seededAnnosJson ? local(root, spec.seededAnnosJson) : undefined,
           vertexProject,
           vertexLocation
         } : {})
       });
       const fields = describePlan(plan);
+      // Preserve the generated match key through plan confirmation.
+      if (isVertex && !spec.game) spec.game = fields.match_id;
       ensure(fields.plan_sha256, 'PLAN_REQUIRED', '監査済みの入力を選んでください。');
       return { plan, fields, spec };
     } catch (error) {
@@ -125,6 +132,9 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
     ensure(!offline, 'OFFLINE', 'オフラインでは外部の分析を起動できません。');
     const { plan, fields } = review(record.spec);
     ensure(fields.plan_sha256 === record.fields.plan_sha256, 'STALE_PLAN', '分析計画が変わりました。内容を再確認してください。', 409);
+    return runPlan(plan, fields, signal);
+  }
+  async function runPlan(plan, fields, signal) {
     signal.throwIfAborted();
     let run;
     let errDetail = '';
@@ -187,13 +197,64 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
       throw new AdeError('UNVERIFIED', '保存時の記録と照合できません。変更された成果物は表示しません。', 409);
     }
   }
+  // Read only the pinned run and evidence. Never accept paths, labels or model choices from the UI.
+  function readPinnedRun(directory, verified) {
+    const read = (name, hash) => {
+      const path = local(directory, name);
+      ensure(path === join(directory, name) && statSync(path).size <= 4 * 1024 * 1024, 'UNVERIFIED');
+      const bytes = readFileSync(path);
+      ensure(digest(bytes) === hash, 'UNVERIFIED');
+      return JSON.parse(bytes.toString('utf8'));
+    };
+    const run = read('tactixcore-run.json', verified.run_sha256);
+    return { run, read };
+  }
+  function replaySource({ run, read }, directory, verified) {
+    if (run.runner !== 'vertex' || !['soccer-ownteam', 'opponent-scouting-gameplan'].includes(run.skill_id)) return null;
+    const evidence = read(run.evidence, verified.evidence_sha256);
+    if (evidence.schema !== 'vertex-review-evidence/v2' || evidence.runner !== 'vertex'
+      || evidence.team_id !== run.team_id || evidence.game_id !== run.match_id
+      || evidence.index_html_sha256 !== verified.report_sha256 || !evidence.report_data_sha256) return null;
+    const data = join(directory, 'engine/report_data.json');
+    const audit = join(directory, 'engine/vertex_audit.json');
+    return { run, evidence, data, read, canReplay: existsSync(data) && existsSync(audit) };
+  }
+  async function rerender(report, signal) {
+    let plan;
+    try {
+      const directory = local(root, report.directory);
+      const verified = await verifyReport(directory, report.run_sha256);
+      ensure(verified.pinned, 'UNVERIFIED');
+      const { run, evidence, data, read, canReplay } = replaySource(readPinnedRun(directory, verified), directory, verified);
+      ensure(canReplay, 'UNVERIFIED');
+      read('engine/report_data.json', evidence.report_data_sha256);
+      if (evidence.vertex_audit_sha256) read('engine/vertex_audit.json', evidence.vertex_audit_sha256);
+      if (evidence.initial_annotations_sha256) read('engine/initial_annotations.json', evidence.initial_annotations_sha256);
+      else if (evidence.vertex_audit_sha256) ensure(!existsSync(join(directory, 'engine/initial_annotations.json')), 'UNVERIFIED');
+      const [, model, thinkingLevel] = /^vertex-(gemini-[a-z0-9.-]+)-(low|medium|high)$/.exec(run.coverage);
+      const labels = evidence.review_labels || {};
+      plan = planAnalysis(run.skill_id, {
+        runner: 'vertex', playground: root, env, team: run.team_id, opponent: run.opponent_id, game: run.match_id,
+        teamName: labels.team_name || '自チーム', opponentName: labels.opponent_name || '対戦相手',
+        ownKit: labels.own_kit || undefined, opponentKit: labels.opponent_kit || undefined,
+        model, thinkingLevel, rerenderFrom: data
+      });
+      ensure(plan.runner === 'vertex' && plan.args.includes('--rerender-from') && !plan.args.includes('--allow-vertex-media'), 'UNVERIFIED');
+    } catch {
+      throw new AdeError('UNVERIFIED', '元の分析データと保存時の記録を照合できません。再生成を中止しました。', 409);
+    }
+    return runPlan(plan, describePlan(plan), signal);
+  }
   async function inspectArtifacts(report) {
     try {
       const directory = local(root, report.directory);
       const result = await verifyReport(directory, report.run_sha256);
-      const entryPath = local(directory, report.report);
+      const pinned = readPinnedRun(directory, result);
+      const entryPath = local(directory, pinned.run.report);
       const engineDir = dirname(entryPath);
       const entryFile = basename(entryPath);
+      let replay;
+      try { replay = replaySource(pinned, directory, result); } catch { /* old runs are still readable */ }
       const isHtml = /\.html?$/i.test(entryFile);
       const candidates = [entryFile, 'report_data.json', 'initial_annotations.json', 'vertex_audit.json', 'evidence.json'];
       const seen = new Set();
@@ -217,15 +278,22 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
           return readdirSync(join(engineDir, sub)).filter(n => re.test(n)).sort().slice(0, limit).map(n => sub + '/' + n);
         } catch { return []; }
       };
-      const has3dViewer = existsSync(join(engineDir, 'blender_3d/reconstruction/viewer/index.html'));
-      const hasTacticalLab = existsSync(join(engineDir, 'tactical_lab/full.html'));
+      // Ledger HTML is displayed as inert text. Interactive viewers belong to video reviews.
+      const interactive = isHtml && result.pinned && ['vertex', 'antigravity', 'workspace-skill'].includes(pinned.run.runner);
+      const has3dViewer = interactive && existsSync(join(engineDir, 'blender_3d/reconstruction/viewer/index.html'));
+      const hasTacticalLab = interactive && existsSync(join(engineDir, 'tactical_lab/full.html'));
       let totalBytes = 0;
       for (const f of files) totalBytes += f.size;
       return {
         directory,
         engineDir,
         entryFile,
+        canRerender: Boolean(replay?.canReplay && result.pinned),
+        canDownloadBundle: Boolean(result.pinned && replay?.evidence.display_assets?.['index.html'] === result.report_sha256),
+        legacyReplay: Boolean(replay && !replay.evidence.vertex_audit_sha256),
+        quality: replay?.evidence.report_quality?.schema === 'vertex-report-quality/v1' ? replay.evidence.report_quality : null,
         isHtml,
+        interactive,
         files,
         totalBytes,
         has3dViewer,
@@ -239,10 +307,10 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
         },
         reportMeta: {
           skill_id: result.skill_id,
-          team_id: result.team_id,
-          match_id: result.match_id,
-          game_ids: result.game_ids,
-          coverage: result.coverage,
+          team_id: replay?.run.team_id,
+          match_id: replay?.run.match_id,
+          game_ids: replay?.run.game_ids,
+          coverage: pinned.run.coverage,
           run_id: result.run_id
         },
         verified: result
@@ -257,6 +325,6 @@ export function analysisService(root, env, { keyAvailable, offline = false, star
       const { spec, fields } = review(form);
       return { spec, fields };
     },
-    execute, preview, inspectArtifacts
+    execute, preview, inspectArtifacts, rerender
   };
 }

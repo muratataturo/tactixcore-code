@@ -15,7 +15,7 @@ function activity(steps = [], elapsed) {
 function planDetails(ctx, m) {
   const { fields: f, spec } = m.plan;
   const value = f.plan_sha256;
-  const fields = [['チーム', f.team_id], ['試合', f.game_ids.join('、')], ['対戦相手', f.opponent_id ?? spec.opponentName],
+  const fields = [['チーム', spec.teamName || f.team_id], ['試合', f.game_ids.join('、')], ['対戦相手', spec.opponentName ?? f.opponent_id],
     ['自チーム色', spec.ownKit], ['相手色', spec.opponentKit],
     ['選手', spec.playerName ?? f.player_id], ['選手特徴', spec.playerKit],
     ['入力', spec.input ?? spec.videos?.join('\n')], ['監査素材', spec.bundle],
@@ -36,7 +36,7 @@ function planDetails(ctx, m) {
   async function rerender() {
     const confirmed = await ask({ title: '途中から再レンダリングしますか？', detail: [
       h('b', '', f.team_id + ' ／ ' + f.game_ids.join('、')),
-      h('p', '', 'すでに保存されている report_data.json と注釈データを使って HTML レポートと検証ファイルだけを再生成します（Vertex AI の再課金なし）。'),
+      h('p', '', '保存した分析データと注釈から、HTML、映像、3D、照合用ファイルを別のフォルダに再生成します。Vertex AIへの再送はありません。'),
       h('code', '', value)], submit: '再レンダリング実行' });
     if (confirmed) await ctx.action('retryExecute', { message: m.id, sha: value, mode: 'rerender' });
   }

@@ -4,7 +4,7 @@ import {
   realpathSync, statSync, readFileSync, mkdirSync, writeFileSync, accessSync,
   constants, readdirSync, existsSync, openSync, closeSync
 } from 'node:fs';
-import { resolve, join, relative, sep, extname } from 'node:path';
+import { resolve, join, relative, sep, extname, dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { profileDirectory } from './profile.mjs';
 import { Trace } from './telemetry.mjs';
@@ -363,21 +363,29 @@ function planVertexReview(skill, options) {
     throw new Error(`Unsupported Vertex review skill: ${skill}`);
   }
   const mode = spec.mode;
-  if (options.allowVertexMedia !== true) {
+  const rerenderFrom = options.rerenderFrom ? inside(root, options.rerenderFrom, 'file') : undefined;
+  if (!rerenderFrom && options.allowVertexMedia !== true) {
     throw new Error('Pass --allow-vertex-media to authorize sending match clips to Vertex AI');
   }
   const team = id(options.team);
   const opponentId = mode === 'opponent' ? id(options.opponent) : undefined;
-  const playerId = mode === 'player' && options.player ? id(options.player) : undefined;
-  const model = options.model ?? 'gemini-4-neon';
+  const playerId = mode === 'player' && (spec.requiredIds.includes('player') || options.player) ? id(options.player) : undefined;
+  const savedAudit = rerenderFrom && join(dirname(rerenderFrom), 'vertex_audit.json');
+  const archive = savedAudit && existsSync(savedAudit) ? loadJson(inside(root, savedAudit, 'file')) : undefined;
+  const sourceData = rerenderFrom && loadJson(rerenderFrom);
+  if (archive && (archive.data?.schema !== 'vertex-review-audit/v2' || archive.data.mode !== mode
+    || archive.data.report_data_sha256 !== sourceData.sha256)) {
+    throw new Error('Saved report does not match the Vertex review audit');
+  }
+  const model = archive?.data.vertex?.model_requested ?? options.model ?? 'gemini-4-neon';
   if (!ALLOWED_VERTEX_MODELS.includes(model)) {
     throw new Error(`Unsupported Vertex model: ${model}`);
   }
-  const thinkingLevel = options.thinkingLevel ?? 'low';
+  const thinkingLevel = archive?.data.vertex?.thinking_level ?? options.thinkingLevel ?? 'low';
   if (!ALLOWED_THINKING_LEVELS.includes(thinkingLevel)) {
     throw new Error(`Unsupported thinking level: ${thinkingLevel}`);
   }
-  const preprocessMode = options.preprocessMode ?? 'horizon';
+  const preprocessMode = archive?.data.preprocess_mode ?? options.preprocessMode ?? 'horizon';
   if (!ALLOWED_PREPROCESS_MODES.includes(preprocessMode)) {
     throw new Error(`Unsupported preprocess mode: ${preprocessMode}`);
   }
@@ -389,22 +397,35 @@ function planVertexReview(skill, options) {
   if (!ALLOWED_HYBRID_RULES.includes(hybridMergeRule)) {
     throw new Error(`Unsupported hybrid merge rule: ${hybridMergeRule}`);
   }
-  const videoRaw = options.videos?.[0] ?? options.video;
-  const source = label(videoRaw, 4096);
-  const video = /^[a-z][a-z0-9+.-]*:\/\//i.test(source) ? supportedReviewUrl(source) : realpathSync(resolve(source));
+  const raw = options.videos?.length ? options.videos : options.video ? [options.video] : [];
+  const videos = archive ? [] : raw.map(value => {
+    const source = label(value, 4096);
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(source) ? supportedReviewUrl(source) : realpathSync(resolve(source));
+  });
+  if (videos.length > (mode === 'opponent' ? 3 : 1) || new Set(videos).size !== videos.length) {
+    throw new Error('Use distinct inputs, up to three for opponent scouting and one for other Vertex reviews');
+  }
+  if (videos.length > 1 && (options.clipsDir || options.clipsSpec || options.matchVideo)) {
+    throw new Error('Explicit clip windows must refer to a single match');
+  }
+  const [video, ...additional] = videos;
+  if (!video && !rerenderFrom) throw new Error('Vertex review requires --video');
   const game = options.game ? id(options.game) : ('match-' + randomUUID());
-  const detectedVertex = (!options.vertexProject && !options.env?.GOOGLE_CLOUD_PROJECT)
+  const detectedVertex = (!rerenderFrom && !options.vertexProject && !options.env?.GOOGLE_CLOUD_PROJECT)
     ? detectVertexAuth(options.env ?? {}, { projectOverride: options.vertexProject, locationOverride: options.vertexLocation })
     : null;
   const projectRaw = options.vertexProject ?? options.env?.GOOGLE_CLOUD_PROJECT ?? detectedVertex?.project;
-  if (!projectRaw) {
+  if (!rerenderFrom && !projectRaw) {
     throw new Error('Pass --vertex-project or set GOOGLE_CLOUD_PROJECT when using --runner vertex');
   }
-  const project = label(projectRaw, 120);
+  const project = rerenderFrom ? undefined : label(projectRaw, 120);
   const location = label(options.vertexLocation ?? options.env?.GOOGLE_CLOUD_LOCATION ?? detectedVertex?.location ?? 'global', 60);
   const engine = fileURLToPath(new URL('../runtime/vertex-review/', import.meta.url));
   const entrypoint = inside(engine, 'scripts/vertex_review.py', 'file');
-  const envPython = options.env?.TACTIXCORE_VERTEX_PYTHON;
+  const configuredPython = options.env?.TACTIXCORE_VERTEX_PYTHON;
+  // execFile/spawn does not expand a literal ~/ saved in an ADE profile.
+  const envPython = configuredPython?.startsWith('~/') && options.env.HOME
+    ? join(options.env.HOME, configuredPython.slice(2)) : configuredPython;
   const profileVenvPython = options.env ? join(profileDirectory(options.env), 'vertex-venv', 'bin', 'python') : null;
   const pythonCandidates = [
     ...(envPython ? [envPython] : []),
@@ -414,6 +435,11 @@ function planVertexReview(skill, options) {
     'python3'
   ];
   const python = pythonCandidates.find(p => p === 'python3' || (() => { try { accessSync(p, constants.X_OK); return statSync(p).isFile(); } catch { return false; } })());
+  let template = spec.templateFile;
+  if (mode === 'own' || mode === 'opponent') {
+    const override = join('.agents', 'skills', spec.id, 'templates', 'vertex_team_report.html');
+    template = present(root, override, 'file') ?? inside(engine, 'templates/team_report.html', 'file');
+  }
   const reportFamily = spec.reportFamily;
   const reportParent = join(root, 'temp', 'artifacts', 'runs', reportFamily);
   const output = ':native-output:';
@@ -423,26 +449,25 @@ function planVertexReview(skill, options) {
     '--skill-id', spec.id,
     '--sport', spec.sport ?? 'soccer',
     '--team-id', team,
-    '--team-name', label(options.teamName ?? team),
+    '--team-name', label(options.teamName ?? '自チーム'),
     '--own-kit', label(options.ownKit ?? '自チームのユニフォーム指定なし'),
-    '--opponent-name', label(options.opponentName ?? opponentId ?? '対戦相手'),
+    '--opponent-name', label(options.opponentName ?? '対戦相手'),
     '--opponent-kit', label(options.opponentKit ?? '相手チームのユニフォーム指定なし'),
     '--game-id', game,
-    '--input', video,
+    ...(video ? ['--input', video] : []),
+    ...additional.flatMap(path => ['--additional-input', path]),
     '--model', model,
     '--thinking-level', thinkingLevel,
-    '--vertex-project', project,
-    '--vertex-location', location,
-    '--allow-vertex-media',
+    ...(rerenderFrom ? [] : ['--vertex-project', project, '--vertex-location', location, '--allow-vertex-media']),
     '--run-dir', output
   ];
   const sportRegistry = loadSportProfileRegistry({ playgroundRoot: root });
   const sportProfile = sportRegistry.byId.get(spec.sport ?? 'soccer');
   if (spec.promptFile) args.push('--prompt-file', spec.promptFile);
   if (spec.schemaFile) args.push('--schema-file', spec.schemaFile);
-  if (spec.templateFile) args.push('--template-file', spec.templateFile);
+  if (template) args.push('--template-file', template);
   if (sportProfile?.profileFile) args.push('--sport-profile-file', sportProfile.profileFile);
-  if (options.vertexAccount) args.push('--vertex-account', label(options.vertexAccount, 120));
+  if (!rerenderFrom && options.vertexAccount) args.push('--vertex-account', label(options.vertexAccount, 120));
   if (options.playerName) args.push('--player-name', label(options.playerName, 120));
   if (options.playerKit) args.push('--player-kit', label(options.playerKit, 160));
   if (options.rosterJson) args.push('--roster-json', inside(root, options.rosterJson, 'file'));
@@ -451,12 +476,22 @@ function planVertexReview(skill, options) {
   if (options.noAutoSpaceAnnos === true) args.push('--no-auto-space-annos');
   if (options.spaceMaxClips !== undefined) args.push('--space-max-clips', String(Math.max(1, Number(options.spaceMaxClips))));
   if (options.clipsDir) args.push('--clips-dir', inside(root, options.clipsDir, 'dir'));
-  if (options.clipsSpec) args.push('--clips-spec', inside(root, options.clipsSpec, 'file'));
-  const maxClips = options.maxClips !== undefined ? Math.max(4, Math.min(40, Math.round(Number(options.maxClips) || 12))) : undefined;
+  const clipsSpec = !archive && options.clipsSpec ? inside(root, options.clipsSpec, 'file') : undefined;
+  const selection = clipsSpec ? loadJson(clipsSpec) : undefined;
+  if (selection) {
+    if (!Array.isArray(selection.data) || !selection.data.length) throw new Error('Expected non-empty --clips-spec array');
+    args.push('--clips-spec', clipsSpec);
+  }
+  const maxClips = options.maxClips !== undefined ? Number(options.maxClips) : undefined;
+  if (maxClips !== undefined && (!Number.isInteger(maxClips) || maxClips < 4 || maxClips > 40)) {
+    throw new Error('--max-clips must be an integer from 4 to 40');
+  }
   if (maxClips !== undefined) args.push('--max-clips', String(maxClips));
   if (options.baseBundle) args.push('--base-bundle', inside(root, options.baseBundle, 'dir'));
-  const rerenderFrom = options.rerenderFrom ? inside(root, options.rerenderFrom, 'file') : undefined;
-  const seededAnnosJson = options.seededAnnosJson ? inside(root, options.seededAnnosJson, 'file') : undefined;
+  const savedAnnos = rerenderFrom && join(dirname(rerenderFrom), 'initial_annotations.json');
+  const annos = options.seededAnnosJson || (savedAnnos && existsSync(savedAnnos) ? savedAnnos : undefined);
+  const seededAnnosJson = annos ? inside(root, annos, 'file') : undefined;
+  if (rerenderFrom && !archive && !video) throw new Error('Partial replay requires the original --video');
   if (rerenderFrom) {
     args.push('--rerender-from', rerenderFrom);
     if (!options.noAutoSpaceAnnos) args.push('--no-auto-space-annos');
@@ -475,8 +510,13 @@ function planVertexReview(skill, options) {
     ...(options.opponentName ? { opponentName: options.opponentName } : {}),
     ...(options.opponentKit ? { opponentKit: options.opponentKit } : {}),
     ...(maxClips !== undefined ? { maxClips } : {}),
-    ...(rerenderFrom ? { rerenderFrom } : {}),
-    ...(seededAnnosJson ? { seededAnnosJson } : {}),
+    ...(selection ? { clipsSpecSha256: selection.sha256 } : {}),
+    ...(template ? { templateSha256: fileSha256(template) } : {}),
+    ...(['own', 'opponent'].includes(mode)
+      ? { practiceSheetSha256: fileSha256(inside(engine, 'templates/practice_sheet.html', 'file')) } : {}),
+    ...(rerenderFrom ? { rerenderFrom, dataSha256: sourceData.sha256,
+      ...(archive ? { auditSha256: archive.sha256 } : {}) } : {}),
+    ...(seededAnnosJson ? { seededAnnosJson, annotationsSha256: loadJson(seededAnnosJson).sha256 } : {}),
     ...(sportProfile?.profileFile ? { sportProfileSha256: fileSha256(sportProfile.profileFile) } : {})
   })).digest('hex');
   return {
@@ -489,10 +529,7 @@ function planVertexReview(skill, options) {
 }
 
 export function planAnalysis(skill, options) {
-  if (options.runner === 'vertex') {
-    const registry = options.playground ? loadVideoSkillRegistry({ playgroundRoot: realpathSync(options.playground) }) : loadVideoSkillRegistry();
-    if (registry.resolveSkill(skill)) return planVertexReview(skill, options);
-  }
+  if (options.runner === 'vertex') return planVertexReview(skill, options);
   if ((options.opponent !== undefined && !['soccer-opponent', 'opponent-scouting-gameplan'].includes(skill))
     || (options.player !== undefined && skill !== 'soccer-player')) {
     throw new Error('The selected analysis skill does not accept this opponent or player scope');
@@ -611,7 +648,7 @@ export function planAnalysis(skill, options) {
 
 function startEngine(plan, env, traceparent, signal) {
   const allowed = ['PATH', 'HOME', 'LANG', 'TMPDIR'];
-  if (!plan.runner || plan.runner === 'vertex') {
+  if (!plan.runner || (plan.runner === 'vertex' && !plan.args.includes('--rerender-from'))) {
     allowed.push('CLOUDSDK_CONFIG', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_CLOUD_PROJECT',
       'GOOGLE_CLOUD_LOCATION', ...(plan.runner ? [] : ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'YOUTUBE_API_KEY']));
   }
@@ -632,7 +669,7 @@ function startEngine(plan, env, traceparent, signal) {
       }
     };
     const child = spawn(plan.python, plan.args, {
-      cwd: plan.root, stdio: logFd !== null ? ['ignore', logFd, logFd] : 'ignore', signal, env: {
+      cwd: plan.root, windowsHide: true, stdio: logFd !== null ? ['ignore', logFd, logFd] : 'ignore', signal, env: {
         ...engineEnv, ...(plan.runner ? {} : { PYTHONPATH: pythonpath }), TRACEPARENT: traceparent, PYTHONDONTWRITEBYTECODE: '1'
       }
     });
@@ -725,7 +762,7 @@ export async function executeAnalysis(plan, {
       report: reportName, report_sha256: await artifactDigest(plan.output, reportName),
       evidence: evidenceName, evidence_sha256: await artifactDigest(plan.output, evidenceName),
       unverified: plan.runner === 'antigravity' ? ['Tactical interpretations need coach verification']
-        : plan.runner === 'vertex' ? ['Tactical interpretations and clip counts need coach verification; 3D/Tactical Lab require separate local calibration pipeline']
+        : plan.runner === 'vertex' ? ['Sampled clips and interpretations need coach review. Standalone 3D and Tactical Lab placements are illustrative.']
         : plan.skill === 'soccer-player' ? ['Engine-selected track identity needs coach verification'] : []
     };
     const { bytes, manifest, runHash } = encodeReport(result);

@@ -7,9 +7,10 @@ const help = [
   'Usage: tactixcore-code run own-team-match-review --team-id ID --video URL_OR_MP4',
   '       [--playground PATH] [--review-bundle DIR] [--sample --allow-antigravity-media] [--team-name NAME] [--own-kit DESCRIPTION] [--dry-run]',
   '       tactixcore-code run own-team-match-review --runner vertex --team-id ID --video URL_OR_MP4 --allow-vertex-media',
-  '       [--model gemini-4-neon|gemini-helium] [--hybrid-verify-model MODEL] [--hybrid-merge-rule a|b] [--thinking-level low|medium|high] [--preprocess-mode horizon|proxy] [--horizon-crop W:H:X:Y] [--match-video MP4] [--audit-concurrency N] [--opponent-name NAME] [--opponent-kit DESC] [--clips-dir DIR] [--clips-spec FILE] [--base-bundle DIR]',
+  '       [--model gemini-4-neon|gemini-helium] [--hybrid-verify-model MODEL] [--hybrid-merge-rule a|b] [--thinking-level low|medium|high] [--preprocess-mode horizon|proxy] [--horizon-crop W:H:X:Y] [--match-video MP4] [--max-clips 4..40] [--audit-concurrency N] [--opponent-name NAME] [--opponent-kit DESC] [--clips-dir DIR] [--clips-spec FILE] [--base-bundle DIR]',
+  '       tactixcore-code run own-team-match-review --runner vertex --team-id ID --rerender-from DIR/report_data.json [--seeded-annos-json PATH] [--playground PATH]',
   '       tactixcore-code run opponent-scouting-gameplan --team-id ID --opponent ID --video SOURCE [--video SOURCE ...]',
-  '       [--runner vertex --allow-vertex-media --model MODEL --thinking-level LEVEL] [--playground PATH] [--review-bundle DIR] [--dry-run]',
+  '       [--runner vertex --allow-vertex-media --model MODEL --thinking-level LEVEL --max-clips 4..40] [--playground PATH] [--review-bundle DIR] [--dry-run]',
   '       tactixcore-code run player-individual-analysis --runner vertex --team-id ID --player ID --video URL_OR_MP4 --allow-vertex-media',
   '       tactixcore-code run coach-training-review --runner vertex --team-id ID --video URL_OR_MP4 --allow-vertex-media [--roster-json FILE]',
   '       tactixcore-code run SKILL --playground PATH --team ID --game ID --input FILE [--opponent ID | --player ID] [--runner adk|antigravity|vertex] [--dry-run]',
@@ -58,6 +59,7 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
         'player-name': { type: 'string' }, 'player-kit': { type: 'string' },
         'roster-json': { type: 'string' }, 'highlight-url': { type: 'string' }, 'spatial-links-json': { type: 'string' },
         'no-auto-space-annos': { type: 'boolean' }, 'space-max-clips': { type: 'string' },
+        'rerender-from': { type: 'string' }, 'seeded-annos-json': { type: 'string' }, 'max-clips': { type: 'string' },
         'clips-dir': { type: 'string' }, 'clips-spec': { type: 'string' }, 'base-bundle': { type: 'string' },
         'preprocess-mode': { type: 'string' }, 'horizon-crop': { type: 'string' }, 'match-video': { type: 'string' }, 'audit-concurrency': { type: 'string' },
         'vertex-project': { type: 'string' }, 'vertex-location': { type: 'string' }, 'vertex-account': { type: 'string' },
@@ -86,7 +88,9 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
     out(help);
     return 0;
   }
-  if (positionals.length !== 1 || (values.input === undefined && values.video === undefined)) {
+  const replay = values['rerender-from'] !== undefined;
+  if (positionals.length !== 1 || (replay && (values.runner !== 'vertex' || !values['rerender-from'].trim()))
+    || (!replay && values.input === undefined && values.video === undefined)) {
     err(help);
     return 2;
   }
@@ -115,6 +119,9 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
       spatialLinksJson: values['spatial-links-json'],
       noAutoSpaceAnnos: values['no-auto-space-annos'],
       spaceMaxClips: values['space-max-clips'],
+      rerenderFrom: values['rerender-from'],
+      seededAnnosJson: values['seeded-annos-json'],
+      maxClips: values['max-clips'],
       clipsDir: values['clips-dir'],
       clipsSpec: values['clips-spec'],
       baseBundle: values['base-bundle'],
@@ -132,7 +139,7 @@ export async function runAnalysisCommand(command, args, { env, out, err }) {
       allowVertexMedia: values['allow-vertex-media'],
       reviewBundle: values['review-bundle'],
       allowAntigravityMedia: values['allow-antigravity-media'],
-      playground: values.playground ?? env.TACTIXCORE_PLAYGROUND ?? (values.video !== undefined ? process.cwd() : undefined)
+      playground: values.playground ?? env.TACTIXCORE_PLAYGROUND ?? (values.video !== undefined || replay ? process.cwd() : undefined)
     });
     if (values['dry-run']) {
       out(JSON.stringify({

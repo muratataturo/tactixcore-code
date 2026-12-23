@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>@@TITLE@@ | Strategy Navigator</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --ink: #162c26; --muted: #506760; --line: #d6e1dc; --surface: #f3f6f4;
+  --green: #096448; --pale: #e7f4ed; --amber: #95470a; --accent: #d2f68d;
+  font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  color: var(--ink); background: var(--surface); font-feature-settings: "palt";
+}
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+body, h1, h2, h3, h4, p, ul { margin: 0 }
+body { overflow-wrap: anywhere }
+body:has(dialog[open]) { overflow: hidden }
+h1,h2,h3,h4 { line-height: 1.45; text-wrap: balance; word-break: auto-phrase; line-break: strict }
+h1 { font-size: clamp(17px,2vw,23px); letter-spacing: .015em }
+h1 small { font: 500 .72em Georgia,serif; color: var(--muted); margin: 0 .35em }
+h2 { font-size: 1.35rem }
+h3 { font-size: 1.14rem }
+h4 { font-size: 1rem }
+ul { padding-left: 1.25em }
+li + li { margin-top: .4em }
+li::marker { color: var(--green) }
+a { color: var(--green) }
+button,select { cursor: pointer; font: inherit; color: inherit; font-size: .88rem; padding: 8px 13px;
+  border-radius: 8px; background: white; border: 1px solid var(--line); font-weight: 600; line-height: 1.55 }
+button:hover, select:hover { border-color: #68a18a; background: #eff9f3 }
+:focus-visible { outline: 3px solid #258cbd; outline-offset: 2px }
+button[aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green) }
+.wrap { width: min(1160px,94%); margin-inline: auto }
+header { background: #fff; padding: 18px 0 15px }
+.identity, .masthead, .dialog-head, .dialog-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.identity { justify-content: flex-start; font-size: .81rem; color: var(--muted); white-space: nowrap }
+.identity b { display: flex; align-items: center; gap: 8px; color: var(--green); font: bold 16px/1.15 Georgia, serif }
+.identity svg { height: 22px; width: 33px; background: var(--green); border-radius: 5px; fill: none; stroke: white }
+nav { background: #fff; position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--line) }
+[role="tablist"] { display: flex; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #b5cdc0 transparent; gap: 5px }
+[role="tab"] { white-space: nowrap; flex-shrink: 0; color: var(--muted); border: 0; padding: 11px 15px;
+  border-radius: 5px 5px 0 0; border-bottom: 3px solid transparent; font-size: .94rem }
+[role="tab"][aria-selected="true"] { border-color: var(--green); color: var(--green); background: #f0f8f3 }
+[role="tab"]:focus-visible { outline-offset: -3px }
+main { padding: 24px 0 64px }
+.tab-panel, .grid { display: grid; gap: 18px }
+.grid { grid-template-columns: repeat(auto-fit,minmax(min(278px,100%),1fr)); align-items: start }
+.grid.split { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.summary { align-items: stretch }
+article,.scope,.empty { background: #fff; border: 1px solid var(--line); border-radius: 15px; padding: clamp(16px,2vw,26px) }
+article > * + *, .finding > div > * + *, details > * + * { margin-top: 12px }
+article section { border-top: 1px solid var(--line); padding-top: 15px }
+article section > * + * { margin-top: 8px }
+article p, li { font-size: .945rem }
+.meta,small,.empty { color: var(--muted); font-size: .85rem; font-weight: normal }
+.eyebrow,.kicker,.field b { font-size: .82rem; font-weight: 700; letter-spacing: .065em; color: var(--green) }
+.field { border-left: 3px solid #9acbb4; padding-left: 13px }
+.field p { margin-top: 3px }
+.hero { border-radius: 18px; display: grid; grid-template-columns: 1.17fr 1fr; gap: clamp(20px,3.7vw,44px);
+  color: white; background: linear-gradient(119deg,#102f29,#104a3a 90%); padding: clamp(20px,3vw,38px); align-items: center }
+.hero h2 { margin: 10px 0 20px; font-size: clamp(21px,2.12vw,30px); letter-spacing: .015em; line-height: 1.47 }
+.hero .field { border: 0; padding: 0; margin: 12px 0; color: #f4fbf5 }
+.hero .field b, .hero .eyebrow { color: var(--accent) }
+.hero .eyebrow { display: flex; gap: 9px; align-items: center }
+.eyebrow::before { content: ""; display: block; width: 18px; height: 2px; background: var(--accent) }
+.hero .chips { margin-top: 22px }
+.chips,.dialog-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.primary { background: var(--accent); color: #102f29; border-color: var(--accent) }
+.ghost { border-color: #93b9a5; background: transparent; color: #fff }
+.ghost:hover { background: #255641 }
+.media { display: block; width: 100%; aspect-ratio: 16/9; color: #fff; border: 0; border-radius: 11px;
+  padding: 0; position: relative; overflow: hidden; background: #14382e }
+.media img, .media::after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.media.unavailable { background: #233732; color: #f8fcfa }
+.media.unavailable .play { width: auto; height: auto; aspect-ratio: auto; border-radius: 0;
+  background: none; border: 0; padding: 0; font-size: .87rem; white-space: nowrap }
+.media::after { content: ""; background: linear-gradient(transparent 48%,rgba(3,20,16,.75)) }
+.media span { position: absolute; z-index: 1 }
+.clock, .duration { bottom: 10px; font: 600 13px ui-monospace,monospace }
+.clock { left: 14px } .duration { right: 14px }
+.play { top: 50%; left: 50%; transform: translate(-50%,-50%); display: grid; place-items: center; padding-left: 3px;
+  font-size: 16px; border-radius: 50%; width: 46px; height: 46px; background: #0f302ad9; border: 1px solid white }
+.media:hover .play { background: var(--green) }
+.lead-media p { margin-top: 9px; color: #d5efe5; font-size: .88rem }
+.scope { padding: 13px 18px; font-size: .89rem }
+.scope-head,.legend { display: flex; align-items: center; flex-wrap: wrap; column-gap: 18px; justify-content: space-between }
+.scope .link { padding-block: 4px }
+.timeline { display: flex; gap: 4px; padding-block: 7px; overflow-x: auto }
+.timeline .mark { flex: 1 0 38px; padding: 0; border: 0; font: 11px/1.4 ui-monospace,monospace; color: var(--muted) }
+.mark:focus-visible { outline-offset: -2px }
+.mark::before,.legend span::before { display: block; content: ""; background: var(--swatch,#a4b2ae); border-radius: 3px }
+.mark::before { height: 11px; margin-bottom: 5px }
+.mark:hover::before { outline: 1px solid var(--ink); outline-offset: -1px }
+.mark:hover { background: var(--pale); color: var(--green) }
+.match { --swatch: #4c9f85 }
+.shot { --swatch: #10513c }
+.shootout { --swatch: #c47a28 }
+.legend { justify-content: flex-start; color: var(--muted); font-size: .82rem; margin: 2px 0 10px }
+.legend span::before { width: 10px; height: 10px; margin-right: 6px; display: inline-block }
+.scope details { padding-top: 9px; border-top: 1px solid var(--line) }
+.scope .notice { margin-top: 8px }
+.action { scroll-margin-top: 70px }
+.action:focus { outline: 2px solid var(--green); outline-offset: -2px }
+summary { cursor: pointer; font-weight: 600 }
+.scope summary span { color: var(--muted); font-weight: 400 }
+.notice,.held { color: var(--amber); font-size: .85rem }
+.clip-chip,.link { font-size: .83rem; text-align: left }
+.clip-chip { color: var(--green); background: var(--pale); border-color: transparent }
+.clip-chip.context { color: var(--muted); background: var(--surface) }
+.clip-chip span { font-variant-numeric: tabular-nums; white-space: nowrap }
+.link { display: block; color: var(--green); border: 0; padding-left: 0 }
+.finding { display: grid; grid-template-columns: 1fr min(33%,320px); gap: 20px; align-items: start }
+.finding:not(:has(.media)) { grid-template-columns: 1fr }
+[data-category="issue"] .kicker, [data-category="weapon"] .kicker { color: var(--amber) }
+.sheet { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 15px; color: var(--muted); font-size: .86rem }
+.sheet a { font-weight: 700; color: white; background: var(--green); border-radius: 8px; padding: 9px 14px; text-decoration: none }
+.sheet a:hover { text-decoration: underline }
+.comparison { display: flex; gap: 12px }
+.comparison > div { flex: 1; padding: 14px; border-radius: 8px; background: var(--surface); font-size: .9rem }
+.comparison b { font-size: 1.75rem; color: var(--green) }
+article svg { background: #234b3c; display: block; width: min(600px,100%); margin-inline: auto; border-radius: 12px;
+  stroke: #94b6a6; fill: none; stroke-width: .35 }
+article svg .own { fill: #b8ffc0 } article svg .opp { fill: #ffbd80 }
+article svg [data-clip-id] { cursor: pointer; stroke: #162c26 }
+.stage iframe { display: block; height: max(620px,76vh); width: 100%; background: #102f29; border-radius: 12px; border: 0 }
+.clip-card { padding: 12px }
+.clip-card p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.clip-card h3 { margin-top: 4px }
+dialog { width: min(1040px,96vw); padding: 0; max-height: 96dvh; border: 0; border-radius: 14px; color: inherit }
+dialog::backdrop { background: #00140fc9 }
+.dialog-head { padding: 12px 18px; background: white; position: sticky; top: 0; z-index: 30 }
+.dialog-head button { flex-shrink: 0 }
+.dialog-head h2 { font-size: 1.06rem }
+.video-stage { background: #061c16; position: relative }
+video { display: block; width: 100%; max-height: 50dvh; margin: auto }
+#overlay { position: absolute; pointer-events: none }
+.dialog-body { padding: 16px 20px; display: grid; gap: 15px }
+.dialog-nav { justify-content: flex-start }
+.dialog-nav button { padding: 6px 10px }
+@media(max-width: 860px) {
+  .masthead { align-items: flex-start; flex-direction: column; gap: 8px }
+  .grid.split, .hero, .finding { grid-template-columns: minmax(0,1fr) }
+  .hero .chips { margin-top: 15px }
+  .hero h2 { margin-bottom: 12px }
+  .lead-media, .finding .media { max-width: 540px }
+  .wrap { width: 94% }
+  main { padding-top: 14px }
+  header { padding: 12px 0 9px }
+  .tab-panel,.grid { gap: 12px }
+}
+@media(max-width: 540px) {
+  :root { font-size: 14px }
+  .identity { white-space: normal; flex-wrap: wrap }
+  .hero { padding: 17px; gap: 18px }
+  [role="tab"] { padding-inline: 10px }
+  .scope summary span { display: block }
+  .scope { padding: 13px }
+  .legend { column-gap: 10px }
+  .mark { min-height: 36px }
+  .dialog-body { padding: 12px }
+  .comparison > div { padding: 8px }
+}
+@media print {
+  [role="tabpanel"][hidden] { display: block !important }
+  nav, dialog, .sheet, .timeline, .legend, button:not(.media, .clip-chip), iframe,
+  [role="tabpanel"]#panel-3d, [role="tabpanel"]#panel-clips { display: none !important }
+  .clip-chip { padding: 2px; border: none; color: #14271e }
+  .hero, .hero b, .hero .eyebrow, .hero p { color: #14271e !important; background: white }
+  article, .hero, .scope { break-inside: avoid; margin-bottom: 12px }
+  .summary, .split { display: block }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap masthead">
+    <div class="identity"><b><svg viewBox="0 0 36 24" aria-hidden="true"><rect x="4" y="4" width="28" height="16" rx="2"/><path d="M18 4v16"/><circle cx="18" cy="12" r="4"/></svg>Strategy Navigator</b>@@TITLE@@</div>
+    <h1>@@NAMES@@</h1>
+  </div>
+</header>
+<nav><div role="tablist" aria-label="レポート" class="wrap">@@TABS@@</div></nav>
+<main class="wrap">@@PANELS@@</main>
+<dialog aria-labelledby="vv-title" id="vv">
+  <div class="dialog-head"><h2 id="vv-title"></h2><button id="vv-close" type="button">閉じる</button></div>
+  <div class="video-stage"><video id="vv-video" controls playsinline preload="none"></video><canvas id="overlay" hidden></canvas></div>
+  <div class="dialog-body">
+    <p role="status" class="notice" id="media-error" hidden>映像を再生できません。ADEの「成果物・GCS」から映像付きZIPを保存し、展開したフォルダの index.html を開いてください。</p>
+    <div class="dialog-nav">
+      <button id="vv-prev">← 前</button><button id="vv-next">次 →</button>
+      <button id="vv-moment">シュート直前</button><button id="vv-note" aria-pressed="false">注釈の瞬間を静止</button>
+      <button id="vv-3d">この場面を3Dで見る</button><button id="vv-lab">Labで試す</button>
+    </div>
+    <div id="annotation" hidden></div>
+    <div id="related-actions" hidden></div>
+    <div class="field"><b>観察</b><p id="observation"></p></div>
+    <div class="field"><b>解釈</b><p id="interpretation"></p></div>
+    <div class="field"><b>練習への提案</b><p id="practice"></p></div>
+  </div>
+</dialog>
+<script>
+'use strict';
+const CLIPS = @@CLIPS@@;
+const REP3D_SCENES = @@SCENES@@;
+const LAB_PATH = @@LAB_PATH@@;
+const byId = id => document.getElementById(id);
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+const viewerFrame = byId('rep3d-iframe'), labFrame = byId('rep-lab-iframe');
+let frame = viewerFrame;
+const scene = byId('scene');
+let sceneId = REP3D_SCENES[0]?.id ?? '';
+let mode = '3d';
+function showScene(id, nextMode = '3d') {
+  const selected = REP3D_SCENES.find(s => s.id === id);
+  if (!selected || !frame) return;
+  sceneId = id;
+  scene.value = id;
+  mode = nextMode === 'lab' && LAB_PATH && labFrame ? 'lab' : '3d';
+  frame = mode === 'lab' ? labFrame : viewerFrame;
+  if (labFrame) labFrame.parentElement.hidden = mode !== 'lab';
+  viewerFrame.parentElement.hidden = mode !== '3d';
+  // The animated viewer can stop when hidden. Keep the static, edited Lab board alive.
+  if (mode !== '3d' && viewerFrame.hasAttribute('src')) viewerFrame.removeAttribute('src');
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  const path = mode === 'lab' ? LAB_PATH + '#' : 'blender_3d/reconstruction/viewer/index.html?clip=';
+  const src = path + encodeURIComponent(id);
+  if (frame.dataset.scene !== id || !frame.hasAttribute('src')) {
+    // A fragment change inside Tactical Lab does not dispatch an iframe load event.
+    const sameLab = frame === labFrame && frame.hasAttribute('src');
+    if (!sameLab) frame.parentElement.dataset.snLoading = 'true';
+    frame.dataset.scene = id;
+    frame.src = src;
+  }
+}
+function switchReportTab(key, update = true) {
+  const target = tabs.find(b => b.dataset.tab === key) || tabs[0];
+  for (const tab of tabs) {
+    tab.setAttribute('aria-selected', String(tab === target));
+    tab.tabIndex = tab === target ? 0 : -1;
+    byId(tab.getAttribute('aria-controls')).hidden = tab !== target;
+  }
+  if (target.dataset.tab === '3d') showScene(sceneId, mode);
+  else if (viewerFrame?.hasAttribute('src')) viewerFrame.removeAttribute('src');
+  if (update) {
+    try { history.replaceState(null, '', '#tab=' + target.dataset.tab); } catch {}
+    target.focus({preventScroll: true});
+    target.scrollIntoView({inline: 'nearest', block: 'nearest'});
+    window.scrollTo(0, 0);
+  }
+}
+for (const tab of tabs) {
+  tab.addEventListener('click', () => switchReportTab(tab.dataset.tab));
+  tab.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    const i = tabs.indexOf(tab);
+    const n = {ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1}[e.key];
+    if (n === undefined) return;
+    e.preventDefault();
+    switchReportTab(tabs[(n + tabs.length) % tabs.length].dataset.tab);
+  });
+}
+document.querySelectorAll('[data-jump-tab]').forEach(b => b.onclick = () => switchReportTab(b.dataset.jumpTab));
+function bindFilters(key, cards, value) {
+  const buttons = document.querySelectorAll('[data-' + key + ']');
+  for (const button of buttons) button.onclick = () => {
+    buttons.forEach(b => b.setAttribute('aria-pressed', String(button === b)));
+    document.querySelectorAll(cards).forEach(card => {
+      card.hidden = button.dataset[key] !== 'all' && card.dataset[value] !== button.dataset[key];
+    });
+  };
+}
+bindFilters('filter', '.finding', 'category');
+bindFilters('phase', '.clip-card', 'context');
+if (REP3D_SCENES.length) {
+  window.addEventListener('message', event => {
+    if (event.source !== frame.contentWindow || !frame.hasAttribute('src')) return;
+    if (event.origin !== location.origin && !(location.protocol === 'file:' && event.origin === 'null')) return;
+    if (event.data?.type !== 'vertex-scene' || !REP3D_SCENES.some(s => s.id === event.data.id)) return;
+    frame.dataset.scene = sceneId = scene.value = event.data.id;
+    frame.parentElement.dataset.snLoading = 'false';
+  });
+  scene.onchange = () => showScene(scene.value, mode);
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => showScene(sceneId, b.dataset.mode));
+  byId('source-clip').onclick = () => openClip(REP3D_SCENES.find(s => s.id === sceneId)?.clipId);
+}
+
+const dialog = byId('vv'), video = byId('vv-video'), overlay = byId('overlay');
+let index = 0;
+function hideAnnotation() {
+  overlay.hidden = byId('annotation').hidden = true;
+  byId('vv-note').setAttribute('aria-pressed','false');
+}
+function drawAnnotation() {
+  const a = CLIPS[index]?.annotation;
+  if (!a || !video.videoWidth || !video.paused || Math.abs(video.currentTime - a.timeSec) > .08) {
+    hideAnnotation();
+    return;
+  }
+  const ratio = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+  const w = overlay.width = Math.round(video.videoWidth * ratio);
+  const h = overlay.height = Math.round(video.videoHeight * ratio);
+  overlay.style.left = (video.offsetLeft + (video.clientWidth - w) / 2) + 'px';
+  overlay.style.top = (video.offsetTop + (video.clientHeight - h) / 2) + 'px';
+  const ctx = overlay.getContext('2d');
+  ctx.lineWidth = 2.5;
+  for (const shape of a.shapes) {
+    ctx.strokeStyle = ctx.fillStyle = /^#[a-f0-9]{6}$/i.test(shape.color) ? shape.color : '#bb99ff';
+    const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
+    const {cx,cy,rx,ry,x1,y1,x2,y2} = shape;
+    if (shape.type === 'space' && [cx,cy,rx,ry].every(unit)) {
+      ctx.beginPath();
+      ctx.ellipse(cx*w,cy*h,rx*w,ry*h,0,0,Math.PI*2);
+      ctx.stroke(); ctx.globalAlpha = .26; ctx.fill(); ctx.globalAlpha = 1;
+    } else if (shape.type === 'arrow' && [x1,y1,x2,y2].every(unit)) {
+      const r = Math.atan2((y2-y1)*h,(x2-x1)*w);
+      ctx.beginPath(); ctx.moveTo(x1*w,y1*h); ctx.lineTo(x2*w,y2*h);
+      for (const t of [r-.48,r+.48]) {
+        ctx.moveTo(x2*w,y2*h); ctx.lineTo(x2*w-10*Math.cos(t),y2*h-10*Math.sin(t));
+      }
+      ctx.stroke();
+    }
+  }
+  overlay.hidden = byId('annotation').hidden = false;
+  byId('vv-note').setAttribute('aria-pressed','true');
+}
+for (const image of document.querySelectorAll('.media img')) {
+  const unavailable = () => {
+    image.hidden = true;
+    image.closest('.media').classList.add('unavailable');
+    image.parentNode.querySelector('.play').textContent = 'サムネイルなし';
+  };
+  image.addEventListener('error', unavailable);
+  if (image.complete && !image.naturalWidth) unavailable();
+}
+video.addEventListener('error', () => {
+  if (!dialog.open || !video.error) return;
+  byId('media-error').hidden = false;
+  byId('vv-note').hidden = byId('vv-moment').hidden = true;
+  hideAnnotation();
+});
+video.addEventListener('play',hideAnnotation);
+video.addEventListener('seeking',hideAnnotation);
+video.addEventListener('seeked', () => { if (video.paused) drawAnnotation(); });
+new ResizeObserver(() => { if (!overlay.hidden && dialog.open) drawAnnotation(); }).observe(video);
+function openClip(id) {
+  const next = CLIPS.findIndex(clip => clip.id === id);
+  if (next < 0) return;
+  index = next;
+  const clip = CLIPS[index];
+  hideAnnotation();
+  byId('vv-title').textContent = [clip.ts,clip.title,clip.context,clip.dur].filter(Boolean).join('　');
+  for (const key of ['observation','interpretation','practice']) {
+    byId(key).parentElement.hidden = !clip[key];
+    byId(key).textContent = clip[key] || '';
+  }
+  const related = byId('related-actions');
+  related.hidden = !clip.actions?.length;
+  related.replaceChildren();
+  for (const item of clip.actions || []) {
+    const button = document.createElement('button');
+    button.className = 'link';
+    button.dataset.action = item.id;
+    button.textContent = 'この映像の練習案　' + item.title + ' →';
+    related.append(button);
+  }
+  const anno = clip.annotation;
+  const annotate = byId('vv-note');
+  annotate.hidden = !anno;
+  if (anno) {
+    const info = [anno.note, ...anno.spaceCards.map(c => [c.kind, c.space, c.play].filter(Boolean).join('　'))];
+    if (!anno.spaceCards.length) info.push(...new Set(anno.shapes.map(shape => shape.label).filter(Boolean)));
+    byId('annotation').textContent = info.filter(Boolean).join(' ／ ');
+    annotate.textContent = '注釈を見る　+' + anno.timeSec.toFixed(1) + '秒';
+    annotate.onclick = () => {
+      if (!overlay.hidden) return hideAnnotation();
+      video.pause(); video.currentTime = anno.timeSec;
+      if (!video.seeking) drawAnnotation();
+    };
+  }
+  byId('vv-moment').hidden = clip.event == null;
+  byId('vv-moment').onclick = () => { video.currentTime = Math.max(0, clip.event-3); video.play().catch(() => {}); };
+  const matching = REP3D_SCENES.find(s => s.clipId === clip.id);
+  for (const key of ['3d','lab']) {
+    const button = byId('vv-' + key);
+    button.hidden = !matching || (key === 'lab' && !LAB_PATH);
+    button.onclick = () => {
+      dialog.close();
+      sceneId = matching.id;
+      mode = key;
+      switchReportTab('3d');
+    };
+  }
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  byId('media-error').hidden = true;
+  video.poster = 'thumbs/' + id + '.jpg';
+  video.src = 'clips/' + id + '.mp4';
+  video.play().catch(() => {});
+}
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  video.pause(); video.removeAttribute('src'); video.load(); hideAnnotation();
+});
+byId('vv-close').onclick = () => dialog.close();
+byId('vv-prev').onclick = () => openClip(CLIPS[(index+CLIPS.length-1) % CLIPS.length].id);
+byId('vv-next').onclick = () => openClip(CLIPS[(index+1) % CLIPS.length].id);
+document.addEventListener('click', e => {
+  const action = e.target.closest('[data-action]');
+  if (action) {
+    if (dialog.open) dialog.close();
+    switchReportTab('actions');
+    const card = byId('action-' + action.dataset.action);
+    card.focus({preventScroll: true});
+    card.scrollIntoView({block: 'start'});
+    return;
+  }
+  const trigger = e.target.closest('[data-clip-id]');
+  if (trigger) openClip(trigger.dataset.clipId);
+});
+window.addEventListener('DOMContentLoaded', () => switchReportTab(location.hash.replace(/^#tab=/,''), false));
+</script>
+@@LOADING@@
+</body>
+</html>

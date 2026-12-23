@@ -1,0 +1,142 @@
+// Exercise the real report iframe, offline bundle and local replay without a provider.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { setup } from '../test-support/ade.mjs';
+import { openReview } from '../test-support/vertex.mjs';
+
+const root = process.env.ADE_BUILD_ROOT || fileURLToPath(new URL('../', import.meta.url));
+const { startAde } = await import(pathToFileURL(resolve(root, 'src/ade/server.mjs')));
+const chrome = process.env.ADE_BROWSER_PATH || [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'
+].find(existsSync);
+const cleanup = [];
+const f = setup({ after: fn => cleanup.unshift(fn) });
+const errors = [];
+try {
+  const video = join(f.base, 'test.mp4');
+  const thumb = join(f.base, 'test.jpg');
+  execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10:d=10',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video, '-frames:v', '1', thumb]);
+  const { ade } = await openReview(f, { mp4: readFileSync(video), jpg: readFileSync(thumb) }, startAde);
+  cleanup.unshift(() => ade.close());
+  const browser = await chromium.launch({ executablePath: chrome, headless: true,
+    args: ['--disable-background-networking', '--disable-sync', '--no-first-run'] });
+  cleanup.unshift(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'ja-JP' });
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('response', res => {
+    if (res.url().includes('/report-artifact/') && res.status() >= 400) errors.push('Artifact HTTP ' + res.status());
+  });
+  const button = (area, name) => area.getByRole('button', { name, exact: true });
+  await page.goto(ade.url);
+  await button(page.locator('.result'), '成果物・GCS').click();
+  await page.getByText('映像で確認できた範囲').waitFor();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('link', { name: '映像付きZIPを保存' }).click();
+  const downloaded = await downloading;
+  assert.equal(downloaded.suggestedFilename(), 'review.zip');
+  const zip = join(f.base, 'review.zip');
+  await downloaded.saveAs(zip);
+  const offline = join(f.base, 'offline');
+  execFileSync('python3', ['-m', 'zipfile', '-e', zip, offline]);
+  await button(page, 'ADE内で表示').click();
+  const iframe = page.frameLocator('.report-frame');
+  async function verify(area) {
+    await area.locator('.hero .primary').click();
+    await area.locator('#vv-video').evaluate(el => el.readyState >= 2 ? null :
+      new Promise((done, fail) => { el.onloadeddata = () => done(); el.onerror = () => fail(new Error('video')); }));
+    await area.locator('#vv-note').click();
+    await area.locator('#overlay').waitFor();
+    const state = await area.locator('video').evaluate(el => [el.paused, el.currentTime]);
+    assert.ok(state[0] && Math.abs(state[1] - 2.5) < 0.08);
+    if (area === iframe) {
+      await button(page, 'パネルを広げる').click();
+      await button(page, '通常幅に戻す').click();
+      assert.equal(await area.locator('#overlay').isVisible(), true);
+    }
+    await area.locator('#vv-3d').click();
+    const viewer = area.frameLocator('#rep3d-iframe');
+    await viewer.locator('#sc-title').filter({ hasText: '00:30' }).waitFor();
+    await area.locator('[data-mode=lab]').click();
+    const lab = area.frameLocator('#rep-lab-iframe');
+    const pitch = lab.locator('#pitch');
+    const token = pitch.locator('[data-idx="0"] circle');
+    await pitch.waitFor();
+    await area.locator('.stage:not([hidden])[data-sn-loading=false]').waitFor();
+    const x = await token.getAttribute('cx');
+    await token.dragTo(pitch, { targetPosition: { x: 72, y: 92 } });
+    const edited = await token.getAttribute('cx');
+    assert.notEqual(edited, x);
+    await area.locator('#scene').selectOption('c1');
+    await lab.locator('#sc-title').filter({ hasText: '00:00' }).waitFor();
+    await lab.locator('.scene-item').filter({ hasText: '00:30' }).click();
+    await area.locator('#scene option:checked[value=c2]').waitFor({ state: 'attached' });
+    await area.locator('[data-mode="3d"]').click();
+    await viewer.locator('#sc-title').filter({ hasText: '00:30' }).waitFor();
+    await area.locator('[data-mode="lab"]').click();
+    assert.equal(await token.getAttribute('cx'), edited);
+    await lab.locator('#reset-pos').click();
+    assert.equal(await token.getAttribute('cx'), x);
+    await pitch.locator('[data-idx="0"]').press('ArrowRight');
+    assert.equal(Number(await token.getAttribute('cx')), Number(x) + 1);
+    await area.locator('#source-clip').click();
+    await area.locator('#vv-title').filter({ hasText: '00:30' }).waitFor();
+    await area.locator('#related-actions button').first().click();
+    await area.locator('#action-0:focus').waitFor();
+    const waiting = page.waitForEvent('download');
+    await area.getByRole('link', { name: /練習シートを保存/ }).click();
+    const sheet = await waiting;
+    assert.equal(sheet.suggestedFilename(), 'practice-sheet.html');
+    const sheetHtml = readFileSync(await sheet.path(), 'utf8');
+    assert.match(sheetHtml, /4回中3回/);
+    assert.doesNotMatch(sheetHtml, /<(?:video|script|iframe|img)\b|report_data\.json/i);
+    assert.equal(await area.getByRole('tab').count(), 9);
+    for (const tab of await area.getByRole('tab').all()) {
+      await tab.click();
+      assert.equal(await area.locator('html').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+    }
+  }
+  await verify(iframe);
+  await button(page.locator('.subnav'), '成果物・GCS').click();
+  await button(page, '保存データで新版を作成').click();
+  await button(page.locator('#dialog'), '新版を作成').click();
+  await page.locator('.result').nth(1).waitFor();
+  await page.getByText(/保存した分析結果から新版を作成しました/).first().waitFor();
+  await button(page, '分析に戻る').click();
+  const panel = page.locator('#panel');
+  await panel.getByRole('button', { name: /^選手個人映像分析/ }).click();
+  await panel.getByLabel('チーム ID', { exact: true }).fill('club');
+  await panel.getByLabel('選手 ID', { exact: true }).fill('blue10');
+  await panel.getByLabel('本人を識別できる特徴（任意）').fill('青の10番');
+  const consent = panel.getByRole('checkbox', { name: /Vertex AI/ });
+  await consent.check();
+  await panel.getByLabel('映像 URL または MP4', { exact: true }).fill('source.mp4');
+  assert.equal(await consent.isChecked(), false);
+  await panel.getByLabel('クリップ数の上限', { exact: true }).fill('8');
+  await consent.check();
+  await button(panel, '実行計画を確認').click();
+  const planned = page.locator('.plan-card').last();
+  await planned.getByText('青の10番').waitFor();
+  await planned.getByText(/最大 8 本/).waitFor();
+  await page.setViewportSize({ width: 375, height: 890 });
+  await page.goto(pathToFileURL(join(offline, 'index.html')).href);
+  await verify(page);
+  const standalone = join(f.base, 'report-only.html');
+  copyFileSync(join(offline, 'index.html'), standalone);
+  await page.goto(pathToFileURL(standalone).href);
+  await page.locator('.hero .media.unavailable').waitFor();
+  await page.locator('.hero .primary').click();
+  await page.locator('#media-error').filter({ hasText: '映像付きZIP' }).waitFor();
+  assert.equal(await page.locator('#vv-note').isVisible(), false);
+  await page.locator('#observation').waitFor();
+  assert.deepEqual(errors, []);
+  console.log('Vertex report browser checks passed (ADE + extracted ZIP, no Vertex requests)');
+} finally {
+  for (const done of cleanup) await done();
+}

@@ -142,6 +142,47 @@
 確認済みの観察から再作成してください。既存のファイルは上書きしません。
 終了コードは成功が 0、ファイルや照合の失敗が 1、引数の誤りが 2 です。
 
+## Vertex AI の映像レポート
+
+### 新しい映像を分析する
+
+Python 環境は `TACTIXCORE_VERTEX_PYTHON`（`~/` で始まるパスにも対応）、プロファイル配下の `vertex-venv`、各分析用の仮想環境、`python3` の順に探します。新規分析には動画処理用の FFmpeg と ffprobe、Vertex AI の SDK と認証、プロジェクトの指定が必要です。`--allow-vertex-media` は選択した映像の送信を許可します。外部での処理には費用が発生することがあります。
+
+```bash
+tactixcore-code run own-team-match-review --runner vertex \
+  --playground . --team-id blue --game match-01 --team-name 青FC \
+  --own-kit 青のシャツ --opponent-name 赤FC --opponent-kit 赤のシャツ \
+  --video ./match.mp4 --max-clips 12 --allow-vertex-media
+```
+
+対戦相手の分析は `opponent-scouting-gameplan` を選び、`--opponent red` を指定します。異なる映像を最大3件まで `--video` で繰り返し指定できます。通常の切り出しでは全体の上限（既定12本、4〜40本）を各映像に分け、時刻に「映像1」などを付けます。暗転や短い動画では上限に届かないことがあります。`--clips-spec`、`--clips-dir`、`--match-video` で区間を指定する場合は1映像に絞ってください。区間指定がある場合は、指定外の場面を補って上限を埋めることはありません。
+
+- 「要点」の時刻は元映像でのクリップ開始位置です。観察時間は同一映像内の重複を除きます。映像と観察記録が1対1で対応するかを確認し、参照の重複や不足を `evidence.json` の `report_quality` に記録します。
+- 試合中のシュートは1場面につき代表の1本までです。チーム、結果、得点判定に矛盾がなく、確信度が中以上のものを集計します。PK戦のキックは別に表示します。位置を右向きの攻撃に統一できた場合だけ概略図と距離・角度による参考xGを示します。試合全体の集計や実測値ではありません。
+- 試合前や休憩、判別できない場面、再開前の準備だけの映像は参考として扱います。旧版では場面名や観察文から区分を推定するため、映像で確認してください。所見の根拠を照合できない場合は「要確認」と表示します。
+- 次戦の練習は、映像・メニュー・成功条件が揃った項目を印刷用HTMLに保存できます。設定した目標と実施後の結果を区別し、練習後に記録欄に記入してください。
+
+### 元の映像や認証なしで新版を作成する
+
+```bash
+tactixcore-code run own-team-match-review --runner vertex \
+  --playground . --team-id blue --game match-01 --team-name 青FC \
+  --own-kit 青のシャツ --opponent-name 赤FC --opponent-kit 赤のシャツ \
+  --rerender-from temp/artifacts/runs/own-team-match-review/RUN/engine/report_data.json
+```
+
+`RUN` を保存済みの実行フォルダ名に置き換え、元のチームと試合を指定してください。`report_data.json` と同じフォルダの `vertex_audit.json`、`clips/`、`thumbs/`、存在する場合は `initial_annotations.json` を使います。注釈は `--seeded-annos-json` で別のファイルに差し替えられます。映像のハッシュが監査記録と一致しないときは停止します。監査記録がない途中結果には、元のローカル動画と同じ抽出条件が必要です。クリップIDと開始時刻をすべて照合します。
+
+ADEでは、照合済みの自チーム・対戦相手の映像レポートで「保存データで新版を作成」を選べます。旧版には監査ファイルや注釈、サムネイルの保存時ハッシュがない場合があります。由来が確認できる保存データを使ってください。書き直すのは表示と集計です。映像の再解析や、記録にない戦術評価の追加は行いません。
+
+標準の自チーム・対戦相手レポートで、外部3Dバンドルを使わず新版を作った場合は、ADEの「映像付きZIPを保存」を利用できます。閲覧用のHTML・映像・サムネイル・生成済みの3DとLabだけを照合して保存します。再生成に必要なJSONは元の実行フォルダに残ります。
+
+### 独自テンプレートを移行する
+
+Vertex AI の自チーム・対戦相手のレポートでは、同梱の `runtime/vertex-review/templates/team_report.html` を使います。独自レイアウトを使う場合はこれを `.agents/skills/<skill>/templates/vertex_team_report.html` にコピーし、`@@TITLE@@` などの置換箇所と映像操作の要素IDを残してください。`<skill>` は `own-team-match-review` または `opponent-scouting-gameplan` です。テンプレートを変更したら計画を確認し直します。
+
+従来の `comprehensive_reference.html` と `scouting_report_template.html` はVertex AIの抽出映像には自動適用しません。Antigravity や既存の詳細版の実行方法は従来どおりです。
+
 ## Antigravity の自チーム映像レビュー
 
 詳細版は `run own-team-match-review --team-id TEAM_ID --video SOURCE` で対象の監査済み素材を引き当て、試合 ID を読み取ります。素材の作成手順は [利用ガイド](own-team-antigravity.md) にあります。サンプルレビューは次のコマンドで試合 ID を発行します。

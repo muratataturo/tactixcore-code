@@ -9,9 +9,12 @@ A calibrated local bundle supplied via --base-bundle always takes precedence.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
+
+from review_evidence import clip_index, context_of, event_title, indexed_annotations, number, rows, shot_status
 
 
 def _safe_json_for_script(obj: Any) -> str:
@@ -38,36 +41,62 @@ def _norm_to_pitch(nx: float, ny: float) -> tuple[float, float]:
     return x, y
 
 
+def _separate_markers(tokens: list[dict[str, Any]]) -> None:
+    """Keep each illustrative marker selectable, without moving the source annotations."""
+    placed = []
+    for token in tokens:
+        x, y = token["x"], token["y"]
+        spacing = 4.5 if token["team"] == "ball" else 5.5
+        offsets = [(0, 0)]
+        for step in (spacing, spacing * 2, spacing * 3):
+            offsets.extend((dx * step, dy * step) for dx, dy in (
+                (1, 0), (0, -1), (0, 1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)))
+        for dx, dy in offsets:
+            px, py = round(x + dx, 2), round(y + dy, 2)
+            if (3 <= px <= 102 and 3 <= py <= 65
+                    and all((px - a)**2 + (py - b)**2 >= spacing**2 for a, b in placed)):
+                token["x"], token["y"] = px, py
+                break
+        placed.append((token["x"], token["y"]))
+
+
 def _scene_from_clip(
     clip: dict[str, Any],
     audit: dict[str, Any],
     anno: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    cid = str(clip.get("id") or "clip_01")
-    ts = str(audit.get("timestamp_mmss") or clip.get("mmss") or "00:00")
-    dur = round(float(clip.get("duration_sec") or 16.0), 1)
-    ev = str(audit.get("event_type") or audit.get("phase") or cid)
+    cid = clip["id"]
+    ts = str(clip.get("mmss") or audit.get("timestamp_mmss") or "—")
+    dur = clip.get("duration_sec")
+    ev = event_title(audit)
     obs = str(audit.get("observation") or audit.get("summary") or (anno or {}).get("note") or "")
-    is_shot = bool(audit.get("is_shot"))
+    is_shot = shot_status(audit) == "counted"
     is_def = str(audit.get("shot_team") or "") == "opp"
 
     zones: list[dict[str, Any]] = []
     arrows: list[dict[str, Any]] = []
     tokens: list[dict[str, Any]] = []
 
-    shapes = (anno or {}).get("shapes") or []
+    if context_of(audit) in ("non_play", "unclear"):
+        anno = None
+    shapes = rows((anno or {}).get("shapes"))
     cards = (anno or {}).get("spaceCards") or []
-    card_by_idx = {int(c.get("spaceIdx", i)): c for i, c in enumerate(cards) if isinstance(c, dict)}
+    card_by_idx = {str(c.get("spaceIdx", i)): c for i, c in enumerate(rows(cards))}
 
     for si, sh in enumerate(shapes):
         if not isinstance(sh, dict):
             continue
         color = str(sh.get("color") or "#38bdf8")
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            color = "#38bdf8"
+        dims = ("cx", "cy", "rx", "ry") if sh.get("type") == "space" else ("x1", "y1", "x2", "y2")
+        if any(not number(sh.get(k)) or not 0 <= sh[k] <= 1 for k in dims):
+            continue
         if sh.get("type") == "space":
             px, py = _norm_to_pitch(sh.get("cx", 0.5), sh.get("cy", 0.62))
             rx = round(_clamp(sh.get("rx", 0.085), 0.04, 0.16) * 80.0, 2)
             ry = round(_clamp(sh.get("ry", 0.038), 0.02, 0.08) * 140.0, 2)
-            card = card_by_idx.get(int(sh.get("cardIdx", si)), {})
+            card = card_by_idx.get(str(sh.get("cardIdx", si)), {})
             lbl = str(sh.get("label") or f"空間 {len(zones) + 1}")[:18]
             zones.append({
                 "x": px, "y": py, "rx": rx, "ry": ry,
@@ -105,23 +134,22 @@ def _scene_from_clip(
             {"id": "D2", "team": "opp", "x": base_x + 10, "y": 44.0, "role": "SB"},
             {"id": "BALL", "team": "ball", "x": base_x - 6, "y": 34.0, "role": "Ball"},
         ])
-        zones.append({
-            "x": _clamp(base_x + 6, 12, 92), "y": 34.0, "rx": 9.5, "ry": 6.2,
-            "color": "#38bdf8" if not is_def else "#facc15",
-            "label": "注目エリア", "kind": "推定空間", "note": obs[:120],
-        })
+    _separate_markers(tokens)
+    annotated = bool(zones or arrows)
+    context = context_of(audit)
+    phase = {"shootout": "PK戦", "non_play": "プレー外", "unclear": "未確認"}.get(context, "シュート" if is_shot else "戦術局面")
 
     return {
         "id": cid,
         "clipId": cid,
-        "shortLabel": f"{ev[:10]} · {ts}",
-        "phase": "決定機" if is_shot else "戦術局面",
+        "shortLabel": ev[:20],
+        "phase": phase,
         "time": ts,
-        "dur": f"{int(round(dur))}秒",
+        "dur": f"{int(round(dur))}秒" if number(dur) else "",
         "title": f"{ts} {ev}",
         "desc": obs[:280],
         "actors": len([t for t in tokens if t["team"] != "ball"]),
-        "residual": "Vertex AI 推定",
+        "residual": "注釈から推定・選手は仮配置" if annotated else "注釈なし・練習用の初期配置",
         "ball": "映像併用推奨",
         "ballWarn": False,
         "isDef": is_def,
@@ -131,24 +159,33 @@ def _scene_from_clip(
         "zones": zones,
         "arrows": arrows,
         "tokens": tokens,
-        "source": "vertex_estimated",
+        "source": "vertex_estimated" if annotated else "formation_example",
     }
 
 
-def _write_comparison_image(src_thumb: Path, dst_jpg: Path, anno: dict[str, Any] | None) -> None:
+def _write_comparison_image(src_thumb: Path, dst_jpg: Path, anno: dict[str, Any] | None, clip_path: Path) -> None:
     dst_jpg.parent.mkdir(parents=True, exist_ok=True)
     if not src_thumb.is_file():
         return
     shapes = (anno or {}).get("shapes") or []
-    if not shapes:
+    time_sec = (anno or {}).get("timeSec")
+    if not shapes or not number(time_sec) or not clip_path.is_file():
         shutil.copy2(src_thumb, dst_jpg)
         return
     try:
         import cv2
-        img = cv2.imread(str(src_thumb))
-        if img is None:
+        # Overlay only the annotated frame. A mid-clip poster may depict a different play.
+        cap = cv2.VideoCapture(str(clip_path))
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, time_sec * 1000)
+            ok, img = cap.read()
+        finally:
+            cap.release()
+        if not ok or img is None:
             shutil.copy2(src_thumb, dst_jpg)
             return
+        w = min(800, img.shape[1])
+        img = cv2.resize(img, (w, round(w * img.shape[0] / img.shape[1])), interpolation=cv2.INTER_AREA)
         overlay = img.copy()
         h, w = img.shape[:2]
         def _bgr(hx: str) -> tuple[int, int, int]:
@@ -161,15 +198,13 @@ def _write_comparison_image(src_thumb: Path, dst_jpg: Path, anno: dict[str, Any]
                 continue
             col = _bgr(str(sh.get("color") or "#38bdf8"))
             if sh.get("type") == "space":
-                cx = int(round(_clamp(sh.get("cx", 0.5), 0.05, 0.95) * w))
-                cy = int(round(_clamp(sh.get("cy", 0.6), 0.25, 0.92) * h))
-                rx = max(14, int(round(_clamp(sh.get("rx", 0.08), 0.04, 0.16) * w)))
-                ry = max(8, int(round(_clamp(sh.get("ry", 0.04), 0.02, 0.08) * h)))
+                cx, cy = round(sh["cx"] * w), round(sh["cy"] * h)
+                rx, ry = max(1, round(sh["rx"] * w)), max(1, round(sh["ry"] * h))
                 cv2.ellipse(overlay, (cx, cy), (rx, ry), 0, 0, 360, col, -1)
                 cv2.ellipse(img, (cx, cy), (rx, ry), 0, 0, 360, col, 2, cv2.LINE_AA)
             elif sh.get("type") == "arrow":
-                p1 = (int(round(_clamp(sh.get("x1", 0.35), 0.03, 0.97) * w)), int(round(_clamp(sh.get("y1", 0.6), 0.25, 0.94) * h)))
-                p2 = (int(round(_clamp(sh.get("x2", 0.6), 0.03, 0.97) * w)), int(round(_clamp(sh.get("y2", 0.55), 0.25, 0.94) * h)))
+                p1 = (round(sh["x1"] * w), round(sh["y1"] * h))
+                p2 = (round(sh["x2"] * w), round(sh["y2"] * h))
                 cv2.arrowedLine(img, p1, p2, col, 2, cv2.LINE_AA, tipLength=0.18)
         out = cv2.addWeighted(overlay, 0.24, img, 0.76, 0)
         cv2.imwrite(str(dst_jpg), out, [int(cv2.IMWRITE_JPEG_QUALITY), 86])
@@ -194,13 +229,13 @@ header b{font-size:13.5px}
 .btn{background:#183024;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;text-decoration:none}
 .btn:hover,.btn.active{background:#234736;border-color:var(--accent)}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 290px}
-@media(max-width:860px){main{grid-template-columns:1fr;grid-template-rows:minmax(320px,1fr) auto}}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(285px,57%) minmax(0,1fr)}}
 .stage{position:relative;min-height:0;background:radial-gradient(circle at 50% 40%,#153023 0%,#08110c 72%)}
 canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 .hud{position:absolute;left:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap;z-index:2}
 .side{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
-.scene-list{display:flex;flex-direction:column;gap:5px;max-height:210px;overflow:auto}
+.side>*{flex-shrink:0}.scene-list{display:flex;flex-direction:column;gap:5px;max-height:210px;overflow:auto}
 .scene-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#0e1a14;border:1px solid var(--line);border-radius:8px;padding:7px 9px;color:var(--ink);font-size:12px;cursor:pointer}
 .scene-item.active{border-color:var(--accent);background:#173124}
 .scene-item small{color:var(--muted);margin-left:auto;font-variant-numeric:tabular-nums}
@@ -245,7 +280,7 @@ canvas:active{cursor:grabbing}
     </div>
     <div class="muted">シーン切替（ドラッグで回転・ホイールで拡大）</div>
     <div class="scene-list" id="scene-list"></div>
-    <div class="muted">※ 座標は Vertex AI の映像注釈に基づく推定 3D 配置です。Blender 校正済み再構成がある場合は <code>--base-bundle</code> で置換できます。</div>
+    <div class="muted">スペースと矢印は映像の注釈から推定します。選手とボールは練習用の仮配置です。位置と動きは原映像で確認してください。</div>
   </aside>
 </main>
 <script>
@@ -399,8 +434,9 @@ function selectScene(idx){
   const s = SCENES[active];
   if (!s) return;
   document.getElementById("sc-title").textContent = s.title;
+  if (parent !== window && window.name === "vertex-review") parent.postMessage({type: "vertex-scene", id: s.id}, location.protocol === "file:" ? "*" : location.origin);
   document.getElementById("sc-meta").textContent = `${s.phase} ・ ${s.time} ・ ${s.dur} ・ ${s.residual}`;
-  document.getElementById("sc-desc").textContent = s.desc || "映像注釈と構造化監査から推定した空間ビューです。";
+  document.getElementById("sc-desc").textContent = s.desc || "配置は練習用です。原映像も確認してください。";
   document.getElementById("thumb").src = s.thumb;
   document.getElementById("video-link").href = s.video;
   document.getElementById("lab-link").href = `../../../tactical_lab/full.html#${encodeURIComponent(s.id)}`;
@@ -444,7 +480,7 @@ canvas.addEventListener("pointermove", e => {
   yaw = drag.yaw + (e.clientX - drag.x) * 0.007;
   pitch = Math.max(0.18, Math.min(1.54, drag.pitch + (e.clientY - drag.y) * 0.006));
 });
-canvas.addEventListener("pointerup", () => { drag = null; });
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) canvas.addEventListener(event, () => { drag = null; });
 canvas.addEventListener("wheel", e => { e.preventDefault(); dist = Math.max(55, Math.min(190, dist + e.deltaY * 0.08)); }, { passive: false });
 
 selectScene(active);
@@ -472,12 +508,12 @@ header b{font-size:13.5px}
 .btn{background:#183024;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;text-decoration:none}
 .btn:hover,.btn.active{background:#234736;border-color:var(--accent)}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 290px}
-@media(max-width:860px){main{grid-template-columns:1fr;grid-template-rows:minmax(320px,1fr) auto}}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(285px,57%) minmax(0,1fr)}}
 .board-wrap{padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:0}
 svg#pitch{width:100%;max-width:980px;max-height:100%;border-radius:10px;border:1px solid var(--line);background:#1a422b;touch-action:none}
 .side{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .card{background:#0e1a14;border:1px solid var(--line);border-radius:9px;padding:10px;font-size:12px;line-height:1.55}
-.scene-list{display:flex;flex-direction:column;gap:5px;max-height:260px;overflow:auto}
+.side>*{flex-shrink:0}.scene-list{display:flex;flex-direction:column;gap:5px;max-height:260px;overflow:auto}
 .scene-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#0e1a14;border:1px solid var(--line);border-radius:8px;padding:7px 9px;color:var(--ink);font-size:12px;cursor:pointer}
 .scene-item.active{border-color:var(--accent);background:#173124}
 .scene-item small{color:var(--muted);margin-left:auto}
@@ -491,7 +527,7 @@ svg#pitch{width:100%;max-width:980px;max-height:100%;border-radius:10px;border:1
 <body>
 <header>
   <b>@@TITLE@@ · Tactical Lab</b>
-  <span class="badge">ドラッグ配置・エリア支配・12×8 xT 推定</span>
+  <span class="badge">仮配置の比較・12×8 xT 参考グリッド</span>
   <span class="spacer"></span>
   <a class="btn" id="v3d-link" href="../blender_3d/reconstruction/viewer/index.html">3Dビューア ↗</a>
 </header>
@@ -510,12 +546,12 @@ svg#pitch{width:100%;max-width:980px;max-height:100%;border-radius:10px;border:1
       <b id="sc-title">-</b>
       <div class="muted" id="sc-meta">-</div>
       <div class="kpi">
-        <div><b id="kpi-own">-</b><span>自チーム支配率</span></div>
-        <div><b id="kpi-opp">-</b><span>相手支配率</span></div>
+        <div><b id="kpi-own">-</b><span>自チームの面積比</span></div>
+        <div><b id="kpi-opp">-</b><span>相手の面積比</span></div>
       </div>
     </div>
     <div class="card">
-      <div class="muted">選手やボールをドラッグして配置変更・改善案を比較できます。</div>
+      <div class="muted">選手をドラッグして面積比を比較できます。色の濃さは右方向への攻撃を仮定した参考値です。変更は場面ごとに一時保持します。閉じる前に配置JSONを保存してください。</div>
       <p id="sc-desc" style="margin:6px 0 0"></p>
     </div>
     <div class="scene-list" id="scene-list"></div>
@@ -526,9 +562,10 @@ const SCENES = @@SCENES_JSON@@;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const svg = document.getElementById("pitch");
 let showVoronoi = true, showXt = true, dragIdx = -1;
-const hashId = decodeURIComponent(location.hash.slice(1));
+const hashId = location.hash.slice(1);
 let active = Math.max(0, SCENES.findIndex(s => s.id === hashId));
 let tokens = [];
+const layouts = new Map();
 
 function el(tag, attrs={}){
   const n = document.createElementNS(SVG_NS, tag);
@@ -599,14 +636,24 @@ function drawBoard(){
   }
   // Draggable tokens
   tokens.forEach((tk, idx) => {
-    const g = el("g", { cursor: "grab", "data-idx": String(idx) });
+    const g = el("g", { cursor: "grab", "data-idx": String(idx), tabindex: "0",
+      "aria-label": (tk.team === "ball" ? "ボール" : tk.id) + "　矢印キーで移動" });
     if (tk.team === "ball"){
       g.append(el("circle", { cx: tk.x, cy: tk.y, r: 1.45, fill: "#ffffff", stroke: "#111", "stroke-width": 0.35 }));
     } else {
       g.append(el("circle", { cx: tk.x, cy: tk.y, r: 2.3, fill: tk.team === "own" ? "#38bdf8" : "#f87171", stroke: "#0b1510", "stroke-width": 0.38 }));
       const txt = el("text", { x: tk.x, y: tk.y + 0.8, "font-size": "1.9", "text-anchor": "middle", fill: "#061015", "font-weight": "700" });
+      txt.setAttribute("pointer-events", "none");
       txt.textContent = tk.id; g.append(txt);
     }
+    g.addEventListener("keydown", e => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      const delta = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowRight:[1,0],ArrowLeft:[-1,0]}[e.key];
+      if (!delta) return;
+      e.preventDefault();
+      moveToken(idx, tk.x + delta[0], tk.y + delta[1]);
+      svg.querySelector('[data-idx="' + idx + '"]').focus({preventScroll: true});
+    });
     g.addEventListener("pointerdown", e => { dragIdx = idx; svg.setPointerCapture(e.pointerId); });
     svg.append(g);
   });
@@ -615,9 +662,12 @@ function drawBoard(){
 function selectScene(idx){
   active = Math.max(0, Math.min(SCENES.length - 1, idx));
   const s = SCENES[active]; if (!s) return;
-  tokens = JSON.parse(JSON.stringify(s.tokens || []));
+  dragIdx = -1;
+  if (!layouts.has(s.id)) layouts.set(s.id, (s.tokens || []).map(token => ({...token})));
+  tokens = layouts.get(s.id);
   document.getElementById("sc-title").textContent = s.title;
-  document.getElementById("sc-meta").textContent = `${s.phase} ・ ${s.time} ・ ${s.dur}`;
+  if (parent !== window && window.name === "vertex-review") parent.postMessage({type: "vertex-scene", id: s.id}, location.protocol === "file:" ? "*" : location.origin);
+  document.getElementById("sc-meta").textContent = `${s.phase} ・ ${s.time} ・ ${s.dur} ・ ${s.residual}`;
   document.getElementById("sc-desc").textContent = s.desc || "";
   document.getElementById("v3d-link").href = `../blender_3d/reconstruction/viewer/index.html?clip=${encodeURIComponent(s.id)}`;
   document.querySelectorAll(".scene-item").forEach((b, i) => b.classList.toggle("active", i === active));
@@ -626,17 +676,23 @@ function selectScene(idx){
 
 svg.addEventListener("pointermove", e => {
   if (dragIdx < 0) return;
-  const r = svg.getBoundingClientRect();
-  const x = Math.max(2, Math.min(103, (e.clientX - r.left) / r.width * 105));
-  const y = Math.max(2, Math.min(66, (e.clientY - r.top) / r.height * 68));
-  tokens[dragIdx].x = Number(x.toFixed(2));
-  tokens[dragIdx].y = Number(y.toFixed(2));
-  drawBoard();
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return;
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+  moveToken(dragIdx, pt.x, pt.y);
 });
-svg.addEventListener("pointerup", () => { dragIdx = -1; });
+function moveToken(idx, x, y) {
+  tokens[idx].x = Number(Math.max(3, Math.min(102, x)).toFixed(2));
+  tokens[idx].y = Number(Math.max(3, Math.min(65, y)).toFixed(2));
+  drawBoard();
+}
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(event, () => { dragIdx = -1; });
 document.getElementById("tog-voronoi").onclick = e => { showVoronoi = !showVoronoi; e.currentTarget.classList.toggle("active", showVoronoi); drawBoard(); };
 document.getElementById("tog-xt").onclick = e => { showXt = !showXt; e.currentTarget.classList.toggle("active", showXt); drawBoard(); };
-document.getElementById("reset-pos").onclick = () => selectScene(active);
+document.getElementById("reset-pos").onclick = () => {
+  layouts.delete(SCENES[active].id);
+  selectScene(active);
+};
 document.getElementById("export-json").onclick = () => {
   const s = SCENES[active];
   const blob = new Blob([JSON.stringify({ sceneId: s?.id, tokens, exportedAt: new Date().toISOString() }, null, 2)], { type: "application/json" });
@@ -652,7 +708,7 @@ SCENES.forEach((s, i) => {
   list.append(b);
 });
 window.addEventListener("hashchange", () => {
-  const h = decodeURIComponent(location.hash.slice(1));
+  const h = location.hash.slice(1);
   const i = SCENES.findIndex(s => s.id === h);
   if (i >= 0 && i !== active) selectScene(i);
 });
@@ -671,18 +727,18 @@ def generate_tactical_3d(
     team_name: str = "分析対象チーム",
 ) -> dict[str, Any]:
     """Build interactive 3D Spatial Pitch Viewer + Tactical Lab + comparison JPEGs."""
+    clip_index(clips)
     audit_by_id: dict[str, dict[str, Any]] = {}
     for item in (report_data or {}).get("clip_audits") or []:
         if isinstance(item, dict) and item.get("clip_id"):
             audit_by_id[str(item["clip_id"])] = item
-    anno_by_id: dict[str, dict[str, Any]] = {}
-    for item in (seeded_annos or []):
-        if isinstance(item, dict) and item.get("clipId"):
-            anno_by_id[str(item["clipId"])] = item
+    anno_by_id = indexed_annotations(clips, seeded_annos)
 
     scenes = [
         _scene_from_clip(c, audit_by_id.get(str(c.get("id")), {}), anno_by_id.get(str(c.get("id"))))
-        for c in clips
+        for c in clips if c["id"] in audit_by_id
+        and context_of(audit_by_id[c["id"]]) in ("match", "shootout")
+        and audit_by_id[c["id"]].get("polarity") != "unverified"
     ]
     if not scenes:
         return {"generated": False, "count": 0}
@@ -698,7 +754,10 @@ def generate_tactical_3d(
         cid = sc["id"]
         src_thumb = run_dir / "thumbs" / f"{cid}.jpg"
         dst_cmp = run_dir / "blender_3d" / "reconstruction" / cid / "comparison.jpg"
-        _write_comparison_image(src_thumb, dst_cmp, anno_by_id.get(cid))
+        anno = anno_by_id.get(cid) if sc["source"] == "vertex_estimated" else None
+        _write_comparison_image(src_thumb, dst_cmp, anno, run_dir / "clips" / f"{cid}.mp4")
+        if dst_cmp.is_file():
+            sc["thumb"] = f"../{cid}/comparison.jpg"
 
     scenes_json_path = assets_dir / "scenes.json"
     scenes_json_path.write_text(
@@ -729,7 +788,7 @@ def generate_tactical_3d(
         "generated": True,
         "source": "vertex_estimated",
         "count": len(scenes),
-        "viewer_html": str(viewer_index),
-        "lab_html": str(lab_index),
-        "scenes_json": str(scenes_json_path),
+        "viewer_html": str(viewer_index.relative_to(run_dir)),
+        "lab_html": str(lab_index.relative_to(run_dir)),
+        "scenes_json": str(scenes_json_path.relative_to(run_dir)),
     }

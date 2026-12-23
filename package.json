@@ -1,6 +1,6 @@
 {
   "name": "tactixcore-code",
-  "version": "0.134.0",
+  "version": "0.135.0",
   "private": true,
   "description": "Local agent development environment and CLI for soccer analysis and coding",
   "type": "module",
@@ -26,6 +26,7 @@
     "runtime/opponent-scouting-gameplan/scripts/*.py",
     "runtime/opponent-scouting-gameplan/templates/*.html",
     "runtime/vertex-review/scripts/*.py",
+    "runtime/vertex-review/templates/*.html",
     "docs/analysis-inputs.md",
     "docs/opponent-scouting-gameplan.md",
     "docs/own-team-antigravity.md",
@@ -44,6 +45,7 @@
   "scripts": {
     "test": "node --test",
     "test:ade": "node scripts/ade-browser.mjs && node scripts/ade-studio-browser.mjs && node scripts/ade-enhancements-browser.mjs",
+    "test:vertex-report": "node scripts/vertex-report-browser.mjs",
     "test:studio": "node scripts/ade-studio-browser.mjs",
     "check:public": "node scripts/check-public-tree.mjs"
   },

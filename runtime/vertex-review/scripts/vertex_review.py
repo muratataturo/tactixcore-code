@@ -4,26 +4,28 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import hashlib
 import json
 import math
 import os
+import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
-from google import genai
-from google.genai import types
-from google.oauth2.credentials import Credentials
-
-from render_vertex_report import estimate_vertex_cost, mmss, render_generic_html, render_opponent_html, render_own_team_html
+from render_vertex_report import estimate_vertex_cost, render_generic_html, render_opponent_html, render_own_team_html
+from report_bundle import display_assets, sha256 as sha256_file
 from render_player_and_coach import render_coach_html, render_player_html
 from render_skill_templates import render_official_coach_html, render_official_player_html
-from generate_space_annotations import generate_space_annotations
 from generate_tactical_3d import generate_tactical_3d
+from review_evidence import CONTEXTS, clip_clock, clip_index, mmss, number, prepare_review, rows
+
+CLIP_REFS = {"type": "ARRAY", "items": {"type": "STRING"}}
+PLAY_CONTEXT = {"type": "STRING", "enum": list(CONTEXTS)}
+SHOT_FRAME = {"type": "STRING", "enum": ["attacking_right", "unknown"]}
 
 OWN_TEAM_SCHEMA = {
     "type": "OBJECT",
@@ -36,11 +38,12 @@ OWN_TEAM_SCHEMA = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "required": ["tag", "headline", "body"],
+                "required": ["tag", "headline", "body", "clip_ids"],
                 "properties": {
                     "tag": {"type": "STRING"},
                     "headline": {"type": "STRING"},
                     "body": {"type": "STRING"},
+                    "clip_ids": CLIP_REFS,
                 },
             },
         },
@@ -49,13 +52,17 @@ OWN_TEAM_SCHEMA = {
             "items": {
                 "type": "OBJECT",
                 "required": [
-                    "clip_id", "timestamp_mmss", "event_type", "is_shot",
+                    "clip_id", "timestamp_mmss", "play_context", "restart_setup_only", "event_type", "is_shot",
                     "shot_team", "shot_outcome", "shot_confidence", "is_goal",
                     "observation", "interpretation", "visible_jersey_numbers", "practice"
                 ],
                 "properties": {
                     "clip_id": {"type": "STRING"},
                     "timestamp_mmss": {"type": "STRING"},
+                    "play_context": PLAY_CONTEXT,
+                    "restart_setup_only": {"type": "BOOLEAN"},
+                    "shot_sec_in_clip": {"type": "NUMBER"},
+                    "shot_coordinate_frame": SHOT_FRAME,
                     "event_type": {"type": "STRING"},
                     "is_shot": {"type": "BOOLEAN"},
                     "shot_team": {"type": "STRING", "enum": ["own", "opp", "none"]},
@@ -118,11 +125,12 @@ OWN_TEAM_SCHEMA = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "required": ["priority", "title", "drill_name", "success_criteria", "evidence_clip_ids"],
+                "required": ["priority", "title", "drill_name", "coaching_cue", "success_criteria", "evidence_clip_ids"],
                 "properties": {
                     "priority": {"type": "INTEGER"},
                     "title": {"type": "STRING"},
                     "drill_name": {"type": "STRING"},
+                    "coaching_cue": {"type": "STRING"},
                     "success_criteria": {"type": "STRING"},
                     "evidence_clip_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
                 },
@@ -144,11 +152,12 @@ OPPONENT_SCHEMA = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "required": ["tag", "headline", "body"],
+                "required": ["tag", "headline", "body", "clip_ids"],
                 "properties": {
                     "tag": {"type": "STRING"},
                     "headline": {"type": "STRING"},
                     "body": {"type": "STRING"},
+                    "clip_ids": CLIP_REFS,
                 },
             },
         },
@@ -157,12 +166,16 @@ OPPONENT_SCHEMA = {
             "items": {
                 "type": "OBJECT",
                 "required": [
-                    "clip_id", "timestamp_mmss", "is_shot", "shot_team",
+                    "clip_id", "timestamp_mmss", "play_context", "restart_setup_only", "is_shot", "shot_team",
                     "shot_outcome", "shot_confidence", "is_goal", "observation", "pattern_tags"
                 ],
                 "properties": {
                     "clip_id": {"type": "STRING"},
                     "timestamp_mmss": {"type": "STRING"},
+                    "play_context": PLAY_CONTEXT,
+                    "restart_setup_only": {"type": "BOOLEAN"},
+                    "shot_sec_in_clip": {"type": "NUMBER"},
+                    "shot_coordinate_frame": SHOT_FRAME,
                     "is_shot": {"type": "BOOLEAN"},
                     "shot_team": {"type": "STRING", "enum": ["own", "opp", "none"]},
                     "shot_outcome": {"type": "STRING", "enum": ["goal", "saved", "blocked", "off_target", "none"]},
@@ -248,11 +261,13 @@ OPPONENT_SCHEMA = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "required": ["day", "title", "focus", "success_criteria"],
+                "required": ["day", "title", "focus", "coaching_cue", "success_criteria", "clip_ids"],
                 "properties": {
                     "day": {"type": "STRING"},
+                    "clip_ids": CLIP_REFS,
                     "title": {"type": "STRING"},
                     "focus": {"type": "STRING"},
+                    "coaching_cue": {"type": "STRING"},
                     "success_criteria": {"type": "STRING"},
                 },
             },
@@ -266,11 +281,16 @@ OPPONENT_SCHEMA = {
 HORIZON_AUDIT_SCHEMA = {
     "type": "OBJECT",
     "required": [
-        "has_goal_attempt_or_shot", "shot_team", "shot_outcome", "shot_confidence",
-        "shot_sec_in_clip", "is_goal", "kickoff_observed_after", "restart_after",
+        "play_context", "restart_setup_only", "has_goal_attempt_or_shot", "shot_team", "shot_outcome", "shot_confidence",
+        "is_goal", "kickoff_observed_after", "restart_after",
         "goal_reason", "event_type", "visible_jersey_numbers", "observation",
     ],
     "properties": {
+        "play_context": PLAY_CONTEXT,
+        "restart_setup_only": {"type": "BOOLEAN"},
+        "shot_coordinate_frame": SHOT_FRAME,
+        "shot_x_pct": {"type": "NUMBER"},
+        "shot_y_pct": {"type": "NUMBER"},
         "has_goal_attempt_or_shot": {"type": "BOOLEAN"},
         "shot_team": {"type": "STRING", "enum": ["own", "opp", "none"]},
         "shot_outcome": {"type": "STRING", "enum": ["goal", "saved", "gk_1v1_stop", "blocked", "off_target", "none"]},
@@ -291,7 +311,7 @@ PLAYER_AUDIT_SCHEMA = {
     "required": ["clip_id", "polarity", "phase", "title", "observation", "action_cue", "highlight_score"],
     "properties": {
         "clip_id": {"type": "STRING"},
-        "polarity": {"type": "STRING", "enum": ["strength", "growth"]},
+        "polarity": {"type": "STRING", "enum": ["strength", "growth", "unverified"]},
         "phase": {"type": "STRING"},
         "title": {"type": "STRING"},
         "observation": {"type": "STRING"},
@@ -402,9 +422,10 @@ COACH_SCHEMA = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "required": ["player_id", "label", "strength", "focus", "one_min_message", "scores"],
+                "required": ["player_id", "label", "strength", "focus", "one_min_message", "scores", "clip_ids"],
                 "properties": {
                     "player_id": {"type": "STRING"},
+                    "clip_ids": CLIP_REFS,
                     "label": {"type": "STRING"},
                     "strength": {"type": "STRING"},
                     "focus": {"type": "STRING"},
@@ -426,9 +447,10 @@ COACH_SCHEMA = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "required": ["topic", "observation", "coaching_tip"],
+                "required": ["topic", "observation", "coaching_tip", "clip_ids"],
                 "properties": {
                     "topic": {"type": "STRING"},
+                    "clip_ids": CLIP_REFS,
                     "observation": {"type": "STRING"},
                     "coaching_tip": {"type": "STRING"},
                 },
@@ -451,14 +473,6 @@ COACH_SCHEMA = {
         "limitations": {"type": "ARRAY", "items": {"type": "STRING"}},
     },
 }
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def probe_video_info(path: Path) -> tuple[float, int, int]:
@@ -494,7 +508,7 @@ def resolve_horizon_crop(w: int, h: int, override: str | None) -> tuple[int, int
 
 
 def sum_usage(usages: list[dict[str, Any]]) -> dict[str, int]:
-    keys = ["prompt_tokens", "candidates_tokens", "thoughts_tokens", "total_tokens"]
+    keys = ["prompt_tokens", "cached_tokens", "candidates_tokens", "thoughts_tokens", "total_tokens"]
     return {k: sum(int(u.get(k) or 0) for u in usages) for k in keys}
 
 
@@ -524,7 +538,7 @@ def select_clip_windows(
     cap: Any = None,
 ) -> tuple[list[tuple[float, float]], int]:
     """Select active (non-blank) clip windows from optional annotation timestamps or evenly across video."""
-    cap_n = max(4, min(40, int(max_clips or 12)))
+    cap_n = max(1, min(40, int(max_clips or 12)))
     span = min(max(4.0, float(span)), dur)
     max_start = max(0.0, dur - span)
     skipped = 0
@@ -539,15 +553,19 @@ def select_clip_windows(
         return True
 
     chosen: list[tuple[float, float]] = []
-    if spec_windows:
-        norm: list[tuple[float, float]] = []
+    if spec_windows is not None:
+        windows: list[tuple[float, float]] = []
         for entry in spec_windows:
             try:
-                st = max(0.0, min(max_start, float(entry.get("start_sec", 0.0))))
+                st = float(entry["start_sec"])
                 cd = float(entry.get("duration_sec", span))
-                cd = max(4.0, min(20.0, cd, dur - st))
-            except Exception:
+                if not math.isfinite(st) or not math.isfinite(cd) or st < 0 or st >= dur or cd <= 0:
+                    continue
+                windows.append((st, min(20.0, cd, dur - st)))
+            except (KeyError, ValueError, TypeError, OverflowError):
                 continue
+        norm: list[tuple[float, float]] = []
+        for st, cd in sorted(windows):
             if norm and st < norm[-1][0] + norm[-1][1] * 0.6:
                 continue
             norm.append((st, cd))
@@ -557,22 +575,22 @@ def select_clip_windows(
             if active(st, cd):
                 chosen.append((round(st, 2), round(cd, 2)))
 
-    if len(chosen) < cap_n and not (spec_windows and len(chosen) >= 4):
+    # A short or unusable list of requested windows is not a request for other scenes.
+    if spec_windows is None:
         target_fill = cap_n - len(chosen)
         probe_n = min(max(target_fill * 3, 12), 72)
         candidates: list[float] = []
         for i in range(probe_n):
             st = max(0.0, min(max_start, (i + 0.5) * dur / probe_n - span / 2))
-            if any(abs(st - cs) < span * 0.8 for cs, _ in chosen):
+            if candidates and st - candidates[-1] < span * 0.8:
+                continue
+            if any(st < cs + cd * 0.8 and cs < st + span * 0.8 for cs, cd in chosen):
                 continue
             if active(st, span):
                 candidates.append(st)
         if not candidates and not chosen:
-            fallback_n = min(cap_n, max(4, math.floor(dur / span)))
-            return [
-                (round(max(0.0, (i + 0.5) * dur / fallback_n - span / 2), 2), round(span, 2))
-                for i in range(fallback_n)
-            ], skipped
+            # Do not send known blank windows, or repeat one short source multiple times.
+            return [], skipped
         if len(candidates) > target_fill:
             candidates = [
                 candidates[int(round(i * (len(candidates) - 1) / max(1, target_fill - 1)))]
@@ -585,7 +603,58 @@ def select_clip_windows(
     return chosen[:cap_n], skipped
 
 
+def optional_annotations(*, clips, **options):
+    """A failed optional stage must not discard an already paid-for review."""
+    if not clips:
+        return None, None
+    try:
+        from generate_space_annotations import generate_space_annotations
+        return generate_space_annotations(clips=clips, **options)
+    except Exception as exc:
+        reason = type(exc).__name__
+        print(f"[vertex-review] warning: space annotations skipped: {reason}", file=sys.stderr)
+        return None, {"count": 0, "error": reason}
+
+
 def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any]]:
+    inputs = [args.input, *args.additional_input]
+    if len(inputs) > 1 and (args.mode != "opponent" or len(inputs) > 3 or args.clips_spec or args.match_video):
+        raise ValueError("Multiple sources require an opponent review without custom windows")
+    # Split the same review budget across matches. Never drop a selected video silently.
+    limit, remainder = divmod(max(4, min(args.max_clips, 40)), len(inputs))
+    clips = []
+    for i, source in enumerate(inputs):
+        current = argparse.Namespace(**vars(args))
+        current.max_clips = limit + int(i < remainder)
+        index = i + 1 if len(inputs) > 1 else None
+        if source.startswith("https://"):
+            from urllib.parse import urlsplit
+            url = urlsplit(source)
+            if (args.rerender_from or url.username or url.password or url.port or
+                    url.hostname not in ("app.veo.co", "youtube.com", "www.youtube.com", "youtu.be")):
+                raise ValueError("Invalid remote source for this analysis")
+            ingest = Path(__file__).resolve().parents[2] / "own-team-match-review/scripts/ingest_video.py"
+            # Do not retain a remote original, signed URLs or ingest metadata in the report.
+            with tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(
+                    [sys.executable, "-I", str(ingest), "--input", source, "--run-dir", tmp],
+                    env={"PATH": os.environ.get("PATH", ""), "HOME": tmp},
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                if result.returncode:
+                    raise RuntimeError(f"Cannot import video {i + 1}. Check access or use a local file.")
+                current.input = str(Path(tmp) / "source/match.mp4")
+                selected = prepare_video(current, run_dir, index)
+        else:
+            current.input = source
+            selected = prepare_video(current, run_dir, index)
+        if not selected:
+            raise ValueError(f"No playable windows in video {i + 1}")
+        clips.extend(selected)
+    return clips
+
+
+def prepare_video(args: argparse.Namespace, run_dir: Path, video_index: int | None) -> list[dict[str, Any]]:
     clips_out = run_dir / "clips"
     thumbs_out = run_dir / "thumbs"
     proxies_out = run_dir / "proxies"
@@ -597,14 +666,17 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
     if args.clips_dir and args.clips_spec:
         raw_specs = json.loads(Path(args.clips_spec).read_text(encoding="utf-8"))
         cdir = Path(args.clips_dir).resolve()
+        clip_index(raw_specs)
         for entry in raw_specs:
             cid = entry["id"]
-            src = cdir / entry.get("filename", f"{cid}.mp4")
+            src = (cdir / entry.get("filename", f"{cid}.mp4")).resolve()
+            if not src.is_relative_to(cdir):
+                raise ValueError("Clip outside the selected directory")
             if not src.is_file():
                 continue
             dst = clips_out / f"{cid}.mp4"
             if not dst.exists():
-                dst.symlink_to(src)
+                shutil.copyfile(src, dst)
             specs.append({
                 "id": cid,
                 "start_sec": float(entry.get("start_sec", 0.0)),
@@ -619,10 +691,10 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
         if not math.isfinite(dur) or dur < 5:
             raise ValueError("Video duration too short")
         raw_spec_windows = None
-        if args.clips_spec and Path(args.clips_spec).is_file():
-            loaded = json.loads(Path(args.clips_spec).read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                raw_spec_windows = loaded
+        if args.clips_spec:
+            raw_spec_windows = json.loads(Path(args.clips_spec).read_text(encoding="utf-8"))
+            if not isinstance(raw_spec_windows, list):
+                raise ValueError("Expected an array of clip intervals")
         cap = None
         try:
             import cv2
@@ -633,7 +705,7 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
         except Exception:
             cap = None
         try:
-            max_clips = max(4, min(40, int(getattr(args, "max_clips", 12) or 12)))
+            max_clips = args.max_clips
             windows, skipped_blank = select_clip_windows(dur, max_clips=max_clips, span=16.0, spec_windows=raw_spec_windows, cap=cap)
         finally:
             if cap is not None:
@@ -641,7 +713,7 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
         if skipped_blank:
             print(f"[vertex-review] skipped {skipped_blank} dark/blank candidate windows", file=sys.stderr, flush=True)
         for i, (start, clip_dur) in enumerate(windows):
-            cid = f"clip_{i+1:02d}"
+            cid = (f"v{video_index}_" if video_index else "") + f"clip_{i+1:02d}"
             dst = clips_out / f"{cid}.mp4"
             subprocess.run([
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
@@ -694,6 +766,7 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
             ], check=True)
         horizon_path: Path | None = None
         strip_path: Path | None = None
+        offsets = []
         crop_str: str | None = None
         if preprocess_mode == "horizon":
             cw, ch, cx, cy = resolve_horizon_crop(vid_w, vid_h, horizon_crop_override)
@@ -710,21 +783,26 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
                 ], check=True)
             if match_video_path and match_dur:
                 end_sec = float(sp["start_sec"]) + actual_dur
-                strip_path = kickoff_dir / f"{cid}.jpg"
-                if not strip_path.is_file():
+                # Do not label the final frame as a later restart if the feed ends early.
+                offsets = [off for off in (10, 22, 34, 44) if end_sec + off <= match_dur - 1]
+                if offsets:
+                    strip_path = kickoff_dir / f"{cid}.jpg"
+                if strip_path and not strip_path.is_file():
                     sw = max(16, vid_w)
                     sh = max(16, min(vid_h, int(round(ch * 1.17)) // 2 * 2))
                     sy = max(0, min(vid_h - sh, cy))
-                    ts = [min(max(0.0, match_dur - 1.0), end_sec + off) for off in (10.0, 22.0, 34.0, 44.0)]
+                    ts = [end_sec + off for off in offsets]
                     inputs = [a for t in ts for a in ("-ss", f"{t:.2f}", "-i", str(match_video_path))]
                     flt = ";".join(
                         f"[{i}:v]crop={sw}:{sh}:0:{sy},scale=480:135,drawtext=text='+{off}s':x=8:y=6:fontsize=18:fontcolor=white:box=1:boxcolor=black@0.6[v{i}]"
-                        for i, off in enumerate((10, 22, 34, 44))
+                        for i, off in enumerate(offsets)
                     )
+                    inputs_to_stack = "".join(f"[v{i}]" for i in range(len(ts)))
+                    stack = f"hstack=inputs={len(ts)}," if len(ts) > 1 else ""
                     subprocess.run([
                         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                         *inputs,
-                        "-filter_complex", f"{flt};[v0][v1][v2][v3]hstack=inputs=4,format=yuvj420p[v]",
+                        "-filter_complex", f"{flt};{inputs_to_stack}{stack}format=yuvj420p[v]",
                         "-map", "[v]", "-frames:v", "1", "-q:v", "3", "-strict", "unofficial", str(strip_path)
                     ], check=True)
         active_video = horizon_path if horizon_path else proxy
@@ -732,18 +810,29 @@ def prepare_clips(args: argparse.Namespace, run_dir: Path) -> list[dict[str, Any
             "id": cid,
             "start_sec": sp["start_sec"],
             "duration_sec": round(actual_dur, 2),
-            "mmss": mmss(sp["start_sec"]),
+            "mmss": clip_clock({**sp, "video_index": video_index}),
+            "video_index": video_index,
             "label": sp["label"],
             "clip_sha256": sha256_file(cpath),
+            "thumb_sha256": sha256_file(thumb),
             "proxy_path": str(active_video),
             "proxy_bytes": active_video.stat().st_size,
             "proxy_sha256": sha256_file(active_video),
             "horizon_path": str(horizon_path) if horizon_path else None,
             "horizon_crop": crop_str,
             "strip_path": str(strip_path) if strip_path else None,
+            "strip_offsets": offsets,
             "strip_bytes": strip_path.stat().st_size if strip_path else 0,
         })
     return prepared
+
+
+def load_vertex_sdk() -> None:
+    # Local replay needs neither Google credentials nor the optional inference dependencies.
+    global genai, types, Credentials
+    from google import genai
+    from google.genai import types
+    from google.oauth2.credentials import Credentials
 
 
 def build_client(project: str, location: str, account: str | None) -> genai.Client:
@@ -811,6 +900,7 @@ def call_vertex_json(
                 "payload_bytes": payload_bytes,
                 "usage": {
                     "prompt_tokens": getattr(um, "prompt_token_count", None),
+                    "cached_tokens": getattr(um, "cached_content_token_count", None),
                     "candidates_tokens": getattr(um, "candidates_token_count", None),
                     "thoughts_tokens": getattr(um, "thoughts_token_count", None),
                     "total_tokens": getattr(um, "total_token_count", None),
@@ -825,32 +915,63 @@ def call_vertex_json(
     raise RuntimeError(str(last_err))
 
 
-def build_horizon_prompt(team_name: str, own_kit: str, opponent_name: str, opponent_kit: str, has_strip: bool) -> str:
-    strip_desc = (
-        "素材2: **クリップ終了後 +10s / +22s / +34s / +44s の再開確認画像（4枚横並び）** — 得点後のセンターサークル・キックオフ再開があったかを判定するための決定的証拠。\n"
-        if has_strip
-        else "※本クリップには終了後再開ストリップが付属していないため、クリップ内の映像・音声のみで厳密に判断してください。\n"
+SHOT_RULES = (
+    "play_context は通常・延長・試合中のPKなら match、勝敗を決めるPK戦のキックは shootout、"
+    "試合前・PK戦前の整列・休憩・暗転などは non_play、判別できない場合は unclear。試合中のPKとPK戦を混ぜない。\n"
+    "試合中のセットプレーなどで再開前の準備までしか映らない場合は match かつ restart_setup_only=true。"
+    "キック後の出来や結果を補完しない。それ以外は false。\n"
+    "シュートは実際にゴールを狙って打ったときだけ。クロス、クリア、GKが打つ前に止めた1対1は含めない。"
+    "キックの瞬間を確認できたら shot_sec_in_clip をクリップ冒頭からの秒で示す。"
+    "チーム不明は shot_team=none。不鮮明なら shot_confidence=low とし、結果を推測しない。\n"
+    "ゴールライン通過を見極め、得点後の反応と再開方法も照合する。拍手や歓声だけで得点にしない。"
+    "PK戦ではキックオフ再開を求めない。is_goal と shot_outcome=goal を一致させる。\n"
+    "打った地点を映像で特定できた場合だけ shot_coordinate_frame=attacking_right とし、"
+    "両チームとも攻撃方向を右へ統一したピッチ座標（左上0,0・右下100,100）を shot_x_pct, shot_y_pct に入れる。"
+    "不明なら unknown とし座標は省略。画面のピクセル位置を使わない。\n"
+)
+
+TEAM_WRITING = (
+    "映像にある出来事と解釈を分ける。誰が、何を合図に、どこで何をしてどうなったかを書く。"
+    "意図・原因は仮説として述べ、見切れ・逆の例があれば併記する。中高生にも伝わる短い日本語を使う。\n"
+    "要約を含め各項目の clip_ids または evidence_clip_ids には根拠のあるクリップIDを重要順に重複なく入れる。"
+    "再開の準備だけの場面では配置や声掛けを補足できるが、再開後の戦術評価の根拠にはしない。"
+    "練習の coaching_cue には判断の合図と次の動きを、現場で選手にかける短い一言で書く。"
+    "IDは本文に書かない。non_play や unclear を戦術の根拠にしない。1場面だけの現象はその場面に限定し、"
+    "別々の場面で繰り返した時だけ傾向と呼ぶ。PK戦と試合中を分け、未視聴区間・試合結果を推測しない。\n"
+    "複数映像は試合ごとの時刻。異なる試合を時系列でつなげず、どの試合で再現したかも区別する。"
+    "ユニフォームや攻撃方向を識別できない場合は自他を断定せず、見える色や位置で記述する。"
+    "limitations に判別できない条件や映像の範囲を具体的に記す。件数を埋めず、根拠がない項目は空配列でよい。\n"
+)
+
+
+def team_instructions(mode: str) -> str:
+    if mode == "own":
+        return TEAM_WRITING + (
+            "要約は再現したい強み、修正点、次の一手を各1つまで。戦術所見の bullets には観察した動きと結果、"
+            "coaching_rule には『いつ・誰が・何をするか』をベンチから伝えられる言葉で記す。"
+            "position_evaluations は映った役割のみ。左右不明ならまとめる。攻守連動は攻撃・守備・切替を分ける。"
+            "next_match_actions は優先順に最大3つ。drill_name に人数・配置・開始条件を含め、"
+            "success_criteria は次の練習で数えられる分母・目標・計測方法を明記する。目標と観測値を混同しない。\n"
+        )
+    return TEAM_WRITING + (
+        "相手の武器、狙える弱点に対し、それぞれ何が合図で、どの役割が、どこに移動するかを書く。"
+        "対応が外れたときのカバーも示す。ゾーン別対応とセットプレーは観察した範囲に限定し、"
+        "キッカーや背番号を推測しない。練習は観察した脅威から逆算し、配役・再現条件・測れる成功基準を記す。\n"
     )
+
+
+def build_horizon_prompt(team_name: str, own_kit: str, opponent_name: str, opponent_kit: str, has_strip: bool) -> str:
+    strip_desc = ("終了後の画像は再開方法の補助資料。次の別のプレーを当該クリップの結果にしない。"
+                  if has_strip else "再開の画像なし。見えない再開方法は unclear。")
     return (
-        "あなたは高校サッカーの映像監査官です。提供された素材を見て厳密なJSONを返してください。\n"
-        "素材1: **水平ピッチ帯クロップ動画（4fps・音声付き）** — 空と手前を省き、選手・GK・ゴール・ボールを大きく映した本編クリップ。\n"
-        f"{strip_desc}"
-        f"- 自チーム（own）: {team_name}（{own_kit}）\n"
-        f"- 相手チーム（opp）: {opponent_name}（{opponent_kit}）\n"
-        "厳守判定ルール:\n"
-        "1. **is_goal / kickoff_observed_after（超厳格）**: "
-        "再開確認画像で「インプレー継続」「ゴールキック・CK・スローイン再開」の場合は **絶対に is_goal=false**。"
-        "音声が「ナイスセーブ／ナイスカバー／（名前）ナイス！」＋拍手で、ゴールキック（パント）後に中盤へボールが飛んだ場面をキックオフと誤認しない。"
-        "実際にゴールネット揺れ・攻撃側の明確な祝福・センターサークルからのキックオフ再開が確認できた時だけ is_goal=true。\n"
-        "2. **has_goal_attempt_or_shot（シュート・決定機フィニッシュ判定）**: 次のいずれかが確認できれば **true** にする：\n"
-        "   - 枠外へ外れたシュート（off_target）\n"
-        "   - DFにブロックされたシュートやゴール前混戦の決定打ブロック（blocked）\n"
-        "   - GKにセーブされたシュート（saved）\n"
-        "   - **DFライン背後への1対1抜け出しに対し、GKがPA内外へ飛び出してフィニッシュを阻んだ・交錯した決定的局面（gk_1v1_stop）**\n"
-        "   - ゴール（goal）\n"
-        "   逆に、中盤のパス・サイドのスローイン・ゴール前へ入る前のクロス・クリア・競り合いだけ（GKやゴール前の決定打なし）は **false**。\n"
-        "3. 背番号が実際に読める場合のみ visible_jersey_numbers に記載し、読めなければ空配列にする。選手名は推測しない。\n"
-        "4. 実際に映像・音声で確認できた事実だけを自然な指導用日本語で記述する。"
+        f"サッカー映像監査。自チーム（own）は{team_name}（{own_kit}）、相手（opp）は{opponent_name}（{opponent_kit}）。\n"
+        f"ピッチ帯のクロップ動画を確認する。{strip_desc}\n"
+        + SHOT_RULES +
+        "has_goal_attempt_or_shot は実際のシュートのみ。GKがキック前に止めた場合は false、詳細は gk_1v1_stop。"
+        "試合中のインプレー継続・ゴールキック・CK・スローイン再開は得点にしない。\n"
+        "event_type は短い日本語。observation はクリップ内の秒数とともに、直前の配置・ボールの移動・"
+        "周囲の選手の反応・実際の結末を順に記す。音声は聞き取れたものだけ。カメラ外の選手や意図は補わない。"
+        "チームを色から特定できない場合は色で呼び、背番号は実際に読めたものだけを列挙する。"
     )
 
 
@@ -897,24 +1018,26 @@ def run_horizon_audit(
             types.Part.from_bytes(data=Path(clip["proxy_path"]).read_bytes(), mime_type="video/mp4"),
         ]
         if has_strip:
-            parts.append(types.Part.from_text(text="素材2: クリップ終了後 +10s / +22s / +34s / +44s の再開確認画像"))
+            times = " / ".join(f"+{s}s" for s in clip["strip_offsets"])
+            parts.append(types.Part.from_text(text=f"素材2: クリップ終了後 {times} の再開確認画像"))
             parts.append(types.Part.from_bytes(data=Path(clip["strip_path"]).read_bytes(), mime_type="image/jpeg"))
         parsed, meta = call_vertex_json(client, model, thinking_level, parts, HORIZON_AUDIT_SCHEMA)
         meta["clip_id"] = clip["id"]
         outcome_raw = parsed.get("shot_outcome", "none")
-        # Map gk_1v1_stop cleanly into template enum while preserving detail in observation
-        outcome_norm = "saved" if outcome_raw == "gk_1v1_stop" else outcome_raw
+        is_shot = bool(parsed.get("has_goal_attempt_or_shot")) and outcome_raw != "gk_1v1_stop"
         audit_row = {
             "clip_id": clip["id"],
             "timestamp_mmss": clip["mmss"],
             "event_type": parsed.get("event_type") or ("shot" if parsed.get("has_goal_attempt_or_shot") else "play"),
-            "is_shot": bool(parsed.get("has_goal_attempt_or_shot")),
+            "is_shot": is_shot,
+            "play_context": parsed.get("play_context", "unclear"),
+            "restart_setup_only": parsed.get("restart_setup_only", False),
             "shot_team": parsed.get("shot_team", "none"),
-            "shot_outcome": outcome_norm if parsed.get("has_goal_attempt_or_shot") else "none",
+            "shot_outcome": outcome_raw if is_shot else "none",
             "shot_outcome_detail": outcome_raw,
-            "shot_confidence": parsed.get("shot_confidence", "medium"),
-            "shot_sec_in_clip": float(parsed.get("shot_sec_in_clip") or 0.0),
-            "is_goal": bool(parsed.get("is_goal")),
+            "shot_confidence": parsed.get("shot_confidence", "low"),
+            "shot_sec_in_clip": parsed.get("shot_sec_in_clip") if is_shot else None,
+            "is_goal": parsed.get("is_goal"),
             "kickoff_observed_after": bool(parsed.get("kickoff_observed_after")),
             "restart_after": parsed.get("restart_after", "unclear"),
             "goal_reason": parsed.get("goal_reason", ""),
@@ -924,6 +1047,10 @@ def run_horizon_audit(
             "practice": "",
             "pattern_tags": [],
         }
+        if is_shot:
+            for key in ("shot_x_pct", "shot_y_pct", "shot_coordinate_frame"):
+                if key in parsed:
+                    audit_row[key] = parsed[key]
         return audit_row, meta
 
     t0 = time.perf_counter()
@@ -949,17 +1076,29 @@ def run_horizon_audit(
     return audits, metas, summary
 
 
+def synthesis_schema(mode: str) -> dict:
+    """Ask the writing pass only for new text, never for a second copy of video facts."""
+    full = OWN_TEAM_SCHEMA if mode == "own" else OPPONENT_SCHEMA
+    fields = {"clip_id": {"type": "STRING"}, "interpretation": {"type": "STRING"}, "practice": {"type": "STRING"}}
+    if mode == "opponent":
+        fields["pattern_tags"] = {"type": "ARRAY", "items": {"type": "STRING"}}
+    comments = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": fields, "required": list(fields)}}
+    return {**full, "properties": {**full["properties"], "clip_audits": comments}}
+
+
 def merge_audited_clips(base_audits: list[dict[str, Any]], syn_audits: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    by_id = {str(r.get("clip_id")): r for r in (syn_audits or [])}
+    by_id = {}
+    for row in rows(syn_audits):
+        cid = row.get("clip_id")
+        if isinstance(cid, str):
+            by_id[cid] = {} if cid in by_id else row
     merged = []
     for base in base_audits:
         syn = by_id.get(base["clip_id"], {})
         row = dict(base)
-        for field in ("interpretation", "practice", "pattern_tags", "shot_x_pct", "shot_y_pct"):
+        for field in ("interpretation", "practice", "pattern_tags"):
             if syn.get(field) not in (None, "", []):
                 row[field] = syn[field]
-        if syn.get("event_type") and not row.get("event_type"):
-            row["event_type"] = syn["event_type"]
         merged.append(row)
     return merged
 
@@ -1026,7 +1165,7 @@ def run_single_clip_audit(
         ]
         proof_p = Path(clip["proof_path"]) if clip.get("proof_path") else None
         if proof_p and proof_p.is_file():
-            parts.append(types.Part.from_text(text="素材2: ネイティブ1080p 4パネル本人確認ズーム証拠画像（背番号・ボール直接関与・結果を必ずこちらで確定すること）"))
+            parts.append(types.Part.from_text(text="素材2: 本人確認を補助する4コマ画像（不鮮明なら特定しない）"))
             parts.append(types.Part.from_bytes(data=proof_p.read_bytes(), mime_type="image/jpeg"))
         parsed, meta = call_vertex_json(client, model, thinking_level, parts, schema)
         parsed["clip_id"] = clip["id"]
@@ -1140,6 +1279,40 @@ CUSTOM_REVIEW_SCHEMA = {
 }
 
 
+AUDIT_CLIP_KEYS = ("id", "video_index", "start_sec", "duration_sec", "mmss", "clip_sha256", "thumb_sha256",
+                   "proxy_bytes", "proxy_sha256", "horizon_crop", "strip_bytes", "strip_offsets")
+
+
+def restore_clips(source: Path, run_dir: Path, audit: dict, mode: str) -> list[dict]:
+    """Replay the exact source windows even if sampling defaults or annotations changed."""
+    if source == run_dir:
+        raise ValueError("Render into a different directory to preserve the original report")
+    clips = audit.get("clips")
+    if (audit.get("schema") != "vertex-review-audit/v2" or audit.get("mode") != mode
+            or not isinstance(clips, list) or not clips or len(clips) != audit.get("clips_count")):
+        raise ValueError("Source audit does not match this review")
+    clip_index(clips)
+    for directory in ("clips", "thumbs"):
+        (run_dir / directory).mkdir(exist_ok=True)
+    for row in clips:
+        cid = row["id"]
+        if not number(row.get("start_sec")) or row["start_sec"] < 0 or not number(row.get("duration_sec")) or row["duration_sec"] <= 0:
+            raise ValueError("Invalid source clip interval")
+        for rel in (f"clips/{cid}.mp4", f"thumbs/{cid}.jpg"):
+            src, dest = source / rel, run_dir / rel
+            if src.resolve() != src or dest.resolve() != dest or not src.is_file() or dest.exists():
+                raise ValueError("Missing or unsafe replay media")
+            shutil.copyfile(src, dest)
+            digest = sha256_file(dest)
+            key = "clip_sha256" if rel.endswith(".mp4") else "thumb_sha256"
+            if key == "thumb_sha256" and not row.get(key):
+                row[key] = digest  # Legacy archives only recorded the video digest.
+            elif digest != row.get(key):
+                raise ValueError("Source media no longer matches the audit")
+        row["mmss"] = clip_clock(row)
+    return clips
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mode", choices=["own", "opponent", "player", "coach", "custom"], required=True)
@@ -1160,11 +1333,12 @@ def main() -> int:
     ap.add_argument("--highlight-url", default=None)
     ap.add_argument("--spatial-links-json", default=None)
     ap.add_argument("--seeded-annos-json", default=None)
-    ap.add_argument("--auto-space-annos", dest="auto_space_annos", action="store_true", default=True, help="Default ON: generate frame-coordinate Space/Arrow initial_annotations.json for ALL clips via Vertex AI")
+    ap.add_argument("--auto-space-annos", dest="auto_space_annos", action="store_true", default=True, help="Generate frame-coordinate Space/Arrow annotations for eligible clips via Vertex AI")
     ap.add_argument("--no-auto-space-annos", dest="auto_space_annos", action="store_false", help="Disable automatic Space/Arrow generation")
-    ap.add_argument("--space-max-clips", type=int, default=None, help="Optional cap; defaults to None (ALL clips)")
+    ap.add_argument("--space-max-clips", type=int, default=None, help="Optional limit on eligible clips")
     ap.add_argument("--game-id", required=True)
-    ap.add_argument("--input", required=True)
+    ap.add_argument("--input")
+    ap.add_argument("--additional-input", action="append", default=[])
     ap.add_argument("--model", required=True)
     ap.add_argument("--hybrid-verify-model", default=None)
     ap.add_argument("--hybrid-merge-rule", choices=["a", "b"], default="a")
@@ -1173,7 +1347,7 @@ def main() -> int:
     ap.add_argument("--horizon-crop", default=None)
     ap.add_argument("--match-video", default=None)
     ap.add_argument("--audit-concurrency", type=int, default=4)
-    ap.add_argument("--vertex-project", default=os.environ.get("GOOGLE_CLOUD_PROJECT"), required=not bool(os.environ.get("GOOGLE_CLOUD_PROJECT")))
+    ap.add_argument("--vertex-project", default=os.environ.get("GOOGLE_CLOUD_PROJECT"))
     ap.add_argument("--vertex-location", default=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"))
     ap.add_argument("--vertex-account", default=os.environ.get("GOOGLE_CLOUD_ACCOUNT"))
     ap.add_argument("--clips-dir", default=None)
@@ -1184,34 +1358,61 @@ def main() -> int:
     ap.add_argument("--playground-root", default=None)
     ap.add_argument("--growth-sheets", default=None)
     ap.add_argument("--rerender-from", default=None)
-    ap.add_argument("--allow-vertex-media", action="store_true", required=True)
+    ap.add_argument("--allow-vertex-media", action="store_true")
     ap.add_argument("--run-dir", type=Path, required=True)
     args = ap.parse_args()
-    if args.mode in ("player", "coach"):
+    if not args.rerender_from:
+        if not args.allow_vertex_media or not args.vertex_project or not args.input:
+            ap.error("Vertex analysis requires --input, --vertex-project and --allow-vertex-media")
+        load_vertex_sdk()
+    if args.mode in ("player", "coach", "custom"):
         # Full-frame 480p 3fps with audio keeps sideline coaches, cones, and feet uncropped
         args.preprocess_mode = "proxy"
 
     run_dir = args.run_dir.resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
     playground_root = Path(args.playground_root).resolve() if args.playground_root else Path.cwd().resolve()
-    clips = prepare_clips(args, run_dir)
+    replay = {}
+    source_data = Path(args.rerender_from).resolve() if args.rerender_from else None
+    if source_data:
+        if source_data.parent == run_dir:
+            raise ValueError("Render into a new directory")
+        candidate = source_data.parent / "vertex_audit.json"
+        if candidate.is_symlink():
+            raise ValueError("Invalid replay audit")
+        if candidate.is_file():
+            replay = json.loads(candidate.read_text(encoding="utf-8"))
+            if replay.get("report_data_sha256") != sha256_file(source_data):
+                raise ValueError("Source report data no longer matches the audit")
+            args.preprocess_mode = replay.get("preprocess_mode", args.preprocess_mode)
+            args.model = replay.get("vertex", {}).get("model_requested") or args.model
+            args.thinking_level = replay.get("vertex", {}).get("thinking_level") or args.thinking_level
+            if not args.seeded_annos_json:
+                saved = source_data.parent / "initial_annotations.json"
+                if saved.is_file() and not saved.is_symlink():
+                    args.seeded_annos_json = str(saved)
+        elif not args.input:
+            raise ValueError("A partial report without a clip audit requires the original video")
+    clips = restore_clips(source_data.parent, run_dir, replay, args.mode) if replay else prepare_clips(args, run_dir)
     if not clips:
-        raise RuntimeError("No clips prepared for analysis")
+        raise RuntimeError("No playable clips found. Check for blank frames or invalid clip windows.")
 
     # Neutral clip metadata only (never pass human tactical labels into the prompt!)
     clip_ids_str = ", ".join(c["id"] for c in clips)
     audit_metas: list[dict[str, Any]] = []
     audit_summary: dict[str, Any] | None = None
-    if args.rerender_from:
-        src_data = Path(args.rerender_from).resolve()
-        parsed = json.loads(src_data.read_text(encoding="utf-8"))
-        audit_candidate = src_data.parent / "vertex_audit.json"
-        if audit_candidate.is_file():
-            vmeta = json.loads(audit_candidate.read_text(encoding="utf-8")).get("vertex", {})
-        else:
-            vmeta = {"model_requested": args.model, "model_version": args.model, "thinking_level": args.thinking_level, "finish_reason": "RERENDER", "wall_sec": 0.0, "usage": {}}
+    if source_data:
+        parsed = json.loads(source_data.read_text(encoding="utf-8"))
+        audit_metas = replay.get("audit_metas", [])
+        vmeta = replay.get("vertex") or {"model_requested": args.model, "model_version": args.model, "thinking_level": args.thinking_level, "finish_reason": "RERENDER", "wall_sec": 0.0, "usage": {}}
+        if not replay:
+            clocks = {c["id"]: c["mmss"] for c in clips}
+            audits = parsed.get("clip_audits", [])
+            if (len(audits) != len(clocks) or {row.get("clip_id") for row in audits} != clocks.keys()
+                    or any(row.get("timestamp_mmss") != clocks[row["clip_id"]] for row in audits)):
+                raise ValueError("Regenerated clip windows do not match the saved analysis")
     elif args.mode == "player":
-        player_label = args.player_name or args.team_name
+        player_label = args.player_name or "対象選手"
         kit_desc = args.player_kit or args.own_kit
         # Attach native-1080p 4-panel zoomed identity proof JPEGs when available (auto-generate fallback strip if absent)
         proofs_out = run_dir / "proofs"
@@ -1250,9 +1451,9 @@ def main() -> int:
                 c["proof_path"] = str(dst_p)
         audit_prompt = (
             f"あなたはサッカーの個人成長分析アナリスト（結果主義の厳格評価）です。対象選手は「{player_label}」（{kit_desc}）です。\n"
-            "添付のフルフレーム動画（3fps・音声付き）と **素材2: ネイティブ1080p 4パネル本人確認ズーム画像** の両方を根拠に、"
+            "添付のフルフレーム動画と、あれば本人確認の補助画像を根拠に、"
             "対象選手本人のプレーを特定し、**結果ベースの厳格な評価** をJSONで返してください。\n"
-            "- **重要**: 動画内の別の味方選手（背番号やスパイクが異なる選手）のゴールや好プレーと絶対に取り違えない。必ず素材2の本人確認フレームで対象選手と直接ボール関与・結末を確定すること。\n"
+            "- **重要**: 動画内の別の味方選手（背番号やスパイクが異なる選手）のゴールや好プレーと絶対に取り違えない。対象選手の特定やプレーの結末が不確かなら polarity=unverified とし、強み・課題に含めない。\n"
             "- **polarity（超厳格・過大評価禁止）**:\n"
             "  - **growth（改善・課題）**: 最終タッチが大きくラインを割った／パスが相手に渡り攻撃が終わった／無理なロングボールや危険なバックパスになった／ドリブル突破を止められた／1対1でかわされた／寄せが遅くシュートや前進を許した／ボールを失った／ルーズボールに反応できなかった場面は、走力や意欲があっても **必ず growth** にする。\n"
             "  - **strength（強み・成功）**: 実際にボールを保持・前進させて決定機や有効なパス・シュート・クロスに繋げた、あるいは実際にボール奪取・確実な守備阻止を完了させた場面のみ **strength** にする。\n"
@@ -1267,8 +1468,8 @@ def main() -> int:
         syn_prompt = (
             f"以下は「{player_label}」（{kit_desc}）の全{len(base_audits)}クリップ個別監査ログです。\n"
             "これを根拠に、選手個人分析レポートJSONを作成してください。\n"
-            "- strengths は2〜4件、growth_points は2〜4件、growth_staircase は必ず4段階（基礎→再現→強度→試合決定力）\n"
-            "- next_match_kpis は3〜4件、drills は3〜4件、clip_audits には全クリップIDを漏れなく保持する。\n"
+            "- strengths・growth_points は本人の関与を確認した clip_ids を付ける。unverified は除外し、材料不足なら空配列で限界を明記。成長段階は練習の提案として記す。\n"
+            "- 次戦の目標と練習案は実際の課題を挙げ測定法も記す。clip_audits には全クリップIDを漏れなく保持する。\n"
             "- 専門略語を避け、選手本人が一読で行動に移せる自然な日本語で書く。\n"
             f"監査ログ:\n{json.dumps(base_audits, ensure_ascii=False)}"
         )
@@ -1289,11 +1490,12 @@ def main() -> int:
         if args.roster_json and Path(args.roster_json).is_file():
             raw_r = json.loads(Path(args.roster_json).read_text(encoding="utf-8"))
             roster_data = raw_r.get("players", raw_r) if isinstance(raw_r, dict) else list(raw_r)
-        roster_brief = ", ".join(f"{p.get('id')}({p.get('short_name') or p.get('label','')})" for p in roster_data[:14])
+        roster_brief = json.dumps([{k: p[k] for k in ("id", "kit", "role") if k in p} for p in rows(roster_data)], ensure_ascii=False) if roster_data else ""
         audit_prompt = (
             f"あなたはサッカートレーニング・コーチング専門アナリストです。セッション「{args.team_name}」（ウェア特徴: {args.own_kit}）の"
             "トレーニング動画クリップ（3fps・音声付き）を監査し、厳密なJSONを返してください。\n"
             + (f"- 登録選手ID一覧: {roster_brief}\n" if roster_brief else "")
+            + "- active_player_ids は登録されたIDのうち、ウェアや番号で本人の関与を確認できた選手だけ。識別できなければ空配列。\n"
             + "- polarity: 良いフォーム・成功実行は good、修正余地・バランス崩れ・ミス・ロストは issue。\n"
             + "- drill_phase はメニュー局面（W-up / 基礎 / 対人 / ゲーム等）、coaching_note はコーチの声かけのタイミング・質・改善点。\n"
             "- 映っていない・聞こえない内容は推測せず、観察事実のみを自然な日本語で記述する。"
@@ -1307,8 +1509,8 @@ def main() -> int:
             f"以下はトレーニングセッション「{args.team_name}」の{len(base_audits)}クリップ監査ログです。\n"
             + (f"登録選手一覧JSON:\n{json.dumps([{k:p.get(k) for k in ('id','short_name','kit','role') if k in p} for p in roster_data], ensure_ascii=False)}\n" if roster_data else "")
             + "これを根拠に、コーチ指導分析レポートJSONを作成してください。\n"
-            "- player_feedbacks は登録選手IDすべてについて1分共有フィードバックを作成し、4観点スコア scores（core/step/duel_tech/defense_decision: 観察できた根拠に基づく50〜95の実評価値）を付与。\n"
-            "- coaching_tempo は指導テンポ・声かけ・間に関する改善ポイントを3〜4件。\n"
+            "- player_feedbacks は映像で本人と動きを確認した選手だけに限り、根拠の clip_ids と観察に基づく4観点の評価（100点満点の参考値）を添える。識別できない選手を採点しない。\n"
+            "- coaching_tempo は聞き取れた声かけと直後の反応から改善案を記し、clip_ids を添える。根拠がなければ空配列にする。\n"
             "- next_session_plan は次回90分メニュー（合計90分になる4〜5ブロック）。\n"
             "- clip_audits は全クリップを保持すること。自然な指導用日本語で書く。\n"
             f"監査ログ:\n{json.dumps(base_audits, ensure_ascii=False)}"
@@ -1325,7 +1527,7 @@ def main() -> int:
             "audit_latency": audit_summary, "synthesis_wall_sec": syn_meta.get("wall_sec"),
             "usage": total_usage, "audit_usage": audit_summary["usage"], "synthesis_usage": syn_meta["usage"],
         }
-    elif args.preprocess_mode == "horizon":
+    elif args.mode in ("own", "opponent") and args.preprocess_mode == "horizon":
         base_audits, audit_metas, audit_summary = run_horizon_audit(
             project=args.vertex_project,
             location=args.vertex_location,
@@ -1342,7 +1544,7 @@ def main() -> int:
         verify_metas: list[dict[str, Any]] = []
         verify_summary: dict[str, Any] | None = None
         stage1_usage = audit_summary["usage"]
-        stage2_usage: dict[str, int] = {"prompt_tokens": 0, "candidates_tokens": 0, "thoughts_tokens": 0, "total_tokens": 0}
+        stage2_usage = sum_usage([])
         synthesis_model = args.model
         if args.hybrid_verify_model and args.hybrid_verify_model != args.model:
             cand_ids = {
@@ -1368,28 +1570,16 @@ def main() -> int:
                 stage2_usage = verify_summary["usage"]
             synthesis_model = args.hybrid_verify_model
         audit_json_str = json.dumps(base_audits, ensure_ascii=False)
-        if args.mode == "own":
-            syn_prompt = (
-                f"以下は{args.team_name}（{args.own_kit}・own）vs {args.opponent_name}（{args.opponent_kit}・opp）の"
-                f"全{len(base_audits)}クリップ（水平ピッチ帯クロップ4fps＋終了後+10/+22/+34/+44s再開確認ストリップ）監査ログです。\n"
-                "これを根拠に、自チーム分析9タブレポート用の完全JSONを作成してください。\n"
-                "- clip_audits には受け取った全クリップを1件ずつ保持し、interpretation・practice・shot_x_pct・shot_y_pct を埋めること（is_shot/is_goal/shot_team/shot_outcome は改変しない）。\n"
-                "- tactical_findings は強み・課題合わせて6〜7件、position_evaluations は可能な限り全ポジション、attack_defense_linkages は6〜10件、next_match_actions は3件。\n"
-                "- 専門略語を使わず自然な指導用日本語で書き、未視聴時間の試合スコア等は断定しない（limitations に明記）。\n"
-                f"全クリップ監査ログ:\n{audit_json_str}"
-            )
-            schema = OWN_TEAM_SCHEMA
-        else:
-            syn_prompt = (
-                f"以下は{args.team_name}（{args.own_kit}・own）vs {args.opponent_name}（{args.opponent_kit}・opp）の"
-                f"全{len(base_audits)}クリップ（水平ピッチ帯クロップ4fps＋終了後+10/+22/+34/+44s再開確認ストリップ）監査ログです。\n"
-                "これを根拠に、敵チームスカウティング＆勝利プラン9タブレポート用の完全JSONを作成してください。\n"
-                "- clip_audits には受け取った全クリップを1件ずつ保持し、pattern_tags・shot_x_pct・shot_y_pct を埋めること（is_shot/is_goal/shot_team/shot_outcome は改変しない）。\n"
-                "- neutralize_weapons（消す武器 O1〜O4）、exploit_weaknesses（突く弱点 W1〜W4）、unit_matchups（4〜6ゾーン）、key_players（4〜6名）、set_pieces（3件）、training_menus（MD-3/MD-2/MD-1）、coaching_keywords（3つ）を埋めること。\n"
-                "- 専門略語を使わず自然な指導用日本語で書く。\n"
-                f"全クリップ監査ログ:\n{audit_json_str}"
-            )
-            schema = OPPONENT_SCHEMA
+        report_kind = "自チーム分析" if args.mode == "own" else "対戦相手スカウティング"
+        syn_prompt = (
+            f"{args.team_name}（{args.own_kit}・own）vs {args.opponent_name}（{args.opponent_kit}・opp）。"
+            f"{len(base_audits)}本の監査記録だけを根拠に{report_kind}レポート用のJSONを作成してください。\n"
+            "clip_audits には与えられた各IDを1回ずつ保持する。事実・時刻・分類・座標を変えず、"
+            "interpretation は観察から言える仮説、practice はその判断を練習する方法。"
+            "プレー外や判別できない映像は解釈・練習案を空文字とし、パターンタグも空にする。\n"
+            + team_instructions(args.mode) + f"監査ログ\n{audit_json_str}"
+        )
+        schema = synthesis_schema(args.mode)
         client = build_client(args.vertex_project, args.vertex_location, args.vertex_account)
         parsed, syn_meta = call_vertex_json(client, synthesis_model, args.thinking_level, [types.Part.from_text(text=syn_prompt)], schema)
         parsed["clip_audits"] = merge_audited_clips(base_audits, parsed.get("clip_audits", []))
@@ -1422,8 +1612,6 @@ def main() -> int:
                 f"- 相手チーム（opp）: {args.opponent_name}（{args.opponent_kit}）\n"
                 "厳守事項:\n"
                 "- 与えられたクリップに実際に映っている・聞こえる事象だけを記述し、未視聴時間のスコアや全試合合計値は推定・断定しない（limitations に明記）。\n"
-                "- 各クリップでシュート有無（is_shot）を厳密に判定する。ゴール方向へのフィニッシュが **DFにブロックされた場面・GKにセーブされた場面・枠外シュート・飛び出しGKとの1対1フィニッシュ試行** も is_shot=true にし、確信度を shot_confidence (high/medium/low) で示す。単なるクロス・クリア・パスは is_shot=false。\n"
-                "- shot_x_pct / shot_y_pct は 0〜100 のピッチ概略座標（攻撃方向を右100として、ペナルティエリア内シュートなら 83〜96 付近）。\n"
                 "- 専門略語（出し手非圧、即5m事前ドロップ、右HS、LDMバイタル圧縮、PA混戦）を使わず、高校生と指導者が一読でイメージできる自然な日本語で書く。\n"
                 "- 背番号が実際に読める場合のみ visible_jersey_numbers に記載し、読めなければ空配列にする。選手名は推測しない。\n"
                 f"- 次のクリップIDをすべて1件ずつ clip_audits に返すこと: {clip_ids_str}"
@@ -1463,13 +1651,13 @@ def main() -> int:
                 f"- 自チーム（own）: {args.team_name}（{args.own_kit}）\n"
                 "厳守事項:\n"
                 "- 与えられたクリップに実際に映っている・聞こえる事象だけを記述し、未視聴時間のスコアや全試合合計値は推定・断定しない（limitations に明記）。\n"
-                "- 各クリップでシュート有無（is_shot）を厳密に判定する。ブロックされたシュート・GKセーブ・枠外シュート・飛び出しGKとの1対1フィニッシュ試行も is_shot=true にし、shot_confidence (high/medium/low) を付ける。\n"
-                "- neutralize_weapons（消す武器 O1〜O3）、exploit_weaknesses（突く弱点 W1〜W3）、unit_matchups、key_players（背番号が読めれば記載、読めなければ役割表現）、set_pieces、training_menus（MD-3/MD-2/MD-1）、coaching_keywords を具体的に埋める。\n"
                 "- 専門略語を使わず自然な指導用日本語で書く。\n"
                 f"- 次のクリップIDをすべて1件ずつ clip_audits に返すこと: {clip_ids_str}"
             )
             schema = OPPONENT_SCHEMA
 
+        if args.mode in ("own", "opponent"):
+            prompt += "\n" + SHOT_RULES + team_instructions(args.mode)
         parts = [types.Part.from_text(text=prompt)]
         for c in clips:
             parts.append(types.Part.from_text(
@@ -1494,7 +1682,9 @@ def main() -> int:
                         dst.symlink_to(bb / sub)
             has_base_3d = True
 
-    if vmeta.get("hybrid_verify_model") and vmeta.get("verify_usage") is not None:
+    if replay and replay.get("cost_estimate"):
+        cost_info = replay["cost_estimate"]
+    elif vmeta.get("hybrid_verify_model") and vmeta.get("verify_usage") is not None:
         c_s1 = estimate_vertex_cost(args.model, vmeta.get("audit_usage") or {})
         c_s2 = estimate_vertex_cost(vmeta["hybrid_verify_model"], sum_usage([vmeta.get("verify_usage") or {}, vmeta.get("synthesis_usage") or {}]))
         if c_s1.get("estimated") and c_s2.get("estimated"):
@@ -1517,6 +1707,8 @@ def main() -> int:
 
     meta = {
         "mode": args.mode,
+        "rerender": bool(source_data),
+        "template_file": args.template_file,
         "skill_id": args.skill_id or args.mode,
         "sport": args.sport,
         "team_id": args.team_id,
@@ -1534,6 +1726,25 @@ def main() -> int:
     report_data_path = run_dir / "report_data.json"
     report_data_path.write_text(json.dumps(parsed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    view, quality = (prepare_review(parsed, clips, args.mode) if args.mode != "custom" else (parsed, None))
+    audit = {
+        "schema": "vertex-review-audit/v2",
+        "mode": args.mode,
+        "preprocess_mode": args.preprocess_mode,
+        "project": replay.get("project") if source_data else args.vertex_project,
+        "location": replay.get("location") if source_data else args.vertex_location,
+        "vertex": vmeta,
+        "audit_metas": audit_metas,
+        "cost_estimate": cost_info,
+        "clips_count": len(clips),
+        "clips": [{k: c.get(k) for k in AUDIT_CLIP_KEYS} for c in clips],
+        "report_data_sha256": sha256_file(report_data_path),
+    }
+    audit["report_quality"] = quality
+    audit["rerender"] = bool(source_data)
+    # Save the clip ledger before any optional annotation/renderer can fail.
+    (run_dir / "vertex_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     grounded_growth = None
     if args.growth_sheets and Path(args.growth_sheets).is_file():
         gs_raw = json.loads(Path(args.growth_sheets).read_text(encoding="utf-8"))
@@ -1545,11 +1756,23 @@ def main() -> int:
 
     seeded_annos: list[dict[str, Any]] | None = None
     space_meta: dict[str, Any] | None = None
-    if args.seeded_annos_json and Path(args.seeded_annos_json).is_file():
+    if args.seeded_annos_json:
         seeded_annos = json.loads(Path(args.seeded_annos_json).read_text(encoding="utf-8"))
-    elif args.auto_space_annos and not args.rerender_from:
-        seeded_annos, space_meta = generate_space_annotations(
-            clips=clips,
+        if not isinstance(seeded_annos, list):
+            raise ValueError("Annotations must be a list")
+        (run_dir / "initial_annotations.json").write_text(json.dumps(seeded_annos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    elif args.auto_space_annos and not source_data and args.mode != "custom":
+        # Center the decision strip on a directly observed kick when its offset is known.
+        by_id = {a["clip_id"]: a for a in view.get("clip_audits", [])} if args.mode in ("own", "opponent") else {}
+        for clip in clips:
+            row = by_id.get(clip["id"], {})
+            offset = row.get("shot_sec_in_clip")
+            if row.get("is_shot") and number(offset) and 0 <= offset < clip["duration_sec"]:
+                clip["touch_offset"] = offset
+        annotation_clips = [clip for clip in clips if args.mode not in ("own", "opponent")
+                            or by_id.get(clip["id"], {}).get("play_context") in ("match", "shootout")]
+        seeded_annos, space_meta = optional_annotations(
+            clips=annotation_clips,
             mode=args.mode,
             run_dir=run_dir,
             project=args.vertex_project,
@@ -1562,20 +1785,26 @@ def main() -> int:
             max_clips=args.space_max_clips,
         )
 
+    if space_meta:
+        meta["annotation_failures"] = len(annotation_clips) if space_meta.get("error") else len(space_meta.get("skipped_clips", []))
+
     tactical_3d_meta: dict[str, Any] | None = None
     if not has_base_3d and args.mode in ("own", "opponent", "player", "coach"):
         try:
             tactical_3d_meta = generate_tactical_3d(
                 clips=clips,
-                report_data=parsed,
+                report_data=view,
                 seeded_annos=seeded_annos,
                 run_dir=run_dir,
                 team_name=args.team_name,
             )
         except Exception as exc:
-            print(f"[vertex-review] warning: generate_tactical_3d skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
-            tactical_3d_meta = {"generated": False, "error": str(exc)[:200]}
+            print(f"[vertex-review] warning: generate_tactical_3d skipped: {type(exc).__name__}", file=sys.stderr)
+            tactical_3d_meta = {"generated": False, "error": type(exc).__name__}
 
+    if not spatial_links and tactical_3d_meta and tactical_3d_meta.get("generated"):
+        spatial_links = [{"label": "3D空間（推定）", "href": "blender_3d/reconstruction/viewer/index.html"},
+                         {"label": "Tactical Lab", "href": "tactical_lab/full.html"}]
     memory_status = load_personalization_and_memory(playground_root, args.team_id, args.player_name, args.mode)
 
     roster_players: list[dict[str, Any]] | None = None
@@ -1588,10 +1817,10 @@ def main() -> int:
     elif args.mode == "opponent":
         html_out = render_opponent_html(parsed, clips, meta, playground_root, run_dir, has_base_3d=has_base_3d, cost_info=cost_info, seeded_annos=seeded_annos)
     elif args.mode == "player":
-        if (playground_root / ".agents/skills/player-individual-analysis/templates/reference_builder.py").is_file():
-            html_out = render_official_player_html(playground_root, parsed, clips, meta, initial_annotations=seeded_annos, has_base_3d=has_base_3d, run_dir=run_dir, highlight_url=args.highlight_url, cost_info=cost_info)
+        if has_base_3d and (playground_root / ".agents/skills/player-individual-analysis/templates/reference_builder.py").is_file():
+            html_out = render_official_player_html(playground_root, view, clips, meta, initial_annotations=seeded_annos, has_base_3d=has_base_3d, run_dir=run_dir, highlight_url=args.highlight_url, cost_info=cost_info)
         else:
-            html_out = render_player_html(parsed, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
+            html_out = render_player_html(view, clips, meta, spatial_links=spatial_links, highlight_url=args.highlight_url, cost_info=cost_info)
     elif args.mode == "custom":
         if args.template_file and Path(args.template_file).is_file():
             tpl = Path(args.template_file).read_text(encoding="utf-8")
@@ -1606,30 +1835,26 @@ def main() -> int:
                     sport_profile = None
             html_out = render_generic_html(parsed, clips, meta, cost_info=cost_info, sport_profile=sport_profile)
     else:
-        if (playground_root / ".agents/skills/coach-training-review/scripts/build_training_report.py").is_file():
-            html_out = render_official_coach_html(playground_root, parsed, clips, meta, roster_players=roster_players, initial_annotations=seeded_annos, has_base_3d=has_base_3d, cost_info=cost_info, run_dir=run_dir)
+        if has_base_3d and (playground_root / ".agents/skills/coach-training-review/scripts/build_training_report.py").is_file():
+            html_out = render_official_coach_html(playground_root, view, clips, meta, roster_players=roster_players, initial_annotations=seeded_annos, has_base_3d=has_base_3d, cost_info=cost_info, run_dir=run_dir)
         else:
-            html_out = render_coach_html(parsed, clips, meta, spatial_links=spatial_links, roster_players=roster_players, cost_info=cost_info)
+            html_out = render_coach_html(view, clips, meta, spatial_links=spatial_links, roster_players=roster_players, cost_info=cost_info)
     index_path = run_dir / "index.html"
     index_path.write_text(html_out, encoding="utf-8")
 
-    audit = {
-        "schema": "vertex-review-audit/v2",
-        "mode": args.mode,
-        "preprocess_mode": args.preprocess_mode,
-        "project": args.vertex_project,
-        "location": args.vertex_location,
-        "vertex": vmeta,
-        "audit_metas": audit_metas,
-        "cost_estimate": cost_info,
-        "clips_count": len(clips),
-        "clips": [{k: c[k] for k in ("id", "start_sec", "duration_sec", "mmss", "clip_sha256", "proxy_bytes", "proxy_sha256", "horizon_crop", "strip_bytes")} for c in clips],
-        "report_data_sha256": sha256_file(report_data_path),
-        "index_html_sha256": sha256_file(index_path),
-    }
+    assets = None
+    if args.mode in ("own", "opponent") and not has_base_3d:
+        assets = display_assets(run_dir, clips, bool(tactical_3d_meta and tactical_3d_meta.get("generated")))
+    audit["index_html_sha256"] = sha256_file(index_path)
     (run_dir / "vertex_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (run_dir / "evidence.json").write_text(json.dumps({
         "schema": "vertex-review-evidence/v2",
+        "display_assets": assets,
+        "vertex_audit_sha256": sha256_file(run_dir / "vertex_audit.json"),
+        "initial_annotations_sha256": sha256_file(run_dir / "initial_annotations.json") if seeded_annos is not None else None,
+        "review_labels": {k: meta[k] for k in ("team_name", "opponent_name", "own_kit", "opponent_kit")},
+        "report_quality": quality,
+        "rerender": bool(source_data),
         "runner": "vertex",
         "mode": args.mode,
         "preprocess_mode": args.preprocess_mode,

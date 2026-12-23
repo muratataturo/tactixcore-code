@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from sn_loading_ux import SN_LOADING_UX_SNIPPET
+from team_report import script_json
 
 
 def esc(v: Any) -> str:
@@ -44,7 +45,7 @@ def _jp_clip_label(cid: str, mmss: str, title: str) -> str:
 def _scrub_visible_clip_ids(doc: str, label_map: dict[str, str]) -> str:
     def _rep_text(m: re.Match[str]) -> str:
         txt = m.group(0)
-        return re.sub(r"\b(clip_\d+|c\d{2})\b", lambda km: label_map.get(km.group(1), "確認プレー"), txt)
+        return re.sub(r"\b(clip_\d+|c\d{2})\b", lambda km: esc(label_map.get(km.group(1), "確認プレー")), txt)
     # Only touch text nodes between > and < outside <script>/<style>
     parts = re.split(r"(<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>)", doc, flags=re.S | re.I)
     out = []
@@ -85,6 +86,8 @@ def render_official_player_html(
     def _classify_player_clip(audit_row: dict[str, Any]) -> tuple[str, str, str]:
         pol = audit_row.get("polarity")
         txt = f"{audit_row.get('phase','')} {audit_row.get('title','')} {audit_row.get('observation','')}"
+        if pol not in ("strength", "growth"):
+            return ("unverified", "判定保留", "muted")
         if pol != "strength":
             return ("decision", "改善優先", "bad")
         if any(k in txt for k in ("守備", "奪取", "プレス", "インターセプト", "ブロック", "1対1対応", "並走", "寄せ")):
@@ -128,7 +131,9 @@ def render_official_player_html(
         if assets_dir.is_dir():
             for glb in sorted(assets_dir.glob("*.glb"))[:4]:
                 sid = glb.stem
-                matched = next((c for c in clips if c["id"] in sid), clips[0] if clips else {"id": "clip_01", "mmss": "00:00"})
+                matched = next((c for c in clips if c["id"] == sid), None)
+                if not matched:
+                    continue
                 scenes_3d.append({
                     "id": sid, "clip": matched["id"], "tag": "3D復元", "tone": "good",
                     "clock": matched.get("mmss", "00:00"),
@@ -138,15 +143,15 @@ def render_official_player_html(
 
     # LAB_SCENES (2D Options Simulator — derived from top 6 Vertex-audited clips)
     lab_scenes: list[dict[str, Any]] = []
-    top_for_lab = sorted(audits, key=lambda a: int(a.get("highlight_score") or 0), reverse=True)[:6]
+    top_for_lab = sorted((a for a in audits if a.get("polarity") in ("strength", "growth")), key=lambda a: int(a.get("highlight_score") or 0), reverse=True)[:6]
     for i, a in enumerate(top_for_lab):
-        cid = a.get("clip_id", clips[0]["id"] if clips else "clip_01")
+        cid = a["clip_id"]
         is_str = a.get("polarity") == "strength"
         px = 36 + (i % 3) * 18
         py = 22 + (i % 2) * 20
         lab_scenes.append({
             "id": f"lab_{i+1}", "clip": cid, "clock": next((c["mmss"] for c in clips if c["id"] == cid), "00:00"),
-            "tag": f"{'強み再現' if is_str else '改善選択'}・{a.get('phase') or '局面'}",
+            "tag": f"仮配置・{'強み再現' if is_str else '改善選択'}・{a.get('phase') or '局面'}",
             "tone": "good" if is_str else "warn",
             "title": label_map.get(cid, a.get("title") or "注目局面"),
             "actual_summary": a.get("observation") or "",
@@ -156,52 +161,45 @@ def render_official_player_html(
             "teammates": [[max(10, px - 14), min(60, py + 12), "味方"], [min(92, px + 18), max(10, py - 10), "サポート"]],
             "opponents": [[min(90, px + 8), min(58, py + 6), "相手DF"], [min(92, px + 12), max(12, py - 14), "カバー"]],
             "open_zones": [[min(88, px + 16), py, 8, 6, "狙いスペース"]],
-            "actual_arrows": [[px, py, min(92, px + 14), py, "実際の選択"]],
+            "actual_arrows": [],
             "alt_arrows": [[px, py, min(92, px + 18), max(10, py - 10), "推奨オプション"]],
         })
 
     # PATTERNS (S1..S4 / G1..G4)
     patterns_js: list[dict[str, Any]] = []
     for i, s in enumerate((data.get("strengths") or [])[:4]):
-        cids = [c for c in (s.get("clip_ids") or []) if c in label_map] or ([clips[0]["id"]] if clips else [])
+        cids = [c for c in (s.get("clip_ids") or []) if c in label_map]
         patterns_js.append({
-            "id": f"S{i+1}", "kind": "strength", "grade": "武器・再現 S", "freq": f"{len(cids)}場面確認",
+            "id": f"S{i+1}", "kind": "strength", "grade": "強み", "freq": f"{len(cids)}場面確認",
             "title": s.get("title") or "", "bullets": [s.get("detail") or ""],
-            "cue": f"次戦も{len(cids)}回以上の再現を目標にする。", "clips": cids,
+            "cue": audit_by.get(cids[0], {}).get("action_cue") if cids else "", "clips": cids,
             "svg": {"p": [58 + i * 6, 20 + i * 8], "run": [[44, 24 + i * 6, 68, 18 + i * 6]], "zone": [72, 22 + i * 6, 10, 6.5], "color": "#205d43"},
         })
     for i, g in enumerate((data.get("growth_points") or [])[:4]):
-        cids = [c for c in (g.get("clip_ids") or []) if c in label_map] or ([clips[0]["id"]] if clips else [])
+        cids = [c for c in (g.get("clip_ids") or []) if c in label_map]
         patterns_js.append({
-            "id": f"G{i+1}", "kind": "issue", "grade": "最優先改善 S" if i == 0 else "改善テーマ A", "freq": f"{len(cids)}場面確認",
+            "id": f"G{i+1}", "kind": "issue", "grade": "改善テーマ", "freq": f"{len(cids)}場面確認",
             "title": g.get("title") or "", "bullets": [g.get("detail") or ""],
             "cue": g.get("coaching_rule") or "", "clips": cids,
             "svg": {"p": [64, 30 + i * 6], "run": [[48, 30 + i * 6, 66, 24 + i * 6]], "zone": [68, 24 + i * 6, 10, 6.5], "color": "#b83227"},
         })
 
     # LINKAGE_NODES
-    all_cids = [c["id"] for c in clips[:4]]
+    all_cids = [a["clip_id"] for a in top_for_lab[:4]]
     m_num = re.search(r"(\d+)", player_name)
     num_tag = f"#{m_num.group(1)}" if m_num else player_name[:4]
     linkage_nodes = [
         {"id": "target", "num": num_tag, "role": f"{player_name}（主役）", "pos": [60, 26], "is_target": True,
          "synergy": summary or f"{player_name}のボール関与・1対1・周囲連動を映像から整理。",
          "rule": (data.get("growth_points") or [{}])[0].get("coaching_rule") or "受ける2秒前の首振りで2択を準備する。",
-         "links": ["n1", "n2", "n3"], "clips": all_cids},
-        {"id": "n1", "num": "SB", "role": "後方サポート", "pos": [38, 18], "is_target": False,
-         "synergy": "プレッシャーを受けた際の安全な戻し先・ワンツー起点。", "rule": "斜め後ろ3〜5mの角度を常に確保。", "links": ["target"], "clips": all_cids[:2]},
-        {"id": "n2", "num": "MF", "role": "中央リンク", "pos": [52, 42], "is_target": False,
-         "synergy": "内側のハーフスペースへ差し込む経由点。", "rule": "相手が外へ寄ったら中央足元を即確認。", "links": ["target"], "clips": all_cids[:2]},
-        {"id": "n3", "num": "FW", "role": "前線ターゲット", "pos": [78, 34], "is_target": False,
-         "synergy": "背後抜け・折り返しのフィニッシュ相手。", "rule": "突破直前にニア/ファーの立ち位置を共有。", "links": ["target"], "clips": all_cids[-2:]},
+         "links": [], "clips": all_cids},
     ]
 
     # ROLE_MODELS (4-step staircase from Vertex AI output)
     stair = data.get("growth_staircase") or []
     default_stages = ["STEP 1 · 高校生（U-18）", "STEP 2 · 大学生・J2/J3", "STEP 3 · J1リーグ", "STEP 4 · 海外トップ"]
     role_models: list[dict[str, Any]] = []
-    for i in range(4):
-        st = stair[i] if i < len(stair) else {}
+    for i, st in enumerate(stair[:4]):
         stage_lbl = st.get("stage") or default_stages[i]
         focus = st.get("focus") or f"段階 {i+1} テーマ"
         role_models.append({
@@ -221,10 +219,10 @@ def render_official_player_html(
     out = tpl
     out = re.sub(r"<title>[^<]+</title>", f"<title>{esc(player_name)} 個人成長レポート（{esc(team_name)}）| Strategy Navigator</title>", out, count=1)
     out = re.sub(r"<h1>[^<]+</h1>", f"<h1>{esc(headline)}</h1>", out, count=1)
-    out = out.replace("Bay Area Surf N1 vs Mustangs", f"{team_name} · {game_id}")
-    out = out.replace("Bay Area Surf", team_name)
+    out = out.replace("Bay Area Surf N1 vs Mustangs", f"{esc(team_name)} · {esc(game_id)}")
+    out = out.replace("Bay Area Surf", esc(team_name))
     out = out.replace("Mustangs", "対戦相手")
-    out = out.replace("白#24", player_name)
+    out = out.replace("白#24", esc(player_name))
     if 'rel="icon"' not in out:
         out = out.replace("<meta charset=\"utf-8\"/>", "<meta charset=\"utf-8\"/>\n<link rel=\"icon\" href=\"data:,\"/>", 1)
     # Null-safe guards for any empty array when 3D bundle is omitted
@@ -232,20 +230,20 @@ def render_official_player_html(
     out = out.replace("var curLabId = LAB_SCENES[0].id;", "var curLabId = (LAB_SCENES[0] || {}).id || '';")
     out = out.replace("var curPatId = PATTERNS[0].id;", "var curPatId = (PATTERNS[0] || {}).id || '';")
     out = out.replace("var curLinkId = LINKAGE_NODES[0].id;", "var curLinkId = (LINKAGE_NODES[0] || {}).id || '';")
-    out = out.replace("__CLIPS__", json.dumps(clips_js, ensure_ascii=False))
-    out = out.replace("__SCENES_3D__", json.dumps(scenes_3d, ensure_ascii=False))
-    out = out.replace("__LAB_SCENES__", json.dumps(lab_scenes, ensure_ascii=False))
-    out = out.replace("__PATTERNS__", json.dumps(patterns_js, ensure_ascii=False))
-    out = out.replace("__LINKAGE_NODES__", json.dumps(linkage_nodes, ensure_ascii=False))
-    out = out.replace("__ROLE_MODELS__", json.dumps(role_models, ensure_ascii=False))
-    out = out.replace("__INITIAL_ANNOTATIONS__", json.dumps(annos, ensure_ascii=False))
+    out = out.replace("__CLIPS__", script_json(clips_js))
+    out = out.replace("__SCENES_3D__", script_json(scenes_3d))
+    out = out.replace("__LAB_SCENES__", script_json(lab_scenes))
+    out = out.replace("__PATTERNS__", script_json(patterns_js))
+    out = out.replace("__LINKAGE_NODES__", script_json(linkage_nodes))
+    out = out.replace("__ROLE_MODELS__", script_json(role_models))
+    out = out.replace("__INITIAL_ANNOTATIONS__", script_json(annos))
 
     cost_txt = f" · ¥{cost_info['total_jpy']}" if cost_info and cost_info.get("estimated") else ""
     hl_link = f'<a href="{esc(highlight_url)}" style="color:#205d43;font-weight:700;text-decoration:none;">ハイライトリール →</a>' if highlight_url else ""
     bar = (
         '<div id="sn-vertex-bar" style="background:#f1f5f3;border-bottom:1px solid #d5ded8;padding:6px 20px;'
         'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font:12px/1.4 Inter,Noto Sans JP,sans-serif;color:#20342a;">'
-        f'<span><strong>Vertex AI 完全自動生成（最新9タブ正規テンプレート・Space/矢印 {len(annos)}件）</strong> · {esc(meta.get("model_version") or meta.get("model"))}{esc(cost_txt)}</span>'
+        f'<span><strong>Vertex AI 完全自動生成（Lab・連動図は練習用の仮配置／注釈 {len(annos)}件）</strong> · {esc(meta.get("model_version") or meta.get("model"))}{esc(cost_txt)}</span>'
         f'<span style="display:flex;gap:10px;">{hl_link}<a href="../index.html" style="color:#526158;text-decoration:none;">← 統合Hub</a></span></div>'
     )
     out = re.sub(r"(<header\b)", bar + r"\1", out, count=1, flags=re.I)
@@ -318,18 +316,12 @@ def render_official_coach_html(
         good_n = sum(1 for c in matched_clips if c["cat"] == "good")
         issue_n = sum(1 for c in matched_clips if c["cat"] == "issue")
         raw_sc = pf.get("scores") if isinstance(pf.get("scores"), dict) else None
-        if raw_sc:
-            scores_obj = {
-                "体幹・姿勢": int(raw_sc.get("core", 0)),
-                "ステップ・切替": int(raw_sc.get("step", 0)),
-                "1対1・技術": int(raw_sc.get("duel_tech", 0)),
-                "守備・判断": int(raw_sc.get("defense_decision", 0)),
-            }
-        elif matched_clips:
-            base_rate = int(round(60 + 30 * (good_n / max(1, good_n + issue_n))))
-            scores_obj = {"体幹・姿勢": base_rate, "ステップ・切替": base_rate, "1対1・技術": base_rate, "守備・判断": base_rate}
-        else:
-            scores_obj = {"体幹・姿勢": 0, "ステップ・切替": 0, "1対1・技術": 0, "守備・判断": 0}
+        scores_obj = {}
+        if matched_clips and raw_sc:
+            for key, label in (("core", "体幹・姿勢"), ("step", "ステップ・切替"),
+                               ("duel_tech", "1対1・技術"), ("defense_decision", "守備・判断")):
+                if type(raw_sc.get(key)) is int and 0 <= raw_sc[key] <= 100:
+                    scores_obj[label] = raw_sc[key]
         ev_list = [{
             "clip_id": mc["id"], "clock": mc["clock"], "time_sec": 0, "window": mc["window"],
             "polarity": mc["cat"], "drill_phase": mc["drill_phase"], "title": mc["title"],
@@ -347,7 +339,7 @@ def render_official_coach_html(
             "issue": pf.get("focus") or ("該当クリップ内の出現なしのため評価対象外" if not matched_clips else "次回クリップで確認"),
             "cue": pf.get("one_min_message") or ("全クリップ監査で自動更新" if not matched_clips else ""),
             "scores": scores_obj,
-            "kpis": [{"val": f"{good_n}/{good_n+issue_n}" if matched_clips else "—", "label": pf.get("focus") or "次回の意識テーマ"}],
+            "kpis": [{"val": f"{good_n}/{good_n+issue_n}" if good_n+issue_n else "—", "label": pf.get("focus") or "次回の意識テーマ"}],
             "drill": {"title": "次回重点反復", "aim": pf.get("focus") or "", "how": pf.get("one_min_message") or ""},
             "matrix": {
                 "physical": f"良好{good_n}・改善{issue_n}" if matched_clips else "未登場",
@@ -360,8 +352,7 @@ def render_official_coach_html(
 
     plan_blocks = data.get("next_session_plan") or []
     phases_js = []
-    for i in range(4):
-        blk = plan_blocks[i] if i < len(plan_blocks) else {}
+    for i, blk in enumerate(plan_blocks):
         phases_js.append({
             "id": f"phase{i+1}", "range": blk.get("duration") or f"Block {i+1}",
             "title": f"Phase {i+1}｜{blk.get('drill') or 'トレーニング局面'}",
@@ -390,19 +381,13 @@ def render_official_coach_html(
                 "title": sdoc.get("title") or (mc["title"] if mc else f"トレーニング3D場面 ({sid})"),
                 "note": sdoc.get("note") or (mc["events"][0]["coaching_note"] if (mc and mc["events"]) else ""),
             })
-    elif not run_dir:
-        scenes_3d_js = [{
-            "id": c["id"], "clock": c["clock"], "players": c["players"],
-            "phase": "attacking", "title": c["title"],
-            "note": (c["events"][0]["coaching_note"] if c["events"] else ""),
-        } for c in clips_js[:6]]
 
     annos = initial_annotations or []
     out = tpl
     out = re.sub(r"<title>[^<]+</title>", f"<title>Strategy Navigator — {esc(session_title)} コーチ指導分析レポート</title>", out, count=1)
     out = re.sub(r"<h1>[^<]+</h1>", f"<h1>{esc(session_title)} コーチ指導分析</h1>", out, count=1)
-    out = out.replace("12/13 グランドTR（アドバンス）", session_title)
-    out = out.replace("12/13 グランドTR", session_title)
+    out = out.replace("12/13 グランドTR（アドバンス）", esc(session_title))
+    out = out.replace("12/13 グランドTR", esc(session_title))
     out = out.replace("出場10名", f"登録{len(players_js)}名")
     out = out.replace("全10名", f"全{len(players_js)}名")
     out = out.replace(">10名<", f">{len(players_js)}名<")
@@ -410,18 +395,18 @@ def render_official_coach_html(
     out = out.replace("89本", f"{len(clips_js)}本")
     if 'rel="icon"' not in out:
         out = out.replace("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<link rel=\"icon\" href=\"data:,\">", 1)
-    out = out.replace("__PLAYERS__", json.dumps(players_js, ensure_ascii=False))
-    out = out.replace("__CLIPS__", json.dumps(clips_js, ensure_ascii=False))
+    out = out.replace("__PLAYERS__", script_json(players_js))
+    out = out.replace("__CLIPS__", script_json(clips_js))
     out = out.replace("__CLIP_COUNT__", str(len(clips_js)))
-    out = out.replace("__PHASES__", json.dumps(phases_js, ensure_ascii=False))
-    out = out.replace("__SCENES_3D__", json.dumps(scenes_3d_js, ensure_ascii=False))
-    out = out.replace("__INITIAL_ANNOTATIONS__", json.dumps(annos, ensure_ascii=False))
+    out = out.replace("__PHASES__", script_json(phases_js))
+    out = out.replace("__SCENES_3D__", script_json(scenes_3d_js))
+    out = out.replace("__INITIAL_ANNOTATIONS__", script_json(annos))
 
     cost_txt = f" · ¥{cost_info['total_jpy']}" if cost_info and cost_info.get("estimated") else ""
     bar = (
         '<div id="sn-vertex-bar" style="background:#f1f5f3;border-bottom:1px solid #d5ded8;padding:6px 20px;'
         'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font:12px/1.4 Inter,Noto Sans JP,sans-serif;color:#20342a;">'
-        f'<span><strong>Vertex AI 完全自動生成（最新8タブ正規テンプレート・Space/コメント {len(annos)}件）</strong> · {esc(meta.get("model_version") or meta.get("model"))}{esc(cost_txt)} · {esc(game_id)}</span>'
+        f'<span><strong>Vertex AI 完全自動生成（抽出した映像・注釈 {len(annos)}件）</strong> · {esc(meta.get("model_version") or meta.get("model"))}{esc(cost_txt)} · {esc(game_id)}</span>'
         '<a href="../index.html" style="color:#526158;text-decoration:none;">← 統合Hub</a></div>'
     )
     out = re.sub(r"(<header\b)", bar + r"\1", out, count=1, flags=re.I)

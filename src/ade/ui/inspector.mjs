@@ -82,6 +82,10 @@ export function inspector(ctx) {
     const view = $('panel');
     const scroll = preserve ? view.scrollTop : 0;
     navigation();
+    // Keep active playback, Lab edits and tab selection across unrelated chat updates.
+    if (preserve && state.tab === 'analysis' && state.report && state.part === 'report'
+      && state.artifact?.messageId === state.report && state.artifact?.interactive && Date.now() - state.artifact.at < 90 * 60 * 1000
+      && view.querySelector('.report-frame')?.getAttribute('src') === (state.viewerUrl || state.artifact.entryUrl)) return;
     const delayed = setTimeout(() => {
       if (turn === ticket) view.replaceChildren(h('div', 'pending-load', '読み込み中…'));
     }, 170);
@@ -111,7 +115,13 @@ export function inspector(ctx) {
       state.reviews = false;
       state.allDiffs = false;
     }
-    if (key === 'analysis') state.report = null;
+    if (key === 'analysis') {
+      if (state.report !== extra.report) {
+        Object.assign(state, { viewerUrl: null, viewerLabel: null, artifact: null, gcsPlan: null, gcsReceipt: null });
+      }
+      state.report = null;
+    }
+    if (key !== 'analysis' || !extra.report) $('shell')?.classList.remove('wide-panel');
     Object.assign(state, { tab: key }, extra);
     ctx.showPanel();
     if (key === 'studio' && state.library?.session !== undefined) void checkStudio().catch(() => {});
