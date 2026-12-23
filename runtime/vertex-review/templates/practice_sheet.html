@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>次の練習シート</title>
+<style>
+@page { size: A4; margin: 13mm 15mm }
+* { box-sizing: border-box }
+html { font: 11pt/1.57 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  color: #142e27; overflow-wrap: anywhere; font-feature-settings: "palt" }
+body { margin: 0 auto; max-width: 180mm }
+h1, h2, p, dl, dd { margin: 0 }
+header { border-top: 5px solid #145740; padding: 14px 0 10px }
+.line { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap }
+.brand { font: bold 13pt Georgia, serif; color: #145740 }
+h1 { font-size: 21pt; letter-spacing: .05em; margin: 5px 0 0 }
+h2 { font-size: 13.5pt; line-height: 1.45; margin: 4px 0 10px; word-break: auto-phrase }
+header p { font-weight: 600 }
+article { break-inside: avoid; border-top: 1px solid #78988c; padding: 17px 0 19px }
+b, dt { color: #145740; font-weight: 700; font-size: 9.5pt }
+small, footer, .record { color: #445f55; font-size: 9pt; font-variant-numeric: tabular-nums }
+dd { text-wrap: balance }
+dl { display: grid; grid-template-columns: 5.5em minmax(0,1fr); gap: 6px }
+.record { display: flex; gap: 6px; align-items: baseline; margin-top: 22px }
+i { display: inline-block; width: 3em; height: 1.25em; border-bottom: 1px solid #92aba2 }
+i.wide { width: 8em }
+i.notes { flex: 1 }
+footer { border-top: 2px solid #145740; padding-top: 9px; break-inside: avoid }
+footer p { padding: 9px 0 32px; border-bottom: 1px dotted #92aba2; font-weight: 700; color: #145740 }
+footer div { margin-top: 8px }
+@media screen {
+  body { padding: 4vw 5vw; max-width: 880px }
+  .record { flex-wrap: wrap }
+  i.notes { min-width: 8em }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="line"><span class="brand">Strategy Navigator</span><small>練習日　<i></i> 月 <i></i> 日　　 担当 <i class="wide"></i></small></div>
+  <div class="line"><h1>次の練習シート</h1><p>@@TEAMS@@</p></div>
+</header>
+<main>@@PLANS@@</main>
+<footer>
+  <p>選手の反応と次の声かけ</p>
+  <p>次の試合で確認すること</p>
+  <div>時刻は元映像でのクリップ開始位置です。成功条件は練習の目標です。実施後に結果と気づきを記入してください。</div>
+</footer>
+</body>
+</html>

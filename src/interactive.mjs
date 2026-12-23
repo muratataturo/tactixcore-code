@@ -198,6 +198,11 @@ export async function openInteractivePi({
         playerId: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
         teamName: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
         ownKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+        opponentName: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+        opponentKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+        playerName: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+        playerKit: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+        maxClips: Type.Optional(Type.Integer({ minimum: 4, maximum: 40 })),
         model: Type.Optional(Type.Union([
           Type.Literal('gemini-4-neon'), Type.Literal('gemini-helium'),
           Type.Literal('gemini-4-hydrogen'), Type.Literal('gemini-4-carbon'), Type.Literal('gemini-4-argon')
@@ -218,6 +223,11 @@ export async function openInteractivePi({
           player: params.playerId,
           teamName: params.teamName,
           ownKit: params.ownKit,
+          opponentName: params.opponentName,
+          opponentKit: params.opponentKit,
+          playerName: params.playerName,
+          playerKit: params.playerKit,
+          maxClips: params.maxClips,
           video: params.video,
           videos: [params.video],
           runner: 'vertex',
@@ -230,7 +240,9 @@ export async function openInteractivePi({
         const fields = describePlan(plan);
         const summary = [
           `スキル: ${params.skill}`,
-          `チーム: ${fields.team_id}`,
+          'チーム　' + (params.teamName || fields.team_id),
+          ...[params.ownKit, params.opponentName, params.opponentKit, params.playerName, params.playerKit].filter(Boolean),
+          'クリップ数　最大 ' + (params.maxClips ?? 12) + ' 本',
           `モデル: ${fields.coverage}（${vertexAuth.project} / ${vertexAuth.location}）`,
           `映像: ${params.video}`,
           `出力先: ${playground}/temp/artifacts/runs/`,
@@ -241,7 +253,7 @@ export async function openInteractivePi({
           : false;
         if (!approved) {
           return {
-            content: [{ type: 'text', text: `実行をキャンセルしました（未送信）。\n\n計画内容:\n${summary}` }],
+            content: [{ type: 'text', text: '動画分析をキャンセルしました。映像は送信していません。' }],
             details: { plan_sha256: fields.plan_sha256, executed: false }
           };
         }
@@ -256,13 +268,17 @@ export async function openInteractivePi({
           const hint = /ModuleNotFoundError|google\.genai|cv2|PIL|numpy/.test(stderr)
             ? '\nヒント: Vertex ランナー用 Python パッケージ（google-genai, opencv-python, pillow, numpy）が不足している可能性があります。'
             : '';
+          ctx.ui.notify?.('動画分析に失敗しました。' + hint, 'error');
           return {
-            content: [{ type: 'text', text: `動画分析が失敗しました（exit=${status}）。${hint}\n${stderr.slice(-1500)}` }],
+            content: [{ type: 'text', text: `動画分析が失敗しました（exit=${status}）。${hint}` }],
             details: { plan_sha256: fields.plan_sha256, executed: true, exitCode: status }
           };
         }
+        // Local output paths and runner logs can include private team and match identifiers.
+        const result = JSON.parse(stdout);
+        ctx.ui.notify?.('動画分析レポートを保存しました。\n' + join(result.directory, result.report), 'info');
         return {
-          content: [{ type: 'text', text: `動画分析レポートを作成しました。\n${stdout.trim()}` }],
+          content: [{ type: 'text', text: '動画分析レポートを作成し、保存先を端末に表示しました。' }],
           details: { plan_sha256: fields.plan_sha256, executed: true, exitCode: 0 }
         };
       }

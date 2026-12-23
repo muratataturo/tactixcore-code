@@ -102,6 +102,7 @@ def _request_space_json(
             um = getattr(resp, "usage_metadata", None)
             usage = {
                 "prompt_tokens": int(getattr(um, "prompt_token_count", 0) or 0),
+                "cached_tokens": int(getattr(um, "cached_content_token_count", 0) or 0),
                 "candidates_tokens": int(getattr(um, "candidates_token_count", 0) or 0),
                 "thoughts_tokens": int(getattr(um, "thoughts_token_count", 0) or 0),
                 "total_tokens": int(getattr(um, "total_token_count", 0) or 0),
@@ -277,7 +278,7 @@ def generate_space_annotations(
             f"各フレームの時刻: {json.dumps([{'idx': i, 't': t} for i, t in enumerate(timestamps)])}\n"
             "厳守ルール:\n"
             "- **実際にピッチ（地面）上の空いている空間・狙うべきレーン・警戒すべき背後空間・選手足元**の正規化座標 (cx, cy) をグリッド線から正確に読み取ること（空・観客席・画面外 y<0.28 や y>0.92 に楕円を置かない！）。\n"
-            "- spaces は1〜3個。各空間の楕円半径は rx ∈ [0.05, 0.13], ry ∈ [0.025, 0.055] の遠近感ある横長サイズ。\n"
+            "- 見える根拠がない場合やプレー外は spaces を空配列にする。ほかは1〜3個。各空間の楕円半径は rx ∈ [0.05, 0.13], ry ∈ [0.025, 0.055] の遠近感ある横長サイズ。\n"
             "- 矢印 (arrow_from_x, arrow_from_y) -> (arrow_to_x, arrow_to_y) はボール保持者や選手位置からそのスペースへ向かう実在方向にする。\n"
             "- label は12文字以内の自然な日本語（clip_01等の内部ID禁止）。space/share/play も実映像に即した簡潔な指導用日本語で書く。"
         )
@@ -342,18 +343,19 @@ def generate_space_annotations(
         else:
             anno = {
                 "id": f"seed_{mode}_{cid}", "clipId": cid, "clipTs": clip.get("mmss", "00:00"),
-                "clipTitle": str(ctx_label), "timeSec": time_sec,
+                "clipTitle": str(ctx_label), "timeSec": time_sec, "spaceCards": space_cards,
                 "note": parsed.get("note", ""), "shapes": shapes,
                 "createdAt": f"Vertex AI ({model})",
             }
 
-        render_verify_overlay(cpath, time_sec, anno, verify_dir / f"{cid}_verify.jpg")
+        if shapes:
+            render_verify_overlay(cpath, time_sec, anno, verify_dir / f"{cid}_verify.jpg")
         return anno, usage, wall
 
     t_all = time.perf_counter()
     annos: list[dict[str, Any]] = []
     skipped_clips: list[dict[str, str]] = []
-    tot_usage = {"prompt_tokens": 0, "candidates_tokens": 0, "thoughts_tokens": 0, "total_tokens": 0}
+    tot_usage = {"prompt_tokens": 0, "cached_tokens": 0, "candidates_tokens": 0, "thoughts_tokens": 0, "total_tokens": 0}
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
         fut_to_cid = {ex.submit(_one, clip): clip.get("id", "unknown") for clip in selected}
         for fut in concurrent.futures.as_completed(fut_to_cid):
@@ -361,11 +363,12 @@ def generate_space_annotations(
             try:
                 a, u, _w = fut.result()
             except Exception as exc:
-                reason = f"{type(exc).__name__}: {str(exc)[:200]}"
+                reason = type(exc).__name__
                 print(f"[space-annos] skipped {cid}: {reason}", file=sys.stderr)
                 skipped_clips.append({"clipId": str(cid), "error": reason})
                 continue
-            annos.append(a)
+            if a.get("shapes"):
+                annos.append(a)
             for k in tot_usage:
                 tot_usage[k] += u.get(k, 0)
     annos.sort(key=lambda x: x["clipId"])
@@ -376,6 +379,6 @@ def generate_space_annotations(
         "model": model, "thinking_level": thinking_level, "count": len(annos),
         "skipped_clips": skipped_clips,
         "wall_sec": round(time.perf_counter() - t_all, 2), "usage": tot_usage,
-        "output_json": str(out_json), "verify_dir": str(verify_dir),
+        "output_json": str(out_json.relative_to(run_dir)), "verify_dir": str(verify_dir.relative_to(run_dir)),
     }
     return annos, meta

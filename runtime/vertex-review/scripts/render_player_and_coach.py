@@ -11,9 +11,23 @@ import html
 import json
 from typing import Any
 
+from team_report import items, script_json
+
 
 def esc(v: Any) -> str:
     return html.escape("" if v is None else str(v), quote=True)
+
+
+def clip_links(row: dict, clip_map: dict) -> str:
+    buttons = "".join(
+        f'<button type="button" class="btn" data-jump-clip="{esc(cid)}">▶ {esc(clip_map[cid]["title"][:32])}</button> '
+        for cid in row.get("clip_ids", []) if cid in clip_map
+    )
+    return buttons or '<span class="muted">根拠映像の対応を要確認</span>'
+
+
+def polarity(audit: dict) -> str:
+    return {"strength": "強み", "growth": "改善"}.get(audit.get("polarity"), "判定保留")
 
 
 def _cost_badge(cost_info: dict[str, Any] | None, meta: dict[str, Any]) -> str:
@@ -263,7 +277,6 @@ document.querySelectorAll('[data-viewer-src]').forEach(btn => {
   });
 });
 
-(function(){if(location.protocol==="file:"){var d=document.createElement("div");d.style.cssText="position:fixed;bottom:14px;right:14px;max-width:460px;z-index:9999;background:#141814;color:#fff;padding:12px 14px;border-radius:10px;font:12px/1.5 Inter,sans-serif;";d.innerHTML="<strong>ローカルHTTPサーバーで開いてください（file:// では動画・3DがCORS制限されます）</strong><br><code>python3 scripts/serve_report.py --port 8770 --bind 127.0.0.1 --directory .</code>";document.addEventListener("DOMContentLoaded",function(){document.body.appendChild(d);});}})();
 </script>
 """
 
@@ -305,18 +318,18 @@ def _studio_html(clip_map: dict[str, dict[str, str]], default_clip: str, clips: 
 def _player_pitch_svg(audits: list[dict[str, Any]]) -> str:
     # Conceptual 3-zone soccer pitch layout plotting verified clip counts per polarity (no fabricated x/y)
     s_cnt = sum(1 for a in audits if a.get("polarity") == "strength")
-    g_cnt = sum(1 for a in audits if a.get("polarity") != "strength")
+    g_cnt = sum(1 for a in audits if a.get("polarity") == "growth")
     dots = []
     for i, a in enumerate(audits[:18]):
         col = i % 6
         row = i // 6
         x = 95 + col * 102
         y = 75 + row * 95
-        fill = "#22c55e" if a.get("polarity") == "strength" else "#f59e0b"
+        fill = {"strength": "#22c55e", "growth": "#f59e0b"}.get(a.get("polarity"), "#b6c4c0")
         dots.append(f'<circle cx="{x}" cy="{y}" r="13" fill="{fill}" stroke="#fff" stroke-width="2"/><text x="{x}" y="{y+4}" text-anchor="middle" fill="#111" font-size="9" font-weight="700">{esc(a.get("clip_id","").replace("clip_",""))}</text>')
     return f"""
     <div class="pitch-box">
-      <div style="font-size:11.5px;margin-bottom:6px;opacity:.92;"><strong>クリップ評価分布マップ（概念配置）</strong> · 緑=強み({s_cnt}) / 橙=伸びしろ({g_cnt}) ※実座標は3D/Tactical Lab参照</div>
+      <div style="font-size:11.5px;margin-bottom:6px;opacity:.92;"><strong>クリップの評価（先頭18本までを順に表示）</strong> · 緑=強み({s_cnt}) / 橙=伸びしろ({g_cnt}) ・灰=判定保留</div>
       <svg viewBox="0 0 700 320" role="img" aria-label="クリップ評価分布ピッチ図">
         <rect x="8" y="8" width="684" height="304" rx="10" fill="#1f6b4b" stroke="rgba(255,255,255,.7)" stroke-width="2"/>
         <line x1="350" y1="8" x2="350" y2="312" stroke="rgba(255,255,255,.6)" stroke-width="2"/>
@@ -385,9 +398,9 @@ def render_player_html(
     )
     first_spatial = spatial_links[0]["href"] if spatial_links else ""
     spatial_section = (
-        f'<div class="viewer-wrap"><div class="viewer-bar"><strong>3D空間 / Tactical Lab（校正済みシーン）</strong><div style="display:flex;flex-wrap:wrap;gap:6px;">{spatial_btns}</div></div>'
+        f'<div class="viewer-wrap"><div class="viewer-bar"><strong>3D空間 / Tactical Lab</strong><div style="display:flex;flex-wrap:wrap;gap:6px;">{spatial_btns}</div></div>'
         f'<iframe id="spatialFrame" class="viewer-frame" src="{esc(first_spatial)}" loading="lazy"></iframe></div>'
-        if spatial_links else '<div class="card"><p>3D/Tactical Lab バンドル未指定のため、空間ビューアは非表示です。</p></div>'
+        if spatial_links else '<div class="card"><p>空間ビューアは生成されていません。</p></div>'
     )
 
     hl_banner = (
@@ -400,20 +413,20 @@ def render_player_html(
     clip_cards = "".join(
         f'<article class="clip-card"><img src="thumbs/{esc(c["id"])}.jpg" loading="lazy" alt="">'
         f'<div class="body"><div class="title"><span class="pill {"" if (audit_by.get(c["id"],{}).get("polarity")=="strength") else "warn"}">'
-        f'{"強み" if (audit_by.get(c["id"],{}).get("polarity")=="strength") else "改善"}</span>{esc(c["id"])} · {esc(c.get("mmss",""))}</div>'
+        f'{polarity(audit_by.get(c["id"],{}))}</span>{esc(c["id"])} · {esc(c.get("mmss",""))}</div>'
         f'<div>{esc((audit_by.get(c["id"],{}).get("observation") or c.get("label",""))[:88])}</div>'
         f'<div style="margin-top:8px;"><button type="button" class="btn" data-jump-clip="{esc(c["id"])}">▶ スタジオで再生</button></div></div></article>'
         for c in clips
     )
     str_cards = "".join(
         f'<div class="card"><span class="pill">強み {i+1}</span><h3>{esc(s.get("title",""))}</h3><p>{esc(s.get("detail",""))}</p>'
-        f'<div>{"".join(f"<button type=\"button\" class=\"btn\" data-jump-clip=\"{esc(cid)}\">▶ {esc(cid)}</button> " for cid in s.get("clip_ids",[]))}</div></div>'
+        f'<div>{clip_links(s, clip_map)}</div></div>'
         for i, s in enumerate(strengths)
     )
     gr_cards = "".join(
         f'<div class="card"><span class="pill warn">伸びしろ {i+1}</span><h3>{esc(g.get("title",""))}</h3><p>{esc(g.get("detail",""))}</p>'
         f'<p><strong>修正基準：</strong>{esc(g.get("coaching_rule",""))}</p>'
-        f'<div>{"".join(f"<button type=\"button\" class=\"btn\" data-jump-clip=\"{esc(cid)}\">▶ {esc(cid)}</button> " for cid in g.get("clip_ids",[]))}</div></div>'
+        f'<div>{clip_links(g, clip_map)}</div></div>'
         for i, g in enumerate(growths)
     )
     stair_html = "".join(
@@ -423,7 +436,7 @@ def render_player_html(
         for i, st in enumerate(stair[:4])
     )
     audit_rows = "".join(
-        f'<tr><td>{esc(a.get("clip_id",""))}</td><td>{"強み" if a.get("polarity")=="strength" else "改善"}</td><td>{esc(a.get("phase",""))}</td>'
+        f'<tr><td>{esc(a.get("clip_id",""))}</td><td>{polarity(a)}</td><td>{esc(a.get("phase",""))}</td>'
         f'<td>{esc(a.get("observation",""))}</td><td>{esc(a.get("action_cue",""))}</td>'
         f'<td><button type="button" class="btn" data-jump-clip="{esc(a.get("clip_id",""))}">▶</button></td></tr>'
         for a in audits
@@ -431,14 +444,14 @@ def render_player_html(
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(player_name)} 選手個人分析 | Strategy Navigator</title><style>{COMMON_CSS}</style></head><body data-active-tab="home">
 <header class="topbar">
-  <div class="brand"><img class="brand-logo" src="assets/strategy_navigator_logo.png" alt="Strategy Navigator"><div><h1>Strategy Navigator · {esc(player_name)}</h1><div class="sub">選手個人分析 · {esc(meta.get('game_id',''))}</div></div></div>
+  <div class="brand"><div><h1>Strategy Navigator · {esc(player_name)}</h1><div class="sub">選手個人分析 · {esc(meta.get('game_id',''))}</div></div></div>
   <div class="top-meta">{_cost_badge(cost_info, meta)}</div>
 </header>
 <nav class="tabbar" role="tablist" aria-label="レポートナビゲーション">
   <button role="tab" data-tab="home" aria-selected="true">ホーム</button>
   <button role="tab" data-tab="spatial" aria-selected="false">3D / Tactical Lab ({len(spatial_links)})</button>
   <button role="tab" data-tab="strengths" aria-selected="false">強み・課題</button>
-  <button role="tab" data-tab="stair" aria-selected="false">成長階段 (4段階)</button>
+  <button role="tab" data-tab="stair" aria-selected="false">成長階段 ({len(stair[:4])}段階)</button>
   <button role="tab" data-tab="kpi" aria-selected="false">次戦KPI・練習</button>
   <button role="tab" data-tab="clips" aria-selected="false">証拠クリップ ({len(clips)})</button>
   <button role="tab" data-tab="studio" aria-selected="false">動画編集スタジオ</button>
@@ -446,12 +459,13 @@ def render_player_html(
 <main>
   <section class="panel active" id="panel-home">
     <div class="hero"><div class="eyebrow">PLAYER INDIVIDUAL ANALYSIS</div><h2>{esc(headline)}</h2><p>{esc(summary)}</p></div>
+    {items(data.get("limitations") or [])}
     {hl_banner}
     <div class="kpi-grid">
-      <div class="kpi"><div class="k">分析クリップ数</div><div class="v">{len(clips)}</div><div class="s">直接ボール・1v1関与</div></div>
+      <div class="kpi"><div class="k">分析クリップ数</div><div class="v">{len(clips)}</div><div class="s">提供映像（判定保留を含む）</div></div>
       <div class="kpi"><div class="k">強みテーマ</div><div class="v" style="color:var(--accent);">{len(strengths)}</div><div class="s">再現・拡張したい武器</div></div>
       <div class="kpi"><div class="k">改善・伸びしろ</div><div class="v" style="color:var(--warn);">{len(growths)}</div><div class="s">次戦優先修正ポイント</div></div>
-      <div class="kpi"><div class="k">3D / Lab連携</div><div class="v" style="color:var(--blue);">{len(spatial_links)}</div><div class="s">Blender 3D / Tactical Lab</div></div>
+      <div class="kpi"><div class="k">3D / Lab連携</div><div class="v" style="color:var(--blue);">{len(spatial_links)}</div><div class="s">3D空間 / Tactical Lab</div></div>
     </div>
     {_player_pitch_svg(audits)}
     <div class="grid-2">{''.join(f'<div class="card"><span class="pill">次戦KPI {i+1}</span><h3>{esc(k.get("metric",""))}</h3><p>目標：<strong>{esc(k.get("target",""))}</strong></p><p style="color:var(--muted);">{esc(k.get("how_to_measure",""))}</p></div>' for i, k in enumerate(kpis[:4]))}</div>
@@ -469,7 +483,7 @@ def render_player_html(
   </section>
   <section class="panel" id="panel-studio">{_studio_html(clip_map, default_clip, clips, "クリップ一覧")}</section>
 </main>
-<script>window.CLIP_MAP = {json.dumps(clip_map, ensure_ascii=False)};</script>
+<script>window.CLIP_MAP = {script_json(clip_map)};</script>
 {TAB_AND_STUDIO_JS}</body></html>"""
 
 
@@ -516,11 +530,17 @@ def render_coach_html(
         pid = pf.get("player_id", "")
         rp = roster_by.get(pid, {})
         img_html = f'<img class="portrait" src="{esc(rp["portrait"])}" alt="{esc(pid)}" loading="lazy">' if rp.get("portrait") else ""
+        ratings = pf.get("scores") if isinstance(pf.get("scores"), dict) else {}
+        scores = [f"{name}　{ratings[key]} / 100" for key, name in
+                  (("core", "体幹・姿勢"), ("step", "ステップ・切替"), ("duel_tech", "対人・技術"), ("defense_decision", "守備・判断"))
+                  if type(ratings.get(key)) is int and 0 <= ratings[key] <= 100]
         p_cards += (
             f'<div class="card">{img_html}<span class="pill">{esc(pid)}</span>'
             f'<h3>{esc(pf.get("label") or rp.get("short_name") or pid)}</h3>'
             f'<p><strong>良い点：</strong>{esc(pf.get("strength",""))}</p>'
             f'<p><strong>次の一歩：</strong>{esc(pf.get("focus",""))}</p>'
+            f'<div>{clip_links(pf, clip_map)}</div>'
+            f'{"<details><summary>確認できた映像内の参考評価</summary>" + items(scores) + "</details>" if scores and pf.get("clip_ids") else ""}'
             f'<p style="background:var(--accent-soft);padding:8px;border-radius:6px;font-size:12px;"><strong>1分フィードバック：</strong>{esc(pf.get("one_min_message",""))}</p>'
             f'</div>'
         )
@@ -528,7 +548,7 @@ def render_coach_html(
     return f"""<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(title)} · コーチ指導分析 | Strategy Navigator</title><style>{COMMON_CSS}</style></head><body data-active-tab="home">
 <header class="topbar">
-  <div class="brand"><img class="brand-logo" src="assets/strategy_navigator_logo.png" alt="Strategy Navigator"><div><h1>Strategy Navigator · {esc(title)}</h1><div class="sub">コーチ指導分析 · {esc(meta.get('game_id',''))}</div></div></div>
+  <div class="brand"><div><h1>Strategy Navigator · {esc(title)}</h1><div class="sub">コーチ指導分析 · {esc(meta.get('game_id',''))}</div></div></div>
   <div class="top-meta">{_cost_badge(cost_info, meta)}</div>
 </header>
 <nav class="tabbar" role="tablist" aria-label="レポートナビゲーション">
@@ -536,7 +556,7 @@ def render_coach_html(
   <button role="tab" data-tab="spatial" aria-selected="false">3Dコート / Lab ({len(spatial_links)})</button>
   <button role="tab" data-tab="players" aria-selected="false">選手別カード ({len(player_cards_data)})</button>
   <button role="tab" data-tab="tempo" aria-selected="false">指導テンポ</button>
-  <button role="tab" data-tab="plan" aria-selected="false">次回90分メニュー</button>
+  <button role="tab" data-tab="plan" aria-selected="false">次回の練習メニュー</button>
   <button role="tab" data-tab="clips" aria-selected="false">タイムライン ({len(clips)})</button>
   <button role="tab" data-tab="studio" aria-selected="false">動画編集スタジオ</button>
 </nav>
@@ -544,23 +564,24 @@ def render_coach_html(
   <section class="panel active" id="panel-home">
     <div class="hero"><div class="eyebrow">COACH TRAINING REVIEW</div><h2>{esc(headline)}</h2><p>{esc(summary)}</p></div>
     <div class="kpi-grid">
-      <div class="kpi"><div class="k">監査トレーニング場面</div><div class="v">{len(clips)}</div><div class="s">音声付きクリップ直接確認</div></div>
+      <div class="kpi"><div class="k">トレーニング観察場面</div><div class="v">{len(audits)} / {len(clips)}</div><div class="s">抽出した映像</div></div>
       <div class="kpi"><div class="k">選手フィードバック</div><div class="v" style="color:var(--accent);">{len(player_cards_data)}</div><div class="s">1分共有メッセージ付き</div></div>
       <div class="kpi"><div class="k">指導テンポ改善</div><div class="v" style="color:var(--warn);">{len(tempo_points)}</div><div class="s">声かけ・間・強度設計</div></div>
       <div class="kpi"><div class="k">3D / Lab連携</div><div class="v" style="color:var(--blue);">{len(spatial_links)}</div><div class="s">3Dコート / Tactical Lab</div></div>
     </div>
+    {items(data.get("limitations") or [])}
     {_coach_court_svg(player_cards_data, clips)}
   </section>
   <section class="panel" id="panel-spatial">{spatial_section}</section>
-  <section class="panel" id="panel-players"><div class="grid-3">{p_cards}</div></section>
-  <section class="panel" id="panel-tempo"><div class="grid-2">{''.join(f'<div class="card"><span class="pill warn">テンポ {i+1}</span><h3>{esc(t.get("topic",""))}</h3><p>{esc(t.get("observation",""))}</p><p><strong>改善案：</strong>{esc(t.get("coaching_tip",""))}</p></div>' for i, t in enumerate(tempo_points))}</div></section>
+  <section class="panel" id="panel-players"><div class="grid-3">{p_cards or "本人の関与を確認できる映像がありません。"}</div></section>
+  <section class="panel" id="panel-tempo"><div class="grid-2">{''.join(f'<div class="card"><span class="pill warn">テンポ {i+1}</span><h3>{esc(t.get("topic",""))}</h3><p>{esc(t.get("observation",""))}</p><p><strong>改善案：</strong>{esc(t.get("coaching_tip",""))}</p>{clip_links(t, clip_map)}</div>' for i, t in enumerate(tempo_points))}</div></section>
   <section class="panel" id="panel-plan"><table><thead><tr><th>時間配分</th><th>メニュー名</th><th>狙い・声かけキーワード</th><th>成功基準</th></tr></thead><tbody>{''.join(f'<tr><td><strong>{esc(m.get("duration",""))}</strong></td><td>{esc(m.get("drill",""))}</td><td>{esc(m.get("focus",""))}</td><td>{esc(m.get("criteria",""))}</td></tr>' for m in plan_90)}</tbody></table></section>
   <section class="panel" id="panel-clips">
     <div class="clip-grid">{''.join(f'<article class="clip-card"><img src="thumbs/{esc(c["id"])}.jpg" loading="lazy" alt=""><div class="body"><div class="title">{esc(c["id"])} · {esc(audit_by.get(c["id"],{}).get("drill_phase",""))}</div><div>{esc((audit_by.get(c["id"],{}).get("observation") or "")[:92])}</div><div style="margin-top:8px;"><button type="button" class="btn" data-jump-clip="{esc(c["id"])}">▶ スタジオで再生</button></div></div></article>' for c in clips)}</div>
   </section>
   <section class="panel" id="panel-studio">{_studio_html(clip_map, default_clip, clips, "トレーニング映像")}</section>
 </main>
-<script>window.CLIP_MAP = {json.dumps(clip_map, ensure_ascii=False)};</script>
+<script>window.CLIP_MAP = {script_json(clip_map)};</script>
 {TAB_AND_STUDIO_JS}</body></html>"""
 
 

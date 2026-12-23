@@ -627,7 +627,7 @@ export async function changesPanel(ctx, s, draw) {
       (git.truncated ? '先頭150件を表示しています。' : ''))]);
 }
 
-const missing = { adk_entrypoint: '分析モジュール', adk_python: 'Python 環境', output_parent: '出力フォルダ',
+const missing = { vertex_auth: 'Vertex AI の認証', adk_entrypoint: '分析モジュール', adk_python: 'Python 環境', output_parent: '出力フォルダ',
   python3_on_path: 'python3', review_skill: '映像用 Skill', review_parent: '監査素材の保存先' };
 
 export async function analysisPanel(ctx, s, draw) {
@@ -638,15 +638,18 @@ export async function analysisPanel(ctx, s, draw) {
       s.report = null; s.viewerUrl = null; s.viewerLabel = null; s.gcsPlan = null; s.gcsReceipt = null; draw();
     };
     const isWide = Boolean(document.getElementById('shell')?.classList.contains('wide-panel'));
-    const toggleWide = () => {
-      document.getElementById('shell')?.classList.toggle('wide-panel');
-      draw();
+    const toggleWide = event => {
+      const wide = document.getElementById('shell')?.classList.toggle('wide-panel');
+      const target = event.currentTarget;
+      target.title = wide ? '通常幅に戻す' : 'パネルを広げる';
+      target.setAttribute('aria-label', target.title);
+      target.replaceChildren(icon(wide ? 'shrink' : 'expand', 17));
     };
     const formatSize = bytes => bytes >= 1024 * 1024
       ? (bytes / (1024 * 1024)).toFixed(1) + ' MB'
       : bytes >= 1024 ? Math.round(bytes / 1024) + ' KB' : bytes + ' B';
     const fileMeta = name => {
-      if (/\.html?$/i.test(name)) return { badge: 'HTML', cls: 'kind-html', desc: '試合分析レポート本体（CSS・動画・図解込み）' };
+      if (/\.html?$/i.test(name)) return { badge: 'HTML', cls: 'kind-html', desc: '試合分析レポート本体（動画は別ファイル）' };
       if (name === 'report_data.json') return { badge: 'DATA', cls: 'kind-data', desc: '構造化分析データ（クリップ監査・戦術示唆）' };
       if (name === 'initial_annotations.json') return { badge: 'ANNO', cls: 'kind-anno', desc: 'スペース注釈・矢印座標データ' };
       if (name === 'vertex_audit.json') return { badge: 'AUDIT', cls: 'kind-audit', desc: 'Vertex AI 監査・コスト見積り記録' };
@@ -655,15 +658,22 @@ export async function analysisPanel(ctx, s, draw) {
     };
     let body, sourcePath, artifact = null;
     try {
-      if (!s.artifact || s.artifact.messageId !== s.report) {
-        const info = await ctx.query('reportArtifact', { message: s.report });
-        s.artifact = { messageId: s.report, ...info };
+      const messageId = s.report;
+      if (s.artifact?.messageId !== messageId || Date.now() - s.artifact.at > 90 * 60 * 1000) {
+        const info = await ctx.query('reportArtifact', { message: messageId });
+        if (s.report !== messageId) return;
+        s.artifact = { messageId, at: Date.now(), ...info };
+        s.viewerUrl = null;
+        s.viewerLabel = null;
       }
       artifact = s.artifact;
     } catch { artifact = null; }
     const isHtml = Boolean(artifact?.isHtml);
+    const isFrame = part === 'report' && artifact?.interactive && artifact.entryUrl;
     try {
-      if (part === 'artifacts') {
+      if (part === 'artifacts' && !artifact) {
+        body = h('p', 'callout danger', '成果物を照合できません。「再照合」を押して確認してください。');
+      } else if (part === 'artifacts') {
         const gcsStatus = await ctx.query('gcsPublishStatus');
         const gcsForm = (s.gcsForm ||= { bucket: gcsStatus.defaultBucket || '', title: '', allowNewTeam: false, allowNewMatch: false });
         const planInfo = s.gcsPlan && s.gcsPlan.messageId === s.report ? s.gcsPlan : null;
@@ -675,14 +685,34 @@ export async function analysisPanel(ctx, s, draw) {
           h('div', 'artifact-kpi', h('small', '', 'サムネイル'), h('b', '', `${artifact?.mediaCounts?.thumbs ?? 0} 枚`)),
           h('div', 'artifact-kpi', h('small', '', '3D / Lab'), h('b', artifact?.has3dViewer && artifact?.hasTacticalLab ? 'kpi-good' : '', artifact?.has3dViewer && artifact?.hasTacticalLab ? '生成済み' : '未生成')),
           h('div', 'artifact-kpi', h('small', '', '主要ファイル'), h('b', '', formatSize(artifact?.totalBytes ?? 0))));
+        const q = artifact.quality;
+        const scope = q && h('section', 'artifact-section',
+          h('h3', '', '映像で確認できた範囲'),
+          h('p', '', '観察記録 ' + q.reviewed_count + ' / ' + q.clip_count + ' 本　試合中のシュート ' + q.match_shots
+            + ' 本　PK戦 ' + q.shootout_kicks + ' 本　判定保留 ' + q.held_candidates + ' 件'),
+          h('p', 'muted tiny', '抽出した場面だけの集計です。試合全体の得点やシュート数は確定できません。'));
         const quickCards = h('div', 'artifact-launch-grid',
           entryDownload && h('div', 'artifact-launch-card is-primary',
             h('div', 'launch-head', icon('spark', 15), h('b', '', 'HTML 分析レポート')),
-            h('p', 'muted tiny', 'CSS・動画・図解を含む完成版レポートを閲覧または保存します。'),
+            h('p', 'muted tiny', artifact.bundleUrl
+              ? 'ZIP に映像と閲覧用ファイルをまとめます。展開後に index.html を開いてください。'
+              : artifact.interactive ? '映像付きでの閲覧はADEで。HTMLのみの保存には動画と3Dは含まれません。'
+                : 'ADEでは本文を表示します。元のHTMLも保存できます。'),
             h('div', 'actions',
               button('ADE内で表示', 'file', () => { s.viewerUrl = null; s.viewerLabel = null; s.part = 'report'; draw(); }, 'btn primary compact'),
+              artifact.bundleUrl && h('a', { class: 'btn compact', href: artifact.bundleUrl, download: 'review.zip' }, icon('download', 13), '映像付きZIPを保存'),
+              artifact.canRerender && button('保存データで新版を作成', 'refresh', async () => {
+                const message = s.report;
+                const ok = await ask({
+                  title: '同じ映像と分析結果で新版を作成しますか？',
+                  detail: [h('p', '', '元のレポートは残し、映像を複製してこのスレッドに新版を追加します。Vertex AIへの再送・追加課金はありません。'),
+                    ...(artifact.legacyReplay ? [h('p', 'muted', '旧版には監査ファイルと注釈の保存時ハッシュがありません。映像は現在の監査記録と照合します。表示名の記録がない場合は「自チーム」「対戦相手」と表示します。')] : [])],
+                  submit: '新版を作成'
+                });
+                if (ok && message === s.report) await ctx.action('rerenderReport', { message, confirm: true });
+              }, 'btn compact', { disabled: ctx.thread().archived || Boolean(ctx.thread().running) }),
               h('a', { class: 'btn compact', href: entryDownload.url, target: '_blank', rel: 'noopener noreferrer' }, '別タブで開く'),
-              h('a', { class: 'btn compact', href: entryDownload.downloadUrl, download: entryDownload.name }, icon('download', 13), '保存'))),
+              h('a', { class: 'btn compact', href: entryDownload.downloadUrl, download: entryDownload.name }, icon('download', 13), 'HTMLのみ保存'))),
           artifact?.has3dViewer && h('div', 'artifact-launch-card',
             h('div', 'launch-head', icon('layers', 15), h('b', '', '3D空間ビューア')),
             h('p', 'muted tiny', '回転・拡大可能な 3D ピッチ上に注釈スペース・矢印を表示します。'),
@@ -779,6 +809,7 @@ export async function analysisPanel(ctx, s, draw) {
               receiptInfo && h('div', 'callout', `GCS（dev）反映完了: ${receiptInfo.bucket || '既定'} ／ ${receiptInfo.version || ''}（${receiptInfo.uploadedCount} ファイル・${receiptInfo.receiptDigest}）`)));
         body = h('div', 'artifacts-view',
           kpiStrip,
+          scope,
           quickCards,
           thumbStrip,
           h('section', 'artifact-section',
@@ -786,7 +817,7 @@ export async function analysisPanel(ctx, s, draw) {
               h('span', 'muted tiny', `${fileRows.length} ファイル`)),
             fileRows.length ? h('div', 'artifact-list', fileRows) : empty('成果物ファイルが見つかりません', '再照合を試してください。')),
           gcsCard);
-      } else if (part === 'report' && isHtml && artifact?.entryUrl) {
+      } else if (isFrame) {
         const activeSrc = s.viewerUrl || artifact.entryUrl;
         body = h('iframe', {
           class: 'report-frame',
@@ -808,7 +839,6 @@ export async function analysisPanel(ctx, s, draw) {
       }
     } catch (error) { body = h('p', 'callout danger', error.display ?? '成果物を開けません。'); }
     const entryDownload = artifact?.files?.find(f => f.isEntry);
-    const isFrame = part === 'report' && isHtml && artifact?.entryUrl;
     return h('div', 'file-page', h('div', 'subnav', tool('分析に戻る', 'back', back),
       button('レポート', 'file', () => { s.viewerUrl = null; s.viewerLabel = null; s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' && !s.viewerUrl }),
       artifact?.has3dViewer && button('3D', 'layers', () => { s.viewerUrl = artifact.viewer3dUrl; s.viewerLabel = '3D空間ビューア'; s.part = 'report'; draw(); }, 'text-btn', { 'aria-pressed': part === 'report' && s.viewerUrl === artifact.viewer3dUrl }),
@@ -830,11 +860,21 @@ export async function analysisPanel(ctx, s, draw) {
   }
   const diagnosis = await ctx.query('doctor');
   const form = s.plan;
-  const choice = diagnosis.skills.find(item => item.skill_id === form.skill);
+  const vertexOnly = (ctx.info().videoSkills || []).filter(s => !s.custom && ['player', 'coach'].includes(s.mode));
+  const choices = [...diagnosis.skills, ...vertexOnly.map(s => ({ skill_id: s.id, input: 'vertex-video',
+    missing: ctx.info().vertex?.available ? [] : ['vertex_auth'] }))];
+  const choice = choices.find(item => item.skill_id === form.skill);
   const inputs = [];
   const control = (field, label, placeholder, optional = false, multi = false) => {
     const el = h(multi ? 'textarea' : 'input', { placeholder, spellcheck: 'false', required: optional ? null : '',
-      'aria-label': label, oninput: e => { form[field] = e.target.value; } });
+      'aria-label': label, oninput: e => {
+        form[field] = e.target.value;
+        if (field === 'video') {
+          form.allowVertexMedia = false;
+          const consent = e.target.form?.querySelector('[name="vertex-consent"]');
+          if (consent) consent.checked = false;
+        }
+      } });
     el.value = form[field] ?? '';
     inputs.push(h('label', 'control', label, el));
   };
@@ -845,14 +885,14 @@ export async function analysisPanel(ctx, s, draw) {
       control('input', '台帳のパス', 'inputs/game.json');
     } else {
       const multiple = form.skill === 'opponent-scouting-gameplan';
-      const isVertex = form.runner === 'vertex';
+      const isVertex = choice.input === 'vertex-video' || form.runner === 'vertex';
       const engineSelect = h('select', {
         'aria-label': '実行エンジン',
         onchange: e => { form.runner = e.target.value; draw(true); }
       },
-      h('option', { value: 'default', selected: !isVertex ? '' : null }, '既定（Antigravity / 既存バンドル）'),
-      h('option', { value: 'vertex', selected: isVertex ? '' : null }, 'Vertex AI（動画から直接生成）'));
-      inputs.push(h('label', 'control', '実行エンジン', engineSelect));
+      h('option', { value: 'default', selected: !isVertex }, '既定（Antigravity / 既存バンドル）'),
+      h('option', { value: 'vertex', selected: isVertex }, 'Vertex AI（動画から直接生成）'));
+      if (choice.input !== 'vertex-video') inputs.push(h('label', 'control', '実行エンジン', engineSelect));
       control('video', multiple ? '映像 URL または MP4（1行に1件、最大3件）' : '映像 URL または MP4', 'Veo / YouTube URL、または下の枠で MP4 をアップロード', false, multiple);
       if (ctx.uploadVideo && !ctx.info().offline) {
         const statusEl = h('small', { class: 'muted upload-status', role: 'status' },
@@ -868,6 +908,12 @@ export async function analysisPanel(ctx, s, draw) {
           }
         });
         async function runUpload(file) {
+          const selected = () => (form.video || '').split('\n').map(row => row.trim()).filter(Boolean);
+          if (multiple && selected().length >= 3) {
+            statusEl.textContent = '映像は3件までです。差し替える行を先に削除してください。';
+            return;
+          }
+          const skill = form.skill;
           prog.hidden = false;
           prog.value = 0;
           statusEl.textContent = file.name + ' をアップロード中…';
@@ -877,9 +923,12 @@ export async function analysisPanel(ctx, s, draw) {
               statusEl.textContent = file.name + ' をアップロード中… ' + pct + '%';
             });
             prog.value = 100;
-            form.video = multiple
-              ? [form.video?.trim(), res.path].filter(Boolean).slice(0, 3).join('\n')
-              : res.path;
+            if (form !== s.plan || form.skill !== skill || (multiple && selected().length >= 3)) {
+              notify('入力が変わったため、アップロードした映像は選択に追加していません。', true);
+              return;
+            }
+            form.allowVertexMedia = false;
+            form.video = multiple ? [...selected(), res.path].join('\n') : res.path;
             const sizeMiB = (res.bytes / (1024 * 1024)).toLocaleString('ja-JP', { maximumFractionDigits: 1 });
             statusEl.textContent = 'アップロード済み: ' + res.name + '（' + sizeMiB + ' MiB）';
             notify('動画ファイルをアップロードしました: ' + res.name);
@@ -908,20 +957,37 @@ export async function analysisPanel(ctx, s, draw) {
           'aria-label': 'Vertex AI モデル',
           onchange: e => { form.model = e.target.value; }
         }, ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon'].map(m =>
-          h('option', { value: m, selected: (form.model || 'gemini-4-neon') === m ? '' : null }, m)));
+          h('option', { value: m, selected: (form.model || 'gemini-4-neon') === m }, m)));
         const thinkSel = h('select', {
           'aria-label': '推論レベル',
           onchange: e => { form.thinkingLevel = e.target.value; }
         }, ['low', 'medium', 'high'].map(lv =>
-          h('option', { value: lv, selected: (form.thinkingLevel || 'low') === lv ? '' : null }, lv)));
+          h('option', { value: lv, selected: (form.thinkingLevel || 'low') === lv }, lv)));
         inputs.push(h('label', 'control', 'Vertex AI モデル', modelSel));
         inputs.push(h('label', 'control', '推論レベル', thinkSel));
-        control('ownKit', '自チームの特徴・ユニフォーム（任意）', '例: 白ユニフォーム / 前半左→右', true);
+        control('teamName', 'レポートのチーム名（任意）', '例　青FC', true);
+        control('ownKit', '自チームの特徴・ユニフォーム（任意）', '例　白のシャツ、前半は左から右へ攻撃', true);
+        if (form.skill === 'player-individual-analysis') {
+          control('player', '選手 ID', 'player-10');
+          control('playerName', '選手の表示名（任意）', '例　青10番', true);
+          control('playerKit', '本人を識別できる特徴（任意）', '例　背番号10、白いスパイク', true);
+        }
+        if (form.skill === 'own-team-match-review' || form.skill === 'opponent-scouting-gameplan') {
+          control('opponentName', '対戦相手の表示名（任意）', '例　赤FC', true);
+          control('opponentKit', '相手の特徴・ユニフォーム（任意）', '例　緑のシャツ、黒のパンツ', true);
+        }
+        const limit = h('input', {
+          type: 'number', min: 4, max: 40, step: 1, 'aria-label': 'クリップ数の上限',
+          oninput: e => { form.maxClips = e.target.value ? Number(e.target.value) : undefined; }
+        });
+        limit.value = form.maxClips ?? 12;
+        inputs.push(h('label', 'control', 'クリップ数の上限（4〜40本）', limit,
+          h('small', 'muted', '本数を増やすと処理時間と分析費が増えます。暗転や映像の長さによっては上限を下回ります。')));
         const vertexInfo = ctx.info().vertex;
         const projLabel = vertexInfo?.project ? vertexInfo.project + ' / ' + vertexInfo.location : 'Google Cloud';
         const consent = h('input', {
-          type: 'checkbox',
-          checked: form.allowVertexMedia ? '' : null,
+          type: 'checkbox', name: 'vertex-consent',
+          checked: Boolean(form.allowVertexMedia),
           onchange: e => { form.allowVertexMedia = e.target.checked; }
         });
         inputs.push(h('label', 'control check-row', consent,
@@ -946,9 +1012,9 @@ export async function analysisPanel(ctx, s, draw) {
     ctx.open(p.targetTab);
   }
   let readySkills = 0;
-  for (let i = 0; i < diagnosis.skills.length; i++) if (!diagnosis.skills[i].missing.length) readySkills++;
+  for (const item of choices) if (!item.missing.length) readySkills++;
   return h('div', 'pane-content', heading('試合分析', tool('環境を再確認', 'refresh', () => draw())),
-    h('div', 'crumb', icon('folder'), ctx.info().playground, h('span', 'push'), h('span', 'badge', readySkills + ' / 5 準備済み')),
+    h('div', 'crumb', icon('folder'), ctx.info().playground, h('span', 'push'), h('span', 'badge', readySkills + ' / ' + choices.length + ' 準備済み')),
     starters.length > 0 && [
       h('div', 'section-heading', icon('workflow', 14), 'スターターパイプライン'),
       ...starters.map(p => h('div', 'pipeline-card',
@@ -962,12 +1028,12 @@ export async function analysisPanel(ctx, s, draw) {
     ],
     s.studioPlan && h('div', 'callout', 'dev のチーム・試合 ID を入力しました。この試合の Veo / YouTube リンクを貼り付けるか、下の枠から MP4 動画をアップロードしてください。'),
     ctx.info().offline && h('div', 'callout', 'オフラインでは環境と計画を確認できます。分析エンジンは起動しません。'),
-    diagnosis.skills.map(r => {
+    choices.map(r => {
       const active = r === choice;
       return h('div', 'skill' + (active ? ' expanded' : ''), h('button', { class: 'skill-toggle', 'aria-expanded': active,
-        onclick: () => { form.skill = active ? '' : r.skill_id; draw(true); } },
+        onclick: () => { form.skill = active ? '' : r.skill_id; form.allowVertexMedia = false; draw(true); } },
       icon(r.input === 'manifest' ? 'file' : 'play'), h('div', '', h('b', '', ctx.info().skills[r.skill_id]),
-        h('small', '', r.input === 'manifest' ? '試合台帳' : '監査済み映像')),
+        h('small', '', r.input === 'manifest' ? '試合台帳' : r.input === 'vertex-video' ? 'Vertex AI 映像' : '監査済み映像 / Vertex AI')),
       h('span', 'push'), h('span', 'badge' + (r.missing.length ? '' : ' good'), r.missing.length ? '要設定' : '準備済み'), icon(active ? 'down' : 'right')),
       active && h('form', { class: 'plan-form', onsubmit: async e => {
         e.preventDefault();
@@ -980,7 +1046,7 @@ export async function analysisPanel(ctx, s, draw) {
             if (v) videos.push(v);
           }
         }
-        const spec = { ...form, videos, runner: form.runner === 'vertex' ? 'vertex' : undefined };
+        const spec = { ...form, videos, runner: r.input === 'vertex-video' || form.runner === 'vertex' ? 'vertex' : undefined };
         await ctx.action('plan', { spec });
         ctx.chat();
       } },

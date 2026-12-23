@@ -110,6 +110,7 @@ SN_LOADING_UX_SNIPPET = """
     vid.addEventListener('loadstart', function(){ if (vid.getAttribute('src')) startWait('映像を読み込み中...'); });
     vid.addEventListener('waiting', function(){ if (vid.getAttribute('src')) startWait('バッファリング中...'); });
     vid.addEventListener('seeking', function(){ if (vid.getAttribute('src') && vid.readyState < 2) startWait('シーンへ移動中...'); });
+    vid.addEventListener('emptied', ready);
     vid.addEventListener('loadeddata', ready);
     vid.addEventListener('canplay', ready);
     vid.addEventListener('playing', ready);

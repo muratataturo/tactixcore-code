@@ -54,7 +54,7 @@ export const BUILTIN_VIDEO_SKILLS = Object.freeze([
     defaultForKinds: Object.freeze(['individual']),
     keywords: Object.freeze(['選手個人分析', '選手分析', '個人分析', 'player-individual-analysis']),
     maxVideos: 1,
-    requiredIds: Object.freeze(['team']),
+    requiredIds: Object.freeze(['team', 'player']),
     fields: Object.freeze(['teamName', 'ownKit', 'opponentName', 'opponentKit', 'playerName', 'playerKit']),
     requiresRevision: false,
     builtin: true

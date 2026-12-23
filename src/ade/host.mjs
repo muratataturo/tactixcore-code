@@ -249,20 +249,25 @@ export function createHost(options) {
   const gcsPublisher = createGcsPublisher({ root: field, env, offline, demo });
   const reportHandles = new Map();
   const REPORT_HANDLE_TTL_MS = 2 * 60 * 60_000;
-  function issueReportHandle(engineDir) {
+  function issueReportHandle(engineDir, interactive, bundleDigest) {
     const now = Date.now();
     for (const [k, v] of reportHandles) {
       if (now - v.at > REPORT_HANDLE_TTL_MS) reportHandles.delete(k);
     }
     if (reportHandles.size >= 32) reportHandles.delete(reportHandles.keys().next().value);
     const handle = randomBytes(32).toString('base64url');
-    reportHandles.set(handle, { engineDir, at: now });
+    reportHandles.set(handle, { engineDir, at: now, interactive, bundleDigest });
     return handle;
   }
-  function resolveReportArtifact(handle, relPath) {
+  function activeReportHandle(handle) {
     const entry = reportHandles.get(handle);
     if (!entry) return null;
     if (Date.now() - entry.at > REPORT_HANDLE_TTL_MS) { reportHandles.delete(handle); return null; }
+    return entry;
+  }
+  function resolveReportArtifact(handle, relPath) {
+    const entry = activeReportHandle(handle);
+    if (!entry) return null;
     if (typeof relPath !== 'string' || !relPath || relPath.startsWith('/') || relPath.includes('\0') || relPath.includes('\\')) return null;
     let decoded;
     try { decoded = decodeURIComponent(relPath); } catch { return null; }
@@ -277,7 +282,7 @@ export function createHost(options) {
     if (realTarget !== realRoot && !realTarget.startsWith(realRoot + sep)) return null;
     const st = statSync(realTarget);
     if (!st.isFile()) return null;
-    return { path: realTarget, size: st.size };
+    return { path: realTarget, size: st.size, interactive: entry.interactive };
   }
   function save(t, beforeCommit) {
     if (t.match) t.matchKey = digest(JSON.stringify(t.match));
@@ -705,7 +710,7 @@ export function createHost(options) {
       }
     } else if (op === 'plan') {
       const plan = analysis.plan(input.spec);
-      t.messages.push(message('assistant', skillNames[plan.spec.skill] + ' の実行計画', { plan, via: 'local' }));
+      t.messages.push(message('assistant', skillLabel(plan.spec.skill) + ' の実行計画', { plan, via: 'local' }));
     } else if (op === 'note') {
       const text = typeof input.text === 'string' ? input.text.trim() : '';
       ensure(text && allowedText(text) && Buffer.byteLength(text) <= 16384, 'BAD_NOTE', 'メモの内容を確認してください。');
@@ -927,14 +932,19 @@ export function createHost(options) {
         const m = byId(t.messages, input.message);
         ensure(m.report, 'NO_REPORT');
         const info = await analysis.inspectArtifacts(m.report);
-        const handle = issueReportHandle(info.engineDir);
+        const handle = issueReportHandle(info.engineDir, info.interactive, info.canDownloadBundle ? info.verified.evidence_sha256 : null);
         const baseUrl = '/report-artifact/' + handle + '/';
         return {
           handle,
           entryUrl: baseUrl + encodeURIComponent(info.entryFile),
           entryFile: info.entryFile,
           isHtml: info.isHtml,
+          interactive: info.interactive,
           totalBytes: info.totalBytes,
+          canRerender: info.canRerender,
+          legacyReplay: info.legacyReplay,
+          quality: info.quality,
+          bundleUrl: info.canDownloadBundle ? baseUrl + 'review.zip' : null,
           has3dViewer: info.has3dViewer,
           hasTacticalLab: info.hasTacticalLab,
           viewer3dUrl: info.viewer3dPath ? baseUrl + info.viewer3dPath : null,
@@ -946,7 +956,7 @@ export function createHost(options) {
             downloadUrl: baseUrl + encodeURIComponent(f.name) + '?download=1'
           })),
           mediaCounts: info.mediaCounts,
-          reportMeta: info.reportMeta
+          reportMeta: { skill_id: info.reportMeta.skill_id, coverage: info.reportMeta.coverage, run_id: info.reportMeta.run_id }
         };
       }
       case 'gcsPublishStatus': {
@@ -1078,6 +1088,16 @@ export function createHost(options) {
       const label = typeof input.command === 'string' ? input.command.trim().slice(0, 32) : 'コマンド';
       return running(t, label || 'コマンド', context => runTerminalCommand(work.root, input.command, context));
     }
+    if (op === 'rerenderReport') {
+      const m = byId(t.messages, input.message);
+      ensure(m.report && input.confirm === true, 'NO_REPORT', '保存したレポートを確認してください。');
+      return running(t, '保存した映像からレポートを再生成', async ({ signal, progress }) => {
+        progress('保存済みの分析データと映像を照合');
+        const report = await analysis.rerender(m.report, signal);
+        progress('新しいレポートと根拠を照合', report.run_sha256.slice(0, 12));
+        return { via: 'local', text: '保存した分析結果から新版を作成しました。元のレポートはそのまま残っています。', report };
+      });
+    }
     if (op === 'execute' || op === 'retryExecute') {
       ensure(!offline, 'OFFLINE', 'オフラインでは外部の分析を起動できません。', 403);
       const m = byId(t.messages, input.message);
@@ -1101,7 +1121,8 @@ export function createHost(options) {
         try {
           let executablePlan = m.plan;
           let videoPath = m.plan.spec.videos?.[0];
-          if (m.plan.studioTarget) {
+          const archived = retryMode === 'rerender' && existsSync(join(field, prevFailed.rerenderDir, 'vertex_audit.json'));
+          if (m.plan.studioTarget && !archived) {
             let lastPct = -5;
             progress('dev から動画をキャッシュへ取得');
             const fetched = await studio.downloadTarget(m.plan.studioTarget, {
@@ -1127,7 +1148,7 @@ export function createHost(options) {
             progress('既存結果から再レンダリング');
             executablePlan = analysis.plan({
               ...m.plan.spec,
-              videos: videoPath ? [videoPath] : m.plan.spec.videos,
+              videos: !archived && videoPath ? [videoPath] : m.plan.spec.videos,
               allowVertexMedia: true,
               rerenderFrom: reportData,
               ...(existsSync(seededAnnos) ? { seededAnnosJson: seededAnnos } : {})
@@ -1236,6 +1257,10 @@ export function createHost(options) {
     dispatch,
     media: studio.range,
     resolveReportArtifact,
+    reportBundle: handle => {
+      const entry = activeReportHandle(handle);
+      return entry?.bundleDigest ? entry : null;
+    },
     uploadRoot: () => field,
     get cursor() { return cursor; },
     onChange(callback) {
