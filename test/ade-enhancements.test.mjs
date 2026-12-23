@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdirSync, writeFileSync, chmodSync, truncateSync } from 'node:fs';
+import { mkdirSync, writeFileSync, chmodSync, truncateSync, symlinkSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setup } from '../test-support/ade.mjs';
@@ -372,8 +372,21 @@ test('v0.20: nested worktree deletion guard, sampled dirty totals, inline secret
     err => err.code === 'NESTED_WORKTREE'
   );
 
-  // Removing the nested worktree first allows safe deletion of the outer worktree
   execFileSync('git', ['worktree', 'remove', '--force', nestedPath], { cwd: f.root });
+  // Ignore links out of the checkout. A separate repo created after inspection
+  // must still be protected, even inside Git-ignored directories.
+  const ignored = join(snap.rootPath, 'tmp_ignored');
+  mkdirSync(ignored);
+  if (process.platform !== 'win32') symlinkSync(f.root, join(ignored, 'external'));
+  assert.deepEqual((await c.dispatch('worktreeInspect', { id })).nestedWorktrees, []);
+  const embedded = join(ignored, 'separate repo');
+  execFileSync('git', ['init', '-q', embedded], { cwd: f.root });
+  writeFileSync(join(embedded, 'keep.txt'), 'local changes');
+  await assert.rejects(c.action('worktreeRemove', { confirm: true, deleteBranch: true }, id),
+    err => err.code === 'NESTED_WORKTREE');
+  assert.equal(readFileSync(join(embedded, 'keep.txt'), 'utf8'), 'local changes');
+  assert.deepEqual((await c.dispatch('worktreeInspect', { id })).nestedWorktrees, ['tmp_ignored/separate repo']);
+  renameSync(embedded, join(f.base, 'rescued'));
   await c.action('worktreeRemove', { confirm: true, deleteBranch: true }, id);
   assert.equal((await c.read(id)).branch, null);
 });

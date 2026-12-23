@@ -483,9 +483,9 @@ async function removeWorktreeDialog() {
   if (nested.length > 0) {
     modal('作業ツリーを削除できません', h('div', 'dialog-body',
       h('div', 'callout danger',
-        h('b', '', '内部に別の Git 作業ツリーが存在します（' + nested.length + ' 件）：'),
+        h('b', '', '内部に別の Git 作業ツリーまたはリポジトリがあります（' + nested.length + ' 件）'),
         h('pre', 'raw', nested.slice(0, 10).join('\n'))),
-      h('p', 'muted', 'データ損失を防ぐため、内側の作業ツリーを先に整理してから削除してください。')));
+      h('p', 'muted', 'データを失わないよう、内側のリポジトリの保存先を確認してからやり直してください。')));
     return;
   }
   const details = [

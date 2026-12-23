@@ -1,6 +1,6 @@
 import {
   chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
-  realpathSync, renameSync, statSync, unlinkSync, writeFileSync
+  readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -323,25 +323,38 @@ export function checkout(root, store, id, head, branch) {
 }
 
 function listNestedWorktrees(root, targetPath) {
-  let canonical;
-  try { canonical = realpathSync(targetPath); } catch { return []; }
-  const prefix = canonical.endsWith(sep) ? canonical : canonical + sep;
   try {
+    const canonical = realpathSync(targetPath);
+    const prefix = canonical.endsWith(sep) ? canonical : canonical + sep;
     const raw = git(root, ['worktree', 'list', '--porcelain', '-z']).toString().split('\0');
-    const nested = [];
+    const nested = new Set();
     for (const row of raw) {
       if (!row.startsWith('worktree ')) continue;
       const entry = row.slice(9);
       let real;
       try { real = realpathSync(entry); } catch { real = resolve(entry); }
       if (real !== canonical && real.startsWith(prefix)) {
-        nested.push(relative(canonical, real).split(sep).join('/') || entry);
+        nested.add(relative(canonical, real).split(sep).join('/') || entry);
       }
     }
-    return nested;
+    // Git lists only its own worktrees. A separate repo, including a linked
+    // checkout under an ignored folder, is also at risk from --force.
+    const pending = [canonical];
+    while (pending.length) {
+      const dir = pending.pop();
+      if (!lstatSync(dir).isDirectory() || realpathSync(dir) !== dir) throw new Error('checkout changed');
+      const entries = readdirSync(dir, { withFileTypes: true });
+      if (dir !== canonical && entries.some(e => e.name.toLowerCase() === '.git')) {
+        nested.add(relative(canonical, dir).split(sep).join('/'));
+        continue;
+      }
+      for (const entry of entries) {
+        if (entry.isDirectory() && entry.name.toLowerCase() !== '.git') pending.push(join(dir, entry.name));
+      }
+    }
+    return [...nested].sort();
   } catch {
-    // Fail closed if we cannot confirm registered worktrees (orca #72697).
-    throw new AdeError('WORKTREE_REMOVE_FAILED', '登録済みの作業ツリー一覧を確認できませんでした。');
+    throw new AdeError('WORKTREE_REMOVE_FAILED', '内部の Git 作業ツリーやリポジトリを確認できませんでした。');
   }
 }
 
@@ -391,11 +404,11 @@ export function removeWorktree(root, store, id, branch, deleteBranch = false) {
   const path = join(dir, id);
   ensure(!dir.startsWith(root + sep), 'UNSAFE_WORKTREE', '作業領域の外にある保存先を使ってください。');
   if (removableCheckout(root, path, branch)) {
-    // Re-list registered worktrees right before deletion so a nested checkout
+    // Recheck the tree right before deletion so a nested checkout
     // created since inspection cannot be deleted with the parent (orca #72697).
     const nested = listNestedWorktrees(root, path);
     ensure(nested.length === 0, 'NESTED_WORKTREE',
-      'この作業ツリーの内部に別の Git 作業ツリーが存在するため削除を中止しました: ' + nested.slice(0, 3).join(', '), 409);
+      '内部に別の Git 作業ツリーまたはリポジトリがあるため削除を中止しました。 ' + nested.slice(0, 3).join(', '), 409);
     try {
       git(root, ['worktree', 'remove', '--force', path]);
     } catch {
