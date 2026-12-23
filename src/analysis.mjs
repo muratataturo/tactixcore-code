@@ -514,11 +514,16 @@ function planVertexReview(skill, options) {
     ...(template ? { templateSha256: fileSha256(template) } : {}),
     ...(['own', 'opponent'].includes(mode)
       ? {
+        matchPrintSha256: fileSha256(inside(engine, 'templates/match_print.css', 'file')),
+        meetingSheetSha256: fileSha256(inside(engine, 'templates/meeting_sheet.html', 'file')),
         practiceSheetSha256: fileSha256(inside(engine, 'templates/practice_sheet.html', 'file')),
+        matchViewerSha256: ['html', 'css', 'js'].map(ext =>
+          fileSha256(inside(engine, 'templates/match_viewer.' + ext, 'file'))),
         videoStudioSha256: ['html', 'css', 'js'].map(ext =>
           fileSha256(inside(engine, 'templates/video_studio.' + ext, 'file')))
       } : {}),
     ...(['own', 'opponent', 'player', 'coach'].includes(mode) ? {
+      frameInkSha256: fileSha256(inside(engine, 'templates/frame_ink.js', 'file')),
       spatialViewerSha256: fileSha256(inside(engine, 'templates/spatial_viewer.html', 'file')),
       tacticalLabSha256: fileSha256(inside(engine, 'templates/tactical_lab.html', 'file'))
     } : {}),

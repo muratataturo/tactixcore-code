@@ -102,4 +102,9 @@ def pattern_diagram(clip: dict, audit: dict, annotation: dict | None) -> str:
         color = "#53ceff" if marker["team"] == "own" else "#ff9279"
         content += (f'<circle cx="{marker["x"]}" cy="{marker["y"]}" r="1.52" fill="{color}" '
                     'stroke="#0f2421" stroke-width=".32"/>')
+    for n, z in enumerate(scene["zones"], 1):
+        x, y = z["pin"]
+        content += (f'<path d="M{z["x"]} {z["y"]}L{x} {y}" stroke="{z["color"]}" stroke-width=".24" stroke-dasharray=".6 .55"/>'
+                    f'<circle cx="{x}" cy="{y}" r="1.96" fill="{z["color"]}" stroke="#081c16" stroke-width=".3"/>'
+                    f'<text x="{x}" y="{y+.8}" text-anchor="middle" fill="#071710" font-size="2.35" font-weight="700">{n}</text>')
     return pitch(content, "注釈から推定したスペースと動き方の案。選手は練習用の仮配置")

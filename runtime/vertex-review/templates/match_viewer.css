@@ -1,0 +1,161 @@
+/* Clip playback stays in view while the coach reads, seeks or changes scenes. */
+.meeting-start { background:var(--accent); color:white; border-color:var(--accent) }
+.meeting-start:hover { background:var(--dark) }
+@media (max-width:740px) {
+  .match-strip-right .ms-jumps { order:1; width:100% }
+  .match-strip-right .meeting-start { padding:7px 6px }
+  .match-strip-right .meeting-suffix { display:none }
+}
+@media (max-width:340px) {
+  .match-strip-right .meeting-start { font-size:10.5px; padding-inline:4px }
+}
+.plan-bar,.meeting-save { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
+.plan-bar { padding:10px 12px; background:#fff; border-radius:10px; border:1px solid var(--line) }
+.plan-bar .meeting-start { margin-right:auto; padding:7px 12px; font-size:12px }
+.plan-bar .sheet,.meeting-save { gap:8px; color:var(--muted); font-size:12px }
+.plan-bar :is(.sheet,.meeting-save) a { padding:6px 10px; background:var(--pale); color:var(--accent); border-radius:6px; font-weight:600; text-decoration:none }
+.plan-bar a:hover { text-decoration:underline }
+.action .plan-compare { margin-top:auto }
+.action:has(.plan-compare) .practice { margin-bottom:12px }
+@media(max-width:900px) {
+  .plan-bar { align-items:start; display:grid; grid-template-columns:1fr 1fr }
+  .plan-bar .meeting-start { grid-column:1/-1; width:100% }
+  .plan-bar :is(.sheet,.meeting-save) { flex-direction:column; align-items:stretch; text-align:center; font-size:11.5px; gap:5px }
+}
+@media print { .plan-bar { display:none } }
+.plan-compare { color:var(--accent); font-size:12px; width:100%; margin-top:10px; background:var(--surface) }
+#vv {
+  --border:#ffffff18; --mint:#9beac9; --soft:#b7cfc2; --hi:#e1ed83; --pad:18px;
+  background:#0d1712; color:#eef5f1; color-scheme:dark; padding:0;
+  width:min(96vw,100vw - 48px,1280px); height:min(760px,100dvh - 48px); max-height:100dvh; max-width:100vw;
+  border-radius:16px; border:1px solid #ffffff1f; box-shadow:0 36px 96px #0009; overflow:hidden;
+}
+#vv[open] { display:grid; grid-template:58px minmax(0,1fr) / minmax(0,1fr) 320px }
+#vv::backdrop { background:#050b08d6; backdrop-filter:blur(12px) }
+#vv :focus-visible { outline-color:var(--hi) }
+#vv :is(button,select) {
+  font-size:12px; padding:6px 10px; border-radius:8px; border:1px solid #ffffff20;
+  background:#ffffff0f; color:#e2f0e8; line-height:1.45; min-height:32px;
+}
+#vv :is(button,select):hover { background:#ffffff1f; border-color:#7ae3b874; color:white }
+#vv :is(button[aria-pressed="true"],#vv-edit) { color:var(--mint); background:#7ae3b820; border-color:#7ae3b847 }
+#vv svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+.vv-head,.vv-quick,#vv-title,#vv-edit,.vv-transport,.vv-marks,.vv-meta,#vv-topics { display:flex; align-items:center; gap:6px }
+.vv-head { grid-column:1/-1; padding:0 var(--pad); border-bottom:1px solid var(--border); background:#101e17 }
+#vv-title { flex:1; font-size:14px; gap:11px; white-space:nowrap; margin-right:4px }
+#vv-ts { font:600 11px var(--mono); color:var(--mint); background:#7ae3b822; border:1px solid #7ae3b847;
+  padding:5px 9px; border-radius:7px; flex-shrink:0 }
+#vv-name { overflow:hidden; text-overflow:ellipsis }
+.vv-quick { flex-shrink:0; font-family:var(--mono) }
+#vv #vv-close { color:#102018; background:var(--hi); font-weight:600; padding-inline:13px; flex:none }
+#vv #vv-close:hover { background:#eef7b2 }
+.vv-main,.vv-side { min-height:0; display:flex; flex-direction:column }
+.vv-main { background:#050a07 }
+.video-stage { position:relative; min-height:0; flex:1; overflow:hidden }
+#vv-video { display:block; width:100%; height:100%; object-fit:contain; cursor:pointer }
+#overlay,.pair-ink { position:absolute; pointer-events:none }
+#media-error { margin:12px; font-size:12px; color:#ffd0a2 }
+.vv-controls { background:#0a130f; padding:4px var(--pad) 7px; border-top:1px solid var(--border); flex:none }
+.vv-transport { gap:9px }
+#vv .vv-transport button { border:0; padding:6px; background:transparent; display:grid; place-items:center; width:32px; flex:none }
+#vv .vv-transport button:hover { background:#ffffff1a }
+#vv-play svg { stroke:none; fill:currentColor }
+#vv-play:not(.playing) path:last-child,#vv-play.playing path:first-child,#vv-sound.muted path:nth-child(2),#vv-sound:not(.muted) path:last-child { display:none }
+#vv-time { color:#d5e6dc; white-space:nowrap; font:11px var(--mono); flex:none }
+.vv-track { flex:1; position:relative; margin-inline:6px }
+#vv-scrub { display:block; margin:0; width:100%; height:30px; cursor:pointer; appearance:none; background:transparent }
+#vv-scrub::-webkit-slider-runnable-track { height:4px; background:linear-gradient(to right,#84dfb9 var(--t),#ffffff38 var(--t)); border-radius:5px }
+#vv-scrub::-webkit-slider-thumb { appearance:none; margin-top:-4px; height:12px; width:12px; border-radius:50%; background:white }
+#vv-scrub::-moz-range-track { height:4px; background:#ffffff38 }
+#vv-scrub::-moz-range-progress { height:4px; background:#84dfb9 }
+.vv-track i { width:7px; height:7px; position:absolute; top:1px; transform:translateX(-50%) rotate(45deg); background:var(--mint); pointer-events:none }
+#vv-shot { background:#ffc486; border-radius:50% }
+.vv-marks { flex-wrap:wrap; margin-top:4px; gap:7px }
+.vv-marks:not(:has(button:not([hidden]))) { display:none }
+#vv #vv-note { color:var(--mint) }
+#vv #vv-moment { color:#ffc486 }
+#vv-note::before { content:"◆ "; font-size:10px }
+#vv-moment::before { content:"● "; font-size:11px }
+#vv-3d { margin-left:auto }
+#vv.is-wide { width:100vw; height:100dvh; grid-template-columns:1fr; border:0; border-radius:0 }
+#vv.is-wide .vv-side { display:none }
+.vv-side { background:#101d16; border-left:1px solid var(--border); padding:var(--pad) 0; gap:14px }
+.vv-meta { justify-content:space-between; font:11px var(--mono); letter-spacing:.04em; color:#99b7a7; padding-inline:var(--pad) }
+.vv-scroll { overflow:auto; flex:1; padding:0 var(--pad) 4px; scrollbar-width:thin; scrollbar-color:#506f60 transparent; overscroll-behavior:contain }
+#vv-watch,#vv-reading { padding:13px 14px; border:1px solid var(--border); border-radius:10px; font-size:12.5px; line-height:1.65 }
+#vv-watch { border:1px solid #7ae3b829; border-left:3px solid #7ae3b8; background:#7ae3b810 }
+#vv-heading { font-size:11px; color:var(--mint); margin-bottom:6px; letter-spacing:.05em }
+#vv-focus { font-size:14px; font-weight:600; margin-bottom:6px; line-height:1.55; text-wrap:pretty }
+#annotation { color:#e8f3ed }
+#vv-spaces { display:grid; gap:5px; margin-top:10px }
+#vv-spaces:empty { display:none }
+#vv #vv-spaces button { display:flex; gap:8px; align-items:center; width:100%; text-align:left; padding:5px 7px; min-height:32px; background:#08181066 }
+#vv #vv-spaces button[aria-pressed="true"] { background:#ffffff14; border-color:var(--swatch); color:white }
+#vv #vv-spaces button:hover { background:#ffffff18 }
+#vv-spaces b { border-radius:50%; background:var(--swatch); color:#071710; font:700 11px/18px var(--mono); width:18px; flex:none; text-align:center }
+#vv-space-detail { font-size:12px; color:var(--soft); padding-top:8px; white-space:pre-line }
+#vv-reading { background:#ffffff08; padding-top:10px; color:var(--soft) }
+#vv-watch:not([hidden]) + #vv-reading { margin-top:14px }
+#vv-topics { margin-bottom:10px; gap:3px }
+#vv #vv-topics button { flex:1; font-size:11.5px; min-height:29px; border:0; padding:4px 5px; color:var(--soft); background:none }
+#vv #vv-topics button[aria-pressed="true"] { color:var(--mint); background:#7ae3b81c }
+#vv #vv-topics button:hover { color:white }
+#vv #practice b { display:block; margin:9px 0 3px; font-size:11px; color:var(--mint) }
+#related-actions { display:grid; gap:6px; margin-top:12px }
+#vv #related-actions button { padding:7px 10px; font-size:12px; text-align:left; line-height:1.6; color:var(--mint); border-color:#7ae3b835; background:transparent }
+#vv #related-actions button:hover { background:#7ae3b815 }
+.vv-nav { padding:12px 0 0; margin-inline:var(--pad); border-top:1px solid var(--border); display:grid; grid-template-columns:1fr 1fr; gap:8px }
+#vv .vv-nav button { padding:8px 3px }
+@media (max-width:1100px),(max-height:710px) {
+  #vv { --pad:12px }
+  #vv[open]:not(.is-wide) { grid-template:50px minmax(0,1fr) / minmax(0,1fr) 294px; width:98vw; height:96dvh }
+  .vv-side { gap:10px }
+  .vv-controls { padding-block:5px 10px }
+  #vv .vv-marks button { padding:5px 8px; font-size:11.5px }
+}
+@media (max-width:880px) and (orientation:portrait),(max-width:720px) {
+  #vv[open]:not(.is-wide) { width:100vw; height:100dvh; border:0; border-radius:0; grid-template:auto auto minmax(0,1fr) / minmax(0,1fr) }
+  #vv:not(.is-wide) .video-stage { flex:none; width:100%; height:min(43dvh,56.25vw) }
+  .vv-side { border-top:1px solid var(--border); border-left:none }
+  .vv-scroll { display:block }
+  #vv #vv-3d { margin-left:0 }
+}
+@media (max-width:880px),(max-height:550px) {
+  .vv-head { padding:7px 10px }
+  #vv-title { font-size:13px; gap:7px }
+  #vv-ts { padding:4px 6px }
+  #vv-edit span { display:none }
+  .vv-transport,.vv-marks { gap:4px }
+  .vv-controls { padding:3px 8px 7px }
+  #vv .vv-marks button { padding:5px; font-size:11px }
+  .vv-nav { padding-top:7px }
+  .vv-meta { font-size:10.5px }
+}
+@media (max-width:610px) {
+  .vv-head { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px }
+  #vv-title { grid-column:1/-1; font-size:12.5px }
+  .vv-quick { gap:5px }
+  #vv #vv-close,#vv .vv-quick :is(button,select) { padding:5px 8px; font-size:11.5px }
+  #vv #vv-edit { padding:5px }
+  #vv-3d span,#vv-lab span { display:none }
+  .vv-marks { justify-content:space-between }
+  #vv .vv-marks button { flex:auto; padding-inline:4px }
+  #vv-time { font-size:10.5px }
+  #vv.is-wide { grid-template-rows:auto minmax(0,1fr) }
+}
+@media (max-width:359px) {
+  #vv .vv-marks button { padding-inline:2px }
+  #vv .vv-quick :is(button,select) { padding-inline:5px }
+  .vv-marks { gap:3px }
+  .vv-side { gap:7px }
+  #vv-watch,#vv-reading { padding:9px 10px }
+}
+@media (max-height:520px) and (orientation:landscape) {
+  #vv[open]:not(.is-wide) { width:100vw; height:100dvh; border:0; border-radius:0; grid-template:46px minmax(0,1fr) / minmax(0,1fr) 36vw }
+  #vv:not(.is-wide) .video-stage { flex:1; height:auto }
+  #vv-title { grid-column:auto }
+  .vv-head { display:flex }
+  #vv .vv-marks button { min-height:26px; font-size:10.5px }
+  .vv-marks { margin-top:2px }
+  #vv { --pad:8px }
+}

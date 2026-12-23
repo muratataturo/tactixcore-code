@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from review_evidence import CONFIDENCE, SHOT_OUTCOMES, event_title, indexed_annotations, number, prepare_review, rows, shot_status
+from review_evidence import CONFIDENCE, SHOT_OUTCOMES, event_title, indexed_annotations, kick_time, number, prepare_review, rows, shot_status
 from sn_loading_ux import SN_LOADING_UX_SNIPPET
 from team_board import ROLE_PLACES, pattern_diagram, pitch, position_board, role_key
 
@@ -84,13 +84,12 @@ def shot_result(shot: dict) -> str:
 def describe_clip(clip: dict, audit: dict, anno: dict) -> dict:
     duration = clip.get("duration_sec")
     clock = audit.get("timestamp_mmss") or clip.get("mmss") or "—"
-    event = audit.get("shot_sec_in_clip") if audit.get("is_shot") else None
-    if not (number(event) and number(duration) and 0 <= event < duration):
-        event = None
+    event = kick_time(clip, audit)
     if audit.get("play_context") not in ("match", "shootout") or audit.get("polarity") == "unverified":
         anno = {}
     return {
         "id": clip["id"], "ts": clock, "title": event_title(audit), "event": event,
+        "eventLabel": "PK戦" if audit.get("play_context") == "shootout" else "シュート",
         "dur": f"{round(duration)}秒" if number(duration) else "",
         "seconds": duration if number(duration) and duration > 0 else None,
         "context": "試合中・再開前" if audit.get("restart_setup_only") else PHASES.get(audit.get("play_context"), "未確認"),
@@ -116,10 +115,28 @@ def growth_sources(role: str, sheets: dict) -> str:
     return f'<details><summary>{esc(entry.get("theme") or "参考選手")}</summary>{cards}</details>' if cards else ""
 
 
+def sheet_text(value: Any) -> str:
+    """Keep both the setup and the suggested response when they fit on a card."""
+    text = str(value or "").strip()
+    return esc(text) if len(text) <= 118 else first_sentence(text)
+
+
+def space_labels(annotation: dict):
+    for n, shape in enumerate((s for s in annotation["shapes"] if s["type"] == "space"), 1):
+        color = str(shape.get("color") or "")
+        if not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+            color = "#38bdf8"
+        yield n, (f'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="{color}"/>'
+                  f'<text x="10" y="14">{n}</text></svg>{esc(shape.get("label") or f"スペース {n}")}')
+
+
 class TeamReport:
     def __init__(self, data, clips, mode, scenes, annotations):
         self.data, self.quality = prepare_review(data, clips, mode)
         self.own = mode == "own"
+        self.has_viewer = False
+        self.has_meeting_sheet = False
+        self.has_print = False
         self.source = {c["id"]: c for c in clips}
         self.audit = {row["clip_id"]: row for row in self.data["clip_audits"]}
         annos = indexed_annotations(clips, annotations)
@@ -128,6 +145,17 @@ class TeamReport:
         self.scenes = [s for s in scenes if s["clipId"] in self.audit and
                        self.audit[s["clipId"]]["play_context"] in ("match", "shootout") and
                        self.audit[s["clipId"]].get("polarity") != "unverified"]
+        self.stills = {
+            s["clipId"]: f'blender_3d/reconstruction/{s["clipId"]}/comparison.jpg'
+            for s in self.scenes if s.get("waitForScene") and number(s.get("stillTime"))
+            and self.clips[s["clipId"]]["annotation"]
+            and self.clips[s["clipId"]]["annotation"]["timeSec"] == s["stillTime"]
+        }
+        self.kicks = {
+            s["clipId"]: f'blender_3d/reconstruction/{s["clipId"]}/kick.jpg'
+            for s in self.scenes if s.get("waitForScene") and number(s.get("kickTime"))
+            and self.clips[s["clipId"]]["event"] == s["kickTime"]
+        }
         self.findings = (self.data["tactical_findings"] if self.own else
                          [{**r, "category": "weapon"} for r in self.data["neutralize_weapons"]] +
                          [{**r, "category": "weakness"} for r in self.data["exploit_weaknesses"]])
@@ -140,7 +168,24 @@ class TeamReport:
         for i, action in enumerate(self.actions):
             for cid in refs_of(action):
                 self.clips[cid].setdefault("actions", []).append({"id": i, "title": action.get("title")})
+        # One stop per supported training plan, in report order. A clip can
+        # support multiple plans, each with a different cue and success test.
+        self.meeting = []
+        for i, action in enumerate(self.actions):
+            refs = refs_of(action)
+            if refs and action.get("title"):
+                self.meeting.append({
+                    "action": i, "refs": refs, "title": action["title"], "cue": action.get("coaching_cue"),
+                    "drill": action.get("drill_name") or action.get("focus"), "goal": action.get("success_criteria"),
+                    "label": f'優先度 {action.get("priority") or i+1}' if self.own else action.get("day") or f"練習 {i+1}",
+                })
         self.labels = ({"strength": "強み", "issue": "課題"} if self.own else {"weapon": "抑える武器", "weakness": "狙いどころ"})
+
+    def meeting_button(self) -> str:
+        if not self.meeting or not self.has_viewer:
+            return ""
+        return (f'<button class="ms-jump meeting-start" type="button" data-meeting="0">'
+                f'<span aria-hidden="true">▶</span> {len(self.meeting)}テーマ<span class="meeting-suffix">を映像で振り返る</span></button>')
 
     def buttons(self, row: dict, limit: int | None = None) -> str:
         buttons = ""
@@ -158,11 +203,19 @@ class TeamReport:
                           f'参考映像　{esc(clip["ts"])}・{esc(clip["title"])}（{clip["context"]}）</button>')
         return f'<div class="chips">{buttons}{extra}</div>'
 
-    def media(self, cid: str) -> str:
+    def media(self, cid: str, show_note: bool = False, *, shot: bool = False, eager: bool = False) -> str:
         clip = self.clips[cid]
-        return (f'<button type="button" class="media" data-clip-id="{cid}" aria-label="{esc(clip["ts"])} {esc(clip["title"])}を再生">'
-                f'<img loading="lazy" src="thumbs/{cid}.jpg" alt=""><span class="play" aria-hidden="true">▶</span>'
-                f'<span class="clock">{esc(clip["ts"])}</span><span class="duration">{clip["dur"]}</span></button>')
+        marked = self.has_viewer and show_note and cid in self.stills
+        path = self.stills[cid] if marked else f"thumbs/{cid}.jpg"
+        kind = "media marked" if marked else "media"
+        loading = "eager" if eager else "lazy"
+        badge = clip["dur"]
+        if self.has_viewer and shot and cid in self.kicks:
+            kind, path = "media kick", self.kicks[cid]
+            badge = f'キック +{clip["event"]:g}秒'
+        return (f'<button type="button" class="{kind}" data-clip-id="{cid}" aria-label="{esc(clip["ts"])} {esc(clip["title"])}を再生">'
+                f'<img loading="{loading}" src="{path}" alt=""><span class="play" aria-hidden="true">▶</span>'
+                f'<span class="clock">{esc(clip["ts"])}</span><span class="duration">{badge}</span></button>')
 
     def hero(self) -> str:
         focus = self.focus
@@ -183,7 +236,7 @@ class TeamReport:
             f'{field("練習メニュー", focus.get("drill_name") or focus.get("focus"))}{field(label, goal)}'
             f'<div class="chips"><button class="primary" data-clip-id="{cid}">▶ {esc(clip["ts"])} の映像を見る</button>'
             f'{jump}</div></div>'
-            f'<div class="lead-media">{self.media(cid)}<p>{esc(clip["title"])}　·　{esc(clip["context"])}</p></div></section>'
+            f'<div class="lead-media">{self.media(cid, eager=True)}<p>{esc(clip["title"])}　·　{esc(clip["context"])}</p></div></section>'
         )
 
     def scope(self, meta: dict, cost: dict) -> str:
@@ -210,10 +263,11 @@ class TeamReport:
         fee = f'　映像分析・文章生成の概算（注釈を除く） ¥{esc(cost.get("total_jpy"))}' if cost.get("estimated") and cost.get("total_jpy") is not None else ""
         if meta.get("rerender"):
             fee += "　保存データから再生成（追加の推論なし）"
+        print_button = '<button class="home-btn-sub screen-only" id="print-report" hidden>レポートを印刷</button>' if self.has_print else ""
         totals = f'試合中のシュート {q["match_shots"]}本　／　PK戦 {q["shootout_kicks"]}本'
         return (
             f'<div class="scope"><div class="scope-head"><b>観察した映像　{clips}{time}</b>'
-            f'<button class="link" data-jump-tab="analytics">{totals} →</button></div>'
+            f'<button class="link" data-jump-tab="analytics">{totals} →</button>{print_button}</div>'
             f'{self.timeline()}<details><summary>分析の範囲と限界　<span>抽出した映像のみを集計</span></summary>'
             f'<p>{note}</p><p>{"　／　".join(kits)}</p>{items(limits)}'
             f'<p class="meta">Vertex AI · {esc(meta.get("model_version") or meta.get("model"))}{fee}</p></details>'
@@ -256,6 +310,7 @@ class TeamReport:
             return f'<span class="ms-team">{label}' + (f' · {esc(kit)}' if kit and "指定なし" not in kit else "") + '</span>'
 
         # The kit strip identifies the sides. A clip sample cannot establish the final score.
+        long_title = ' data-long-name' if len(names) > 50 else ''
         sides = team("自チーム", "own_kit") + '<span class="ms-num">vs</span>' + team("相手", "opponent_kit")
         jumps = ""
         for shot in sorted(self.regular, key=lambda s: s["shot_outcome"] != "goal")[:4]:
@@ -285,9 +340,9 @@ class TeamReport:
         return (
             '<div class="report-lead"><section class="match-strip" aria-label="試合サマリー"><div class="match-strip-left">'
             f'<div class="match-strip-meta">Vertex AI · {kind} · 抽出した映像のみを集計</div>'
-            f'<h1 class="match-strip-title">{names}</h1><p class="match-strip-sub">{cue}</p></div>'
+            f'<h1 class="match-strip-title"{long_title}>{names}</h1><p class="match-strip-sub">{cue}</p></div>'
             f'<div class="match-strip-right"><div class="ms-score-box">{sides}</div>'
-            f'<div class="ms-jumps">{jumps}</div></div></section><div class="stats kpi-grid">{tiles}</div></div>'
+            f'<div class="ms-jumps">{jumps}</div>{self.meeting_button()}</div></section><div class="stats kpi-grid">{tiles}</div></div>'
         )
 
     def audited_stats(self) -> str:
@@ -386,7 +441,7 @@ class TeamReport:
             attr = f'data-feature="{esc(scene_ids[cid])}"' if self.scenes else f'data-clip-id="{cid}"'
             badge = "3D" if self.scenes else "▶"
             featured += (
-                f'<button class="hf-card" {attr}><span class="hf-thumb"><img loading="lazy" src="thumbs/{cid}.jpg" alt="">'
+                f'<button class="hf-card" {attr}><span class="hf-thumb"><img loading="eager" src="{self.stills.get(cid, f"thumbs/{cid}.jpg")}" alt="">'
                 f'<span class="hf-badge">{esc(clip["ts"])}</span><span class="hf-3d-chip">{badge}</span></span>'
                 f'<span class="hf-body"><b class="hf-title">{esc(clip["title"])}</b>'
                 f'<span class="hf-sub">{first_sentence(clip["observation"])}</span></span></button>'
@@ -394,7 +449,7 @@ class TeamReport:
         target, title, count = ("3d", "FEATURED 3D SCENES", len(self.scenes)) if self.scenes else ("clips", "FEATURED CLIPS", len(self.clips))
         hint = "3D空間を起動" if self.scenes else "映像を再生"
         return (f'<section class="home-card"><div class="feature-heading"><div><div class="home-kicker">{title}</div>'
-                f'<h2 class="home-h2">まず見るべき注目{len(picks)}シーン（クリックで{hint}）</h2></div>'
+                f'<h2 class="home-h2">まず見るべき注目{len(picks)}シーン<span class="screen-only">（クリックで{hint}）</span></h2></div>'
                 f'<button class="home-btn-sub" data-jump-tab="{target}" data-view="3d">全{count}シーンを見る →</button></div>'
                 f'<div class="home-feat-grid">{featured}</div></section>')
 
@@ -448,6 +503,58 @@ class TeamReport:
             f'<button data-filter="{cat}" aria-pressed="false">{label} {counts[cat]}</button>' for cat, label in self.labels.items())
         return f'<div class="chips filters">{filters}</div>{cards}'
 
+    def meeting_sheet(self, root: Path, names: str) -> str:
+        """A separate, script-free printout. Never put photo bytes in the main HTML."""
+        template = TEMPLATE.with_name("meeting_sheet.html").read_text(encoding="utf-8")
+        cards = []
+        base = root.resolve()
+        for plan in self.meeting:
+            cid = plan["refs"][0]
+            if cid not in self.stills or not plan["drill"] or not plan["goal"]:
+                continue
+            path = base / self.stills[cid]
+            if path.resolve() != path or not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
+                continue
+            raw = path.read_bytes()
+            if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
+                continue
+            photo = base64.b64encode(raw).decode("ascii")
+            clip = self.clips[cid]
+            anno = clip["annotation"]
+            diagram = pattern_diagram(self.source[cid], self.audit[cid], anno)
+            tags = "".join(f'<span>{pin}</span>' for _, pin in space_labels(anno))
+            moments = [(anno["timeSec"], "注釈")]
+            if clip["event"] is not None:
+                moments.append((clip["event"], clip["eventLabel"]))
+            timing = "　".join(f'{name} +{t:g}秒' for t, name in sorted(moments))
+            observation = anno.get("note") or clip["observation"]
+            comment = '<h2>映像で確認すること</h2><p>' + sheet_text(observation) + '</p>'
+            if clip["interpretation"]:
+                comment += '<h2>判断のポイント</h2><p>' + sheet_text(clip["interpretation"]) + '</p>'
+            cue = f'<p><b>声かけ</b><span>{esc(plan["cue"])}</span></p>' if plan["cue"] else ""
+            times = " ／ ".join(esc(self.clips[c]["ts"]) for c in plan["refs"])
+            mark = BRAND.replace("kit", "kit" + str(len(cards)+1))
+            cards.append((
+                f'<article><header><div class="brand">{mark}Strategy Navigator</div><div class="team">{names}</div></header>'
+                f'<div><div class="phase"><b>{esc(plan["label"])}</b>チームミーティング</div>'
+                f'<h1>{esc(plan["title"])}</h1></div>'
+                f'<figure><div class="screen"><div><time>{esc(clip["ts"])}</time>{esc(clip["title"])}</div>'
+                f'<small>クリップ開始から　{timing}</small></div>'
+                f'<img src="data:image/jpeg;base64,{photo}" alt="{esc(clip["ts"])}の注釈フレーム">'
+                f'<div class="tags">{tags}</div></figure>'
+                f'<div class="review"><div>{diagram}<div class="caption">注釈を基にした練習用の仮配置です。青は自チーム、赤は相手です。</div></div>'
+                f'<div>{comment}</div></div>'
+                f'<div class="drill"><h2>次の練習<strong>{esc(plan["drill"])}</strong></h2>{cue}'
+                f'<p><b>成功条件</b><span>{esc(plan["goal"])}</span></p></div>',
+                f'<footer><span>根拠映像　{times}</span>'
+            ))
+        if not cards:
+            return ""
+        content = "".join(body + foot + f'<strong>{n:02d} / {len(cards):02d}</strong></footer></article>'
+                          for n, (body, foot) in enumerate(cards, 1))
+        return re.sub(r"@@(TEAMS|CARDS)@@", lambda m: names if m[1] == "TEAMS" else content, template)
+
+
     def practice_sheet(self, meta: dict) -> str:
         # A local, script-free handout without clips, technical IDs or private audit metadata.
         plans = []
@@ -474,24 +581,33 @@ class TeamReport:
         content = re.sub(r"@@(TEAMS|PLANS)@@", lambda m: values[m[1]], template)
         url = "data:text/html;charset=utf-8;base64," + base64.b64encode(content.encode()).decode("ascii")
         return (f'<div class="sheet"><a href="{url}" download="practice-sheet.html">練習シートを保存 ↓</a>'
-                f'<span>映像と成功条件を確認できる練習 {len(plans)}件。保存したHTMLを開き、A4で印刷できます。</span></div>')
+                f'<span>記録用 · 練習{len(plans)}件 · A4</span></div>')
 
     def actions_html(self, meta: dict) -> str:
         out = self.practice_sheet(meta)
+        if self.has_meeting_sheet:
+            out += ('<div class="meeting-save"><a href="meeting-sheet.html" download="meeting-sheet.html">'
+                    '図解シートを保存 ↓</a><span>注釈付き写真・戦術図 · A4</span></div>')
+        if out:
+            out = f'<div class="plan-bar">{self.meeting_button()}{out}</div>'
         if self.actions:
             out += '<div class="actions-grid">'
         for i, row in enumerate(self.actions, 1):
             label = f'優先度 {esc(row.get("priority") or i)}' if self.own else esc(row.get("day") or f"練習 {i}")
             refs = refs_of(row)
-            media = self.media(refs[0]) if refs else ""
+            media = self.media(refs[0], show_note=True) if refs else ""
             fields = (field("練習メニュー", row.get("drill_name") or row.get("focus"))
                       + field("選手への声かけ", row.get("coaching_cue")))
             if row.get("success_criteria"):
                 fields += f'<div class="criterion">{field("成功条件", row["success_criteria"])}</div>'
             linked = self.buttons(row) if "clip_ids" in row or "evidence_clip_ids" in row else ""
+            compare = ""
+            if self.has_viewer and len(refs) > 1:
+                compare = (f'<button class="plan-compare" data-compare-clips="{refs[0]} {refs[1]}">'
+                           f'{esc(self.clips[refs[0]]["ts"])} と {esc(self.clips[refs[1]]["ts"])} を並べて比較 →</button>')
             out += (f'<article class="action" id="action-{i-1}" tabindex="-1"><div class="plan-title">'
                     f'<span class="badge plan">{label}</span><h3>{esc(row.get("title"))}</h3></div>'
-                    f'<div class="practice">{media}<div>{fields}{linked}</div></div></article>')
+                    f'<div class="practice">{media}<div>{fields}{linked}</div></div>{compare}</article>')
         if self.actions:
             out += "</div>"
         keywords = items(self.data.get("coaching_keywords") or [])
@@ -588,7 +704,12 @@ class TeamReport:
                 diagram = pattern_diagram(self.source[cid], self.audit[cid], clip["annotation"])
                 if diagram:
                     note = '<p class="meta">注釈から推定したスペースと動き方の案です。選手は練習用の仮配置です。</p>'
-                    evidence = self.media(cid)
+                    evidence = self.media(cid, show_note=True)
+                    if self.has_viewer:
+                        keys = "".join(f'<button data-zone="{n}" data-clip-id="{cid}">{pin}</button>'
+                                       for n, pin in space_labels(clip["annotation"]))
+                        if keys:
+                            note = f'<div class="pattern-key" role="group" aria-label="原映像で注目箇所を確認">{keys}</div>' + note
                 figure = diagram or self.media(cid)
                 scene = next((s for s in self.scenes if s["clipId"] == cid), None)
                 if scene:
@@ -647,7 +768,7 @@ class TeamReport:
                 first = side[0]
                 outcome = shot_result(first)
                 visual += (f'<div><h4 class="side-{team}">{label}のシュート　·　{outcome}</h4>'
-                           f'{self.media(first["clip_id"])}<p>{first_sentence(first.get("observation"))}</p></div>')
+                           f'{self.media(first["clip_id"], shot=True, eager=True)}<p>{first_sentence(first.get("observation"))}</p></div>')
             visual = f'<div class="shot-stills">{visual}</div>'
             caption = "位置または座標の向きが不明のため、マップと参考xGは省略しています。"
             heading = "両チームの最初のシュート" if len({s["shot_team"] for s in regular}) > 1 else "最初のシュート"
@@ -673,7 +794,7 @@ class TeamReport:
                 if point:
                     text += f"　参考xG {point[2]:.2f}"
                 confidence = CONFIDENCE.get(str(s.get("shot_confidence")), "不明")
-                out += (f'<section class="shot-row">{self.media(s["clip_id"])}<div><h4>{text}　<small>確信度 {confidence}</small></h4>'
+                out += (f'<section class="shot-row">{self.media(s["clip_id"], shot=True)}<div><h4>{text}　<small>確信度 {confidence}</small></h4>'
                         f'<p>{esc(s.get("observation"))}</p>{self.buttons({"clip_ids": [s["clip_id"]]})}</div></section>')
             out += "</article>"
         return out
@@ -689,6 +810,8 @@ class TeamReport:
             '<button class="primary" id="play-pair">2画面同時再生</button>'
             '<label>速度 <select id="pair-speed"><option value="1">1.0倍</option>'
             '<option value=".75">0.75倍</option><option value=".5">0.5倍</option></select></label>'
+            '<button id="pair-mark" hidden>注釈で揃える</button>'
+            '<button id="pair-shot" hidden>シュートで揃える</button>'
             '<button id="reset-pair">先頭へ戻す</button>'
             '<span id="pair-status" class="meta" role="status"></span></div>'
             '<div class="pair-grid" id="pair-grid"></div></div></details>'
@@ -733,14 +856,14 @@ class TeamReport:
             options += f'<option value="{sid}">{time}　{title}</option>'
             strip += f'<button data-scene-id="{sid}" aria-pressed="false">{time} · {title}</button>'
             cards += (
-                f'<div class="scene-card" data-card="{sid}">{self.media(cid)}<div class="scene-info">'
+                f'<div class="scene-card" data-card="{sid}">{self.media(cid, show_note=True)}<div class="scene-info">'
                 f'<div class="clip-line"><span class="badge">{clip["context"]}</span><small>{time} · {clip["dur"]}</small></div>'
                 f'<h3>{title}</h3><p>{first_sentence(clip["observation"])}</p></div><div class="scene-links">'
                 f'<button data-feature="{sid}">3D空間で見る</button>'
                 + (f'<button data-feature="{sid}" data-view="lab">Tactical Lab</button>' if lab_path else "")
                 + '</div></div>'
             )
-        lab = ('<button data-mode="lab" aria-pressed="false">Tactical Lab（エリア・数値）</button>' if lab_path else "")
+        lab = ('<button data-mode="lab" aria-pressed="false">Tactical Lab</button>' if lab_path else "")
         lab_stage = ('<div class="stage" hidden><iframe name="vertex-review" title="Tactical Lab" '
                      'id="rep-lab-iframe" allowfullscreen></iframe></div>') if lab_path else ""
         more = '<button data-expand="lab">Tactical Lab 全画面 ↗</button>' if lab_path else ""
@@ -748,29 +871,36 @@ class TeamReport:
             '<div class="spatial-note"><strong>リサーチプレビュー</strong>'
             f'<span>{esc(note) or "3D空間の表現や精度を検証中です。原映像とあわせて確認してください。"}</span></div>'
             '<div class="rep3d-stage"><div class="rep3d-bar"><div class="scene-modes">'
-            f'<button data-mode="3d" aria-pressed="true">3D空間ビューア</button>{lab}</div>'
-            '<div class="scene-tools"><button id="source-clip">等倍速クリップ再生</button>'
-            f'<button data-expand="3d">3D 全画面 ↗</button>{more}<button id="collapse" hidden>全画面を終了</button></div></div>'
-            f'<div class="scene-strip" role="group" aria-label="場面を切り替える">{strip}</div>'
-            '<div class="rep3d-guide"><span id="scene-hint"></span><div class="scene-picker">'
+            f'<button data-mode="3d" aria-pressed="true">3D空間</button>{lab}</div>'
+            '<div class="scene-picker">'
             '<button type="button" id="scene-prev" aria-label="前の場面">←</button>'
             f'<select id="scene" aria-label="場面">{options}</select>'
-            '<button type="button" id="scene-next" aria-label="次の場面">→</button></div></div>'
+            '<button type="button" id="scene-next" aria-label="次の場面">→</button></div>'
+            '<div class="scene-tools"><button id="source-clip">原映像</button>'
+            f'<button data-expand="3d">3D 全画面 ↗</button>{more}<button id="collapse" hidden>全画面を終了</button></div></div>'
+            f'<div class="scene-strip" role="group" aria-label="場面を切り替える">{strip}</div>'
             '<div class="stage"><iframe name="vertex-review" title="3D空間" id="rep3d-iframe" allowfullscreen></iframe></div>'
             f'{lab_stage}</div><div class="scene-cards">{cards}</div>'
         )
 
 
 
-def render_team_html(data, clips, meta, mode, scenes, note, lab_path, cost_info=None, grounded_growth=None, seeded_annos=None):
+def render_team_html(data, clips, meta, mode, scenes, note, lab_path, cost_info=None, grounded_growth=None, seeded_annos=None, *, still_root=None, handouts=None):
     report = TeamReport(data, clips, mode, scenes, seeded_annos)
     own = report.own
     sheets = grounded_growth or {}
     template = Path(meta["template_file"]) if meta.get("template_file") else TEMPLATE
     source = template.read_text(encoding="utf-8")
     studio = "@@STUDIO_JS@@" in source and "@@STUDIO_CSS@@" in source
+    report.has_viewer = "@@MATCH_VIEWER_JS@@" in source
+    report.has_print = "@@MATCH_PRINT_CSS@@" in source
     title = "自チーム分析" if own else "対戦相手スカウティング"
     names = f'{esc(meta.get("team_name") or "自チーム")} vs {esc(meta.get("opponent_name") or "対戦相手")}'
+    if report.has_viewer and report.stills and still_root and handouts is not None:
+        sheet = report.meeting_sheet(still_root, names)
+        if sheet:
+            handouts["meeting-sheet.html"] = sheet
+            report.has_meeting_sheet = True
     home = (report.lead(names, meta) + report.briefing(lab_path) + report.featured() + report.hero()
             + report.scope(meta, cost_info or {}) + report.shortcuts() + report.overview())
     nroles = len(report.data["position_evaluations"]) if own else 0
@@ -827,6 +957,13 @@ def render_team_html(data, clips, meta, mode, scenes, note, lab_path, cost_info=
         "SCENES": script_json(report.scenes), "CLIPS": script_json(list(report.clips.values())),
         "LAB_PATH": script_json(lab_path), "LOADING": SN_LOADING_UX_SNIPPET,
     }
+    if report.has_print:
+        values["MATCH_PRINT_CSS"] = TEMPLATE.with_name("match_print.css").read_text(encoding="utf-8")
+    if report.has_viewer:
+        values["MEETING"] = script_json(report.meeting)
+        values["FRAME_INK"] = TEMPLATE.with_name("frame_ink.js").read_text(encoding="utf-8")
+        for suffix in ("html", "css", "js"):
+            values["MATCH_VIEWER_" + suffix.upper()] = TEMPLATE.with_name("match_viewer." + suffix).read_text(encoding="utf-8")
     if studio:
         for suffix in ("css", "js"):
             values["STUDIO_" + suffix.upper()] = TEMPLATE.with_name("video_studio." + suffix).read_text(encoding="utf-8")

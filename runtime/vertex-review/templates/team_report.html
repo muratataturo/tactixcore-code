@@ -39,7 +39,7 @@ button[aria-pressed="true"],.primary,.sheet a,.home-btn-primary,.nav-3d-cta { co
 .wrap { max-width:1280px; margin-inline:auto; padding-inline:24px }
 header { z-index:30; position:sticky; top:0; border-bottom:1px solid var(--line);
   background:rgba(255,255,255,.86); backdrop-filter:blur(18px) }
-.nav-inner,.brand,.nav-actions,.section-head,.dialog-head,.dialog-nav,.plan-title,.clip-line,.chips,.compare-tools,
+.nav-inner,.brand,.nav-actions,.section-head,.plan-title,.clip-line,.chips,.compare-tools,
 .scope-head,.legend,.sheet,.scene-tools,.match-strip-right,.ms-score-box,.ms-jumps,.home-cta-bar,.home-item,
 .feature-heading,.hs-head,.home-ext-pill { display:flex; align-items:center; gap:12px }
 .nav-inner { height:52px; gap:16px }
@@ -73,7 +73,7 @@ main { padding-block:18px 64px }
 .tab-panel,.grid,.shortcuts,.pair-grid { display:grid; gap:var(--gap); grid-template-columns:minmax(0,1fr) }
 .grid { grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)) }
 .grid.split,.pair-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
-.section-head,.clip-line,.scope-head,.dialog-head,.hs-head,.home-item,.feature-heading,.home-ext-pill { justify-content:space-between }
+.section-head,.clip-line,.scope-head,.hs-head,.home-item,.feature-heading,.home-ext-pill { justify-content:space-between }
 .section-head { flex-wrap:wrap; margin-bottom:4px }
 .eyebrow,.kicker { font-size:11px; font-weight:600; color:var(--accent); letter-spacing:.06em }
 article,.scope,.compare,.empty,.hero,.home-card,.match-strip,.kpi { background:white; border:1px solid var(--line);
@@ -204,13 +204,14 @@ summary { cursor:pointer; font-weight:600; color:var(--accent) }
 .summary p { color:var(--muted) }
 .field b { font-size:.86rem; font-weight:650; color:var(--tone,var(--accent)) }
 .field p { margin-top:2px }
-.chips,.dialog-nav,.scope-head,.legend,.sheet,.scene-tools,.compare-tools { flex-wrap:wrap; gap:8px }
+.chips,.scope-head,.legend,.sheet,.scene-tools,.compare-tools { flex-wrap:wrap; gap:8px }
 
 /* Evidence and video */
 .media { display:block; width:100%; aspect-ratio:16/9; color:white; padding:0; position:relative; overflow:hidden;
   border:0; border-radius:7px; background:#142531; isolation:isolate }
 .media img,.media::after { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
 .media::after { content:""; background:linear-gradient(transparent 55%,rgba(2,11,16,.79)) }
+.media:is(.marked,.kick):not(.unavailable) .play { top:10px; right:10px; left:auto; width:30px; height:30px; transform:none; font-size:11px }
 .media:hover .play { background:var(--accent) }
 .media.unavailable { background:#233143; color:#f8fcfa }
 .media.unavailable .play { width:auto; height:auto; border-radius:0; background:none; border:0; font-size:12px; white-space:nowrap }
@@ -218,6 +219,8 @@ summary { cursor:pointer; font-weight:600; color:var(--accent) }
 .clock,.duration { bottom:9px; font-size:13px; font-weight:600; line-height:1.2 }
 .clock { left:12px }
 .duration { right:12px }
+.media.kick .duration { font-size:11px; right:6px; background:#162219b8; padding:2px 5px; border-radius:4px }
+.media.kick .clock { left:7px; font-size:12px }
 .play { top:50%; left:50%; transform:translate(-50%,-50%); display:grid; place-items:center; padding-left:2px;
   font:14px/1 system-ui; border-radius:50%; width:40px; height:40px; background:#071821b8; border:1px solid #fffe }
 .scope,.compare { font-size:.91rem; padding:13px 16px }
@@ -255,24 +258,17 @@ summary { cursor:pointer; font-weight:600; color:var(--accent) }
 .pair-grid label { display:flex; gap:9px; align-items:center; padding:9px; color:var(--accent); font-weight:600 }
 .pair-grid label select { flex:1; font-weight:500; color:var(--ink) }
 .pair-grid video { display:block; width:100%; aspect-ratio:16/9; background:#080e14 }
-.pair-grid .pair-stage { margin:0 }
+.pair-grid .pair-stage { margin:0; position:relative }
+.pair-key { font-size:12px; padding:9px 12px; background:#10251b; color:#f2f8f4; display:flex; gap:5px 13px; flex-wrap:wrap }
+.pair-key span { display:inline-flex; align-items:center; gap:5px }
+.pair-key i { font:600 11px/18px var(--mono); width:18px; text-align:center; border-radius:50%; color:#071710; flex:none }
+.pair-key:empty { display:none }
+#pair-shot,#pair-mark { color:var(--accent); background:var(--pale) }
 .pair-grid p { margin:0; padding:12px; font-size:.9rem }
 .pair-grid p b { display:none }
 #pair-status:empty { display:none }
 #pair-status { margin-left:auto }
-dialog { width:min(1100px,96vw); padding:0; max-height:96dvh; border:0; border-radius:10px; color:inherit }
-dialog::backdrop { background:#071524c7 }
-.dialog-head { padding:11px 16px; background:white; position:sticky; top:0; z-index:30; border-bottom:1px solid var(--line) }
-.dialog-head button { flex-shrink:0 }
-.dialog-head h2 { font-size:1.06rem }
-.video-stage { background:#080e14; position:relative }
-#vv-video { display:block; width:100%; max-height:51dvh; margin:auto }
-#overlay { position:absolute; pointer-events:none }
-.dialog-body { padding:14px 18px 20px; display:grid; gap:12px }
-.dialog-nav button { padding:6px 10px }
-#annotation { background:#f7f5fc; color:#4a376d; padding:10px 13px; border-radius:6px; font-size:.91rem }
-.dialog-body .field { display:grid; grid-template-columns:95px 1fr; align-items:baseline; gap:8px;
-  border-top:1px solid var(--line); padding-top:9px }
+@@MATCH_VIEWER_CSS@@
 
 /* Review sections */
 /* Evidence and training cards */
@@ -353,6 +349,9 @@ dialog::backdrop { background:#071524c7 }
 .pattern-detail p { font-size:13px }
 .pattern-detail .media { max-width:100% }
 .pattern-detail > div:last-child .media { max-width:410px }
+.pattern-key { display:flex; flex-wrap:wrap; gap:6px }
+.pattern-key button { display:flex; align-items:center; gap:5px; font-size:12px; padding:5px 8px; text-align:left }
+.pattern-key svg { width:19px; height:19px; flex:none; font:700 11px var(--mono); text-anchor:middle }
 .pattern-detail:focus { outline:0 }
 @media(max-width:1080px) {
   .pattern-options,.actions-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -386,12 +385,13 @@ meter::-moz-meter-bar { background:var(--accent) }
 @media(max-width:560px) { .shot-stills { grid-template-columns:minmax(0,1fr) } }
 
 /* Keep the scene, both viewing modes and the evidence player together. */
+#panel-3d:has(.rep3d-stage) .section-head { grid-row:3 }
 .spatial-note { grid-row:1; display:flex; align-items:center; flex-wrap:wrap; font-size:12px; gap:6px 10px;
   padding:7px 12px; border:1px solid #e9e2ff; color:var(--muted); background:#faf8ff; border-radius:8px }
 .spatial-note strong { border-radius:4px; padding:1px 7px; background:#ece5ff; color:#6933aa; font-size:10.5px }
 .rep3d-stage { background:#0b1b14; border-radius:10px; border:1px solid #1f362b; overflow:hidden }
-.rep3d-bar,.rep3d-guide,.scene-modes,.scene-picker { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-.rep3d-bar,.rep3d-guide { justify-content:space-between; padding:12px 16px; background:#12291e; border-bottom:1px solid #264334 }
+.rep3d-bar,.scene-modes,.scene-picker { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.rep3d-bar { justify-content:space-between; padding:9px 12px; background:#12291e; border-bottom:1px solid #264334 }
 .scene-modes { gap:4px; background:#091e15; border:1px solid #264b39; border-radius:8px; padding:3px }
 .scene-modes button { border:0; padding:5px 12px; color:#bdd7c8; font-size:12px; background:none }
 .scene-modes [aria-pressed=true] { background:var(--accent); color:white }
@@ -407,13 +407,12 @@ meter::-moz-meter-bar { background:var(--accent) }
   scrollbar-color:#38634e transparent; border-bottom:1px solid #264334 }
 .scene-strip button { flex:none; padding-inline:11px; white-space:nowrap; background:#ffffff0a; color:#cbe0d4; border-color:#2e5240 }
 .scene-strip [aria-pressed=true] { background:var(--accent); color:white; border-color:#6ab68e; box-shadow:0 1px 6px #205d4373 }
-.rep3d-guide { padding:7px 16px; gap:4px 12px; color:#a9c7b7; background:#0f231a; font-size:12px }
-.scene-picker { flex-wrap:nowrap; gap:5px; max-width:100% }
+.scene-picker { flex:1; flex-wrap:nowrap; gap:5px; max-width:min(100%,420px); justify-content:center }
 .scene-picker :is(button,select) { flex:none; padding:3px 8px }
-.scene-picker select { max-width:min(390px,38vw); background:#1c392b; text-overflow:ellipsis }
+.scene-picker select { width:100%; flex:1; max-width:305px; background:#1c392b; text-overflow:ellipsis }
 .stage { position:relative; background:#0b1b14 }
-.stage iframe { display:block; width:100%; height:760px; border:0 }
-#rep-lab-iframe { height:860px }
+.stage iframe { display:block; width:100%; height:clamp(545px,100dvh - 282px,760px); border:0 }
+#rep-lab-iframe { height:clamp(640px,100dvh - 282px,860px) }
 .scene-cards { display:grid; gap:14px; grid-template-columns:repeat(3,minmax(0,1fr)) }
 .scene-card { background:white; border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; display:flex; flex-direction:column }
 .scene-card.active { border-color:var(--accent); box-shadow:0 0 0 2px #205d4329 }
@@ -432,26 +431,29 @@ meter::-moz-meter-bar { background:var(--accent) }
 .expanded .stage iframe,.expanded #rep-lab-iframe { height:100%; position:absolute; inset:0 }
 @media(max-width:1024px) {
   .scene-cards { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .scene-picker { margin-left:auto }
-  .scene-picker select { max-width:360px }
+  .scene-picker { margin:0 auto }
+  .scene-tools button,.scene-modes button { font-size:11.5px; padding:6px 8px }
+  .scene-strip { display:none }
 }
 @media(max-width:768px) {
   .stage iframe { height:860px }
   #rep-lab-iframe { height:750px }
-  .scene-picker { width:100% }
+  .scene-picker { width:100%; order:1; flex-basis:100%; max-width:none }
   .scene-picker select { max-width:none; flex:1; font-size:16px }
-  .rep3d-bar,.rep3d-guide,.scene-strip { padding:8px }
-  .scene-tools button,.scene-modes button { font-size:11.5px; padding:6px 8px }
+  .rep3d-bar { padding:6px; gap:6px }
   .scene-tools { gap:6px }
   .expanded .rep3d-stage { overscroll-behavior:contain }
 }
 @media(max-width:600px) {
   .scene-cards { grid-template-columns:minmax(0,1fr) }
   .rep3d-bar [data-expand] { display:none }
-  .scene-modes,.scene-tools { width:100% }
-  .scene-modes button { flex:auto }
-  .scene-tools button { flex:1 }
-  .scene-strip,#scene-hint { display:none }
+  .scene-modes { flex:1; padding:2px }
+  .scene-modes button { flex:1; white-space:nowrap }
+  .scene-tools { gap:4px }
+  .scene-tools button,.scene-modes button { padding:5px 6px }
+  .scene-picker select { padding-block:2px }
+  .expanded .scene-tools #source-clip { display:none }
+  .spatial-note strong { display:none }
   .stage iframe { height:865px }
   #rep-lab-iframe { height:655px }
   .spatial-note { font-size:11.5px; padding:6px 9px }
@@ -515,10 +517,8 @@ meter::-moz-meter-bar { background:var(--accent) }
   .shortcuts span span { font-size:11px }
   .shortcuts i { display:none }
   .scope summary span,.compare summary span { display:block; margin-left:0 }
-  .mark,.clip-chip,.filters button,.dialog-nav button,.link { min-height:36px }
+  .mark,.clip-chip,.filters button,.link { min-height:36px }
   .legend { column-gap:10px }
-  .dialog-body,.dialog-head { padding:12px }
-  .dialog-body .field { display:block }
   .plan-title { align-items:baseline; gap:9px }
   article,.scope,.compare,.hero { padding:13px }
   .compare-tools button { padding:7px 9px }
@@ -534,21 +534,7 @@ meter::-moz-meter-bar { background:var(--accent) }
 }
 
 @@STUDIO_CSS@@
-@media print {
-  body { background:white }
-  [role="tabpanel"][hidden] { display:block !important }
-  header,dialog,.sheet,.timeline,.legend,.compare,.filters,.shortcuts,.brief-link,iframe,
-  [role="tabpanel"]#panel-3d,[role="tabpanel"]#panel-clips,.hero .chips,.link { display:none !important }
-  .clip-chip { padding:2px; border:none; color:var(--ink) }
-  article,.hero,.scope { break-inside:avoid; margin-bottom:12px }
-  .briefing,.summary,.split,.field-grid,.actions-grid { display:block }
-  [data-role-card][hidden],[data-pattern-card][hidden] { display:block !important }
-  .role-picks,.role-pairs,.growth-matrix,.pattern-options,.role-card .link,.section-head button,.pattern-detail button[data-feature] { display:none }
-  .role-card,.pattern-detail { break-inside:avoid; margin-bottom:12px }
-  .section-head { margin:14px 0 }
-  .home-cta-bar,.feature-heading button { display:none }
-  .stats { grid-template-columns:repeat(4,1fr) }
-}
+@@MATCH_PRINT_CSS@@
 </style>
 </head>
 <body>
@@ -564,25 +550,7 @@ meter::-moz-meter-bar { background:var(--accent) }
   <nav class="report-tabs-wrap"><div class="wrap report-tabs" role="tablist" aria-label="レポート">@@TABS@@</div></nav>
 </header>
 <main class="wrap">@@PANELS@@</main>
-<dialog aria-labelledby="vv-title" id="vv">
-  <div class="dialog-head"><h2 id="vv-title"></h2><button id="vv-close" type="button">閉じる</button></div>
-  <div class="video-stage"><video id="vv-video" controls playsinline preload="none"></video><canvas id="overlay" hidden></canvas></div>
-  <div class="dialog-body">
-    <p role="status" class="notice" id="media-error" hidden>映像を再生できません。ADEの「成果物・GCS」から映像付きZIPを保存し、展開したフォルダの index.html を開いてください。</p>
-    <div class="dialog-nav">
-      <button id="vv-back">−3秒</button><button id="vv-forward">＋3秒</button>
-      <select id="vv-rate" aria-label="映像の再生速度"><option value="1">1.0x</option><option value=".75">0.75x</option><option value=".5">0.5x</option></select>
-      <button id="vv-prev">← 前</button><button id="vv-next">次 →</button>
-      <button id="vv-moment">シュート直前</button><button id="vv-note" aria-pressed="false">注釈の瞬間を静止</button>
-      <button id="vv-edit" class="primary">この瞬間を編集</button><button id="vv-3d">この場面を3Dで見る</button><button id="vv-lab">Labで試す</button>
-    </div>
-    <div id="annotation" hidden></div>
-    <div id="related-actions" hidden></div>
-    <div class="field"><b>観察</b><p id="observation"></p></div>
-    <div class="field"><b>解釈</b><p id="interpretation"></p></div>
-    <div class="field"><b>練習への提案</b><p id="practice"></p></div>
-  </div>
-</dialog>
+@@MATCH_VIEWER_HTML@@
 <script>
 'use strict';
 const CLIPS = @@CLIPS@@;
@@ -610,6 +578,15 @@ function syncScene(id) {
     }
   }
 }
+// A choice belongs to a verified scene, not to the iframe currently visible.
+const zoneByScene = new Map(), layoutByScene = new Map();
+function restoreBoard(target, id) {
+  if (!target || !target.hasAttribute('src') || !REP3D_SCENES.some(s => s.id === id && s.waitForScene)) return;
+  target.contentWindow.postMessage({
+    type:'vertex-board', id, zone:zoneByScene.get(id) ?? null,
+    layout:target === viewerFrame ? layoutByScene.get(id) : undefined
+  }, location.protocol === 'file:' ? '*' : location.origin);
+}
 let mode = '3d';
 function showScene(id, nextMode = '3d') {
   const selected = REP3D_SCENES.find(s => s.id === id);
@@ -617,9 +594,6 @@ function showScene(id, nextMode = '3d') {
   syncScene(id);
   mode = nextMode === 'lab' && LAB_PATH && labFrame ? 'lab' : '3d';
   frame = mode === 'lab' ? labFrame : viewerFrame;
-  byId('scene-hint').textContent = mode === 'lab'
-    ? 'Tactical Lab　選手を動かし、エリアと数値の変化を確認'
-    : '3D空間操作　ドラッグで回転・ホイールで拡大 ／ 原映像で位置関係を確認';
   if (labFrame) labFrame.parentElement.hidden = mode !== 'lab';
   viewerFrame.parentElement.hidden = mode !== '3d';
   // Release the hidden video decoder while keeping edited Lab layouts in memory.
@@ -641,7 +615,7 @@ function showScene(id, nextMode = '3d') {
     if (!sameLab) frame.parentElement.dataset.snLoading = 'true';
     frame.dataset.scene = id;
     frame.src = src;
-  }
+  } else if (frame.dataset.interactive === 'true') restoreBoard(frame, id);
 }
 function expandScene(expand) {
   document.body.classList.toggle('expanded', expand);
@@ -758,7 +732,7 @@ document.querySelectorAll('[data-finding-filter]').forEach(link => link.onclick 
 document.querySelectorAll('svg [data-clip-id]').forEach(point => point.addEventListener('keydown', e => {
   if (!['Enter', ' '].includes(e.key) || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
   e.preventDefault();
-  openClip(point.dataset.clipId, point.dataset.group);
+  openClip(point.dataset.clipId, {group:point.dataset.group});
 }));
 if (REP3D_SCENES.length) {
   window.addEventListener('message', event => {
@@ -768,12 +742,33 @@ if (REP3D_SCENES.length) {
       expandScene(false);
       return;
     }
-    if (event.data?.type !== 'vertex-scene' || !REP3D_SCENES.some(s => s.id === event.data.id)) return;
+    const { type, id, zone, layout } = event.data || {};
+    const source = REP3D_SCENES.find(s => s.id === id);
+    if (!source) return;
+    if (source.waitForScene && sender.dataset.scene === id) {
+      if (type === 'vertex-zone' && sender === frame) {
+        if (zone === null || (Number.isInteger(zone) && zone > 0 && zone <= 1000)) zoneByScene.set(id, zone);
+        return;
+      }
+      if (type === 'vertex-layout' && sender === labFrame) {
+        if (layout === null) layoutByScene.delete(id);
+        else if (Array.isArray(layout) && layout.length <= 16 && layout.every(p => Array.isArray(p) &&
+                 p.length === 2 && p.every(Number.isFinite) && p[0] >= 0 && p[0] <= 105 && p[1] >= 0 && p[1] <= 68)) {
+          layoutByScene.set(id, layout);
+        }
+        return;
+      }
+      if (type === 'vertex-preview' && sender === labFrame && frame === sender && !byId('panel-3d').hidden) {
+        showScene(id,'3d');
+        return;
+      }
+    }
+    if (type !== 'vertex-scene') return;
     if (event.data.requested && event.data.id !== sender.dataset.scene) return;
     if (event.data.interactive === true) sender.dataset.interactive = 'true';
     sender.dataset.scene = event.data.id;
     sender.parentElement.dataset.snLoading = 'false';
-    if (sender === frame) syncScene(event.data.id);
+    if (sender === frame) { syncScene(id); restoreBoard(sender,id); }
   });
   for (const btn of document.querySelectorAll('[data-expand]')) btn.onclick = () => {
     mode = btn.dataset.expand;
@@ -782,7 +777,7 @@ if (REP3D_SCENES.length) {
   };
   byId('collapse').onclick = () => expandScene(false);
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !e.isComposing && !dialog.open && document.body.classList.contains('expanded')) expandScene(false);
+    if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented && !dialog.open && document.body.classList.contains('expanded')) expandScene(false);
   });
   const strip = document.querySelector('.scene-strip');
   const markEdges = () => {
@@ -796,7 +791,7 @@ if (REP3D_SCENES.length) {
   scene.onchange = () => showScene(scene.value, mode);
   document.querySelectorAll('[data-scene-id]').forEach(b => b.onclick = () => showScene(b.dataset.sceneId, mode));
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => showScene(sceneId, b.dataset.mode));
-  byId('source-clip').onclick = () => openClip(REP3D_SCENES.find(s => s.id === sceneId)?.clipId);
+  byId('source-clip').onclick = () => openClip(REP3D_SCENES.find(s => s.id === sceneId)?.clipId, {pin:zoneByScene.get(sceneId)});
 }
 
 // Build decoders only while the comparison is on screen. All choices are local clip IDs.
@@ -810,11 +805,41 @@ function videoComparison() {
   const selected = [...new Set([main, alternate?.id, ...CLIPS.filter(c => c.context === '試合中').map(c => c.id),
     ...choices.keys()].filter(Boolean))].slice(0, 2);
   const labels = ['A', 'B'];
+  const alignNote = byId('pair-mark'), alignShot = byId('pair-shot');
+  function moment(i, key) {
+    const c = choices.get(selected[i]);
+    return key === 'annotation' ? c.annotation?.timeSec : c.event;
+  }
+  function available(key) {
+    return panes.length === 2 && panes.every(({media},i) => !media.error && moment(i,key) != null);
+  }
+  function eventLabel() {
+    const events = new Set(selected.map(id => choices.get(id).eventLabel));
+    return events.size === 1 ? [...events][0] : 'キック';
+  }
+  function updateButtons() {
+    alignNote.hidden = !available('annotation');
+    alignShot.hidden = !available('shot');
+    alignShot.textContent = eventLabel() + 'で揃える';
+  }
+  function align(key) {
+    if (!available(key)) return;
+    pause();
+    const times = panes.map((pane,i) => {
+      const t = moment(i,key);
+      if (pane.media.readyState >= 1) pane.media.currentTime = t;
+      else pane.pending = t;
+      return labels[i] + ' +' + t + '秒';
+    });
+    status.textContent = (key === 'shot' ? eventLabel() : '注釈') + '　' + times.join(' ／ ');
+  }
+  alignNote.onclick = () => align('annotation');
+  alignShot.onclick = () => align('shot');
   let panes = [], slot = 0, generation = 0, paired = false;
   function pause(message = '') {
     generation++;
     paired = false;
-    for (const { media } of panes) media.pause();
+    for (const pane of panes) { pane.pending = null; pane.media.pause(); }
     play.textContent = '2画面同時再生';
     status.textContent = message;
   }
@@ -842,12 +867,22 @@ function videoComparison() {
   byId('reset-pair').onclick = restart;
 
   function renderPane(i) {
-    const { media, select, text } = panes[i];
+    const { media, select, text, ink, legend } = panes[i];
+    ink.hidden = legend.hidden = true;
+    legend.replaceChildren();
     const clip = choices.get(selected[i]);
     select.value = clip.id;
     media.poster = 'thumbs/' + clip.id + '.jpg';
     media.src = 'clips/' + clip.id + '.mp4';
     media.defaultPlaybackRate = media.playbackRate = Number(byId('pair-speed').value);
+    for (const item of spaceKey(clip.annotation)) {
+      const row = document.createElement('span'), pin = document.createElement('i');
+      pin.textContent = item.number;
+      pin.style.background = inkColor(item.shape.color);
+      row.append(pin, item.title);
+      legend.append(row);
+    }
+    updateButtons();
     const mark = document.createElement('b');
     mark.textContent = '映像 ' + labels[i] + '　';
     text.hidden = !clip.observation;
@@ -877,7 +912,11 @@ function videoComparison() {
     media.muted = i === 1;
     media.setAttribute('aria-label', '比較映像 ' + labels[i]);
     media.onended = () => { if (paired && media.isConnected) pause('片方の映像が終わったため両方を停止しました。'); };
-    media.onerror = () => { if (media.error && media.isConnected) pause('映像 ' + labels[i] + ' を読み込めませんでした。'); };
+    media.onerror = () => {
+      if (!media.error || !media.isConnected) return;
+      pause('映像 ' + labels[i] + ' を読み込めませんでした。');
+      hide(); updateButtons();
+    };
     media.onplay = () => {
       if (!paired && panes.every(p => !p.media.paused)) play.textContent = '2画面を停止';
     };
@@ -886,19 +925,37 @@ function videoComparison() {
       if (paired && !media.ended) pause();
       if (!paired) play.textContent = '2画面同時再生';
     };
+    const ink = document.createElement('canvas'), legend = document.createElement('div');
+    ink.className = 'pair-ink'; legend.className = 'pair-key';
+    const hide = () => { ink.hidden = legend.hidden = true; };
+    hide();
+    function paint() {
+      if (!media.isConnected || !media.paused) return;
+      legend.hidden = !paintFrame(media, ink, choices.get(selected[i]).annotation);
+    }
+    const resize = new ResizeObserver(() => { if (!ink.hidden) paint(); });
+    resize.observe(media);
+    const pane = { media, select, text, resize, legend, ink };
+    media.addEventListener('loadedmetadata', () => {
+      if (!media.isConnected) return;
+      updateButtons();
+      if (pane.pending != null) { media.currentTime = pane.pending; pane.pending = null; }
+    });
+    for (const event of ['play','seeking','emptied']) media.addEventListener(event, hide);
+    for (const event of ['loadeddata','seeked']) media.addEventListener(event, paint);
     const preview = document.createElement('div');
     preview.className = 'pair-video';
     label.append(select);
-    host.append(media);
-    preview.append(label, host);
+    host.append(media, ink);
+    preview.append(label, host, legend);
     card.append(preview, text);
     grid.append(card);
-    return { media, select, text };
+    return pane;
   }
   function refresh() {
     if (!compare.open || byId('panel-clips').hidden) {
       pause();
-      for (const { media } of panes) { media.removeAttribute('src'); media.load(); }
+      for (const { media, resize } of panes) { resize.disconnect(); media.removeAttribute('src'); media.load(); }
       panes = [];
       grid.replaceChildren();
     } else if (!panes.length) {
@@ -921,6 +978,17 @@ function videoComparison() {
     play.focus({ preventScroll:true });
     compare.scrollIntoView({ block:'start' });
   };
+  for (const button of document.querySelectorAll('[data-compare-clips]')) button.onclick = () => {
+    const [a,b] = button.dataset.compareClips.split(' ');
+    if (!choices.has(a) || !choices.has(b) || a === b) return;
+    selectClip(0,a); selectClip(1,b);
+    compare.open = true;
+    switchReportTab('clips');
+    if (available('annotation')) align('annotation');
+    else if (available('shot')) align('shot');
+    play.focus({ preventScroll:true });
+    compare.scrollIntoView({ block:'start' });
+  };
   return { pause, refresh };
 }
 const pair = videoComparison();
@@ -932,45 +1000,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 
-const dialog = byId('vv'), video = byId('vv-video'), overlay = byId('overlay');
-let index = 0;
-function hideAnnotation() {
-  overlay.hidden = byId('annotation').hidden = true;
-  byId('vv-note').setAttribute('aria-pressed','false');
-}
-function drawAnnotation() {
-  const a = CLIPS[index]?.annotation;
-  if (!a || !video.videoWidth || !video.paused || Math.abs(video.currentTime - a.timeSec) > .08) {
-    hideAnnotation();
-    return;
-  }
-  const ratio = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
-  const w = overlay.width = Math.round(video.videoWidth * ratio);
-  const h = overlay.height = Math.round(video.videoHeight * ratio);
-  overlay.style.left = (video.offsetLeft + (video.clientWidth - w) / 2) + 'px';
-  overlay.style.top = (video.offsetTop + (video.clientHeight - h) / 2) + 'px';
-  const ctx = overlay.getContext('2d');
-  ctx.lineWidth = 2.5;
-  for (const shape of a.shapes) {
-    ctx.strokeStyle = ctx.fillStyle = /^#[a-f0-9]{6}$/i.test(shape.color) ? shape.color : '#bb99ff';
-    const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
-    const {cx,cy,rx,ry,x1,y1,x2,y2} = shape;
-    if (shape.type === 'space' && [cx,cy,rx,ry].every(unit)) {
-      ctx.beginPath();
-      ctx.ellipse(cx*w,cy*h,rx*w,ry*h,0,0,Math.PI*2);
-      ctx.stroke(); ctx.globalAlpha = .26; ctx.fill(); ctx.globalAlpha = 1;
-    } else if (shape.type === 'arrow' && [x1,y1,x2,y2].every(unit)) {
-      const r = Math.atan2((y2-y1)*h,(x2-x1)*w);
-      ctx.beginPath(); ctx.moveTo(x1*w,y1*h); ctx.lineTo(x2*w,y2*h);
-      for (const t of [r-.48,r+.48]) {
-        ctx.moveTo(x2*w,y2*h); ctx.lineTo(x2*w-10*Math.cos(t),y2*h-10*Math.sin(t));
-      }
-      ctx.stroke();
-    }
-  }
-  overlay.hidden = byId('annotation').hidden = false;
-  byId('vv-note').setAttribute('aria-pressed','true');
-}
+const MEETING = @@MEETING@@;
+@@FRAME_INK@@
+@@MATCH_VIEWER_JS@@
 for (const image of document.querySelectorAll('.media img, .hf-thumb img')) {
   const unavailable = () => {
     image.hidden = true;
@@ -981,96 +1013,6 @@ for (const image of document.querySelectorAll('.media img, .hf-thumb img')) {
   image.addEventListener('error', unavailable);
   if (image.complete && !image.naturalWidth) unavailable();
 }
-video.addEventListener('error', () => {
-  if (!dialog.open || !video.error) return;
-  byId('media-error').hidden = false;
-  byId('vv-note').hidden = byId('vv-moment').hidden = true;
-  hideAnnotation();
-});
-video.addEventListener('play',hideAnnotation);
-video.addEventListener('seeking',hideAnnotation);
-video.addEventListener('seeked', () => { if (video.paused) drawAnnotation(); });
-new ResizeObserver(() => { if (!overlay.hidden && dialog.open) drawAnnotation(); }).observe(video);
-function openClip(id, group) {
-  const next = CLIPS.findIndex(clip => clip.id === id);
-  if (next < 0) return;
-  pair.pause();
-  studio?.pause();
-  if (viewerFrame?.hasAttribute('src')) {
-    viewerFrame.contentWindow.postMessage({type:'vertex-pause'}, location.protocol === 'file:' ? '*' : location.origin);
-  }
-  index = next;
-  const clip = CLIPS[index];
-  hideAnnotation();
-  const sequence = group ? group.split(' ') : CLIPS.map(c=>c.id);
-  const position = sequence.indexOf(id);
-  const title = group ? '共通映像 ' + (position+1) + ' / ' + sequence.length : '';
-  byId('vv-title').textContent = [title,clip.ts,clip.title,clip.context,clip.dur].filter(Boolean).join('　');
-  byId('vv-prev').hidden = byId('vv-next').hidden = sequence.length<2;
-  byId('vv-prev').onclick = () => openClip(sequence[(position+sequence.length-1) % sequence.length],group);
-  byId('vv-next').onclick = () => openClip(sequence[(position+1) % sequence.length],group);
-  for (const key of ['observation','interpretation','practice']) {
-    byId(key).parentElement.hidden = !clip[key];
-    byId(key).textContent = clip[key] || '';
-  }
-  const related = byId('related-actions');
-  related.hidden = !clip.actions?.length;
-  related.replaceChildren();
-  for (const item of clip.actions || []) {
-    const button = document.createElement('button');
-    button.className = 'link';
-    button.dataset.action = item.id;
-    button.textContent = 'この映像の練習案　' + item.title + ' →';
-    related.append(button);
-  }
-  const anno = clip.annotation;
-  const annotate = byId('vv-note');
-  annotate.hidden = !anno;
-  if (anno) {
-    const info = [anno.note, ...anno.spaceCards.map(c => [c.kind, c.space, c.play].filter(Boolean).join('　'))];
-    if (!anno.spaceCards.length) info.push(...new Set(anno.shapes.map(shape => shape.label).filter(Boolean)));
-    byId('annotation').textContent = info.filter(Boolean).join(' ／ ');
-    annotate.textContent = '注釈を見る　+' + anno.timeSec.toFixed(1) + '秒';
-    annotate.onclick = () => {
-      if (!overlay.hidden) return hideAnnotation();
-      video.pause(); video.currentTime = anno.timeSec;
-      if (!video.seeking) drawAnnotation();
-    };
-  }
-  byId('vv-moment').hidden = clip.event == null;
-  byId('vv-moment').onclick = () => { video.currentTime = Math.max(0, clip.event-3); video.play().catch(() => {}); };
-  const matching = REP3D_SCENES.find(s => s.clipId === clip.id);
-  for (const key of ['3d','lab']) {
-    const button = byId('vv-' + key);
-    button.hidden = !matching || (key === 'lab' && !LAB_PATH);
-    button.onclick = () => {
-      dialog.close();
-      sceneId = matching.id;
-      mode = key;
-      switchReportTab('3d');
-    };
-  }
-  if (!dialog.open) dialog.showModal();
-  dialog.scrollTop = 0;
-  byId('media-error').hidden = true;
-  video.defaultPlaybackRate = video.playbackRate = Number(byId('vv-rate').value);
-  video.poster = 'thumbs/' + id + '.jpg';
-  video.src = 'clips/' + id + '.mp4';
-  video.play().catch(() => {});
-}
-dialog.addEventListener('close', () => {
-  if (dialog.open) return;
-  video.pause(); video.removeAttribute('src'); video.load(); hideAnnotation();
-});
-byId('vv-close').onclick = () => dialog.close();
-byId('vv-edit').onclick = () => {
-  const time = video.currentTime;
-  dialog.close();
-  studio?.open(CLIPS[index].id, time);
-};
-byId('vv-rate').onchange = () => { video.defaultPlaybackRate = video.playbackRate = Number(byId('vv-rate').value); };
-byId('vv-back').onclick = () => { video.currentTime = Math.max(0, video.currentTime-3); };
-byId('vv-forward').onclick = () => { if (video.duration) video.currentTime = Math.min(video.duration, video.currentTime+3); };
 document.addEventListener('click', e => {
   const action = e.target.closest('[data-action]');
   if (action) {
@@ -1082,7 +1024,17 @@ document.addEventListener('click', e => {
     return;
   }
   const trigger = e.target.closest('[data-clip-id]');
-  if (trigger) openClip(trigger.dataset.clipId, trigger.dataset.group);
+  if (!trigger) return;
+  // Keep next/previous within the visible list. A shootout selection must
+  // never step into a regular shot, an unverified kick or the warm-up.
+  const eventGroup = trigger.closest('.shot-row')?.parentElement;
+  const visible = eventGroup ? eventGroup.querySelectorAll('.shot-row .media') :
+    trigger.closest('.clip-card') ? document.querySelectorAll('.clip-card:not([hidden]) .media') : null;
+  openClip(trigger.dataset.clipId, {
+    playlist:visible ? Array.from(visible, item => item.dataset.clipId) : null,
+    group:trigger.dataset.group, pin:Number(trigger.dataset.zone),
+    marked:trigger.classList.contains('marked'), kick:trigger.classList.contains('kick')
+  });
 });
 window.addEventListener('DOMContentLoaded', () => switchReportTab(location.hash.replace(/^#tab=/,''), false));
 </script>
